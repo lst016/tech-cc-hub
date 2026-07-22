@@ -15,6 +15,7 @@ const builtinSdkMcpToolFiles = [
   "src/electron/libs/mcp-tools/image-generation.ts",
   "src/electron/libs/mcp-tools/knowledge.ts",
   "src/electron/libs/mcp-tools/plan.ts",
+  "src/electron/libs/mcp-tools/woo/index.ts",
 ] as const;
 
 test("built-in SDK MCP servers are fresh per Agent SDK run", () => {

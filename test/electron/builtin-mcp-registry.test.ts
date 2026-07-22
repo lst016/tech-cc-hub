@@ -28,6 +28,7 @@ test("built-in MCP defaults keep heavy optional servers opt-in", () => {
   assert.deepEqual(enabledNames, [...DEFAULT_ENABLED_BUILTIN_MCP_SERVER_NAMES]);
   assert.equal(enabledNames.includes("tech-cc-hub-browser"), true);
   assert.equal(enabledNames.includes("tech-cc-hub-admin"), true);
+  assert.equal(enabledNames.includes("tech-cc-hub-woo"), true);
   assert.equal(enabledNames.includes("tech-cc-hub-design"), true);
   assert.equal(enabledNames.includes("tech-cc-hub-cron"), true);
   assert.equal(enabledNames.includes("tech-cc-hub-plan"), true);
@@ -72,6 +73,27 @@ test("built-in MCP migration adds image generation to the unversioned legacy def
   assert.deepEqual(enabledNames, [...DEFAULT_ENABLED_BUILTIN_MCP_SERVER_NAMES]);
 });
 
+test("built-in MCP migration adds Woo to the previous version default", () => {
+  const enabledNames = resolveEnabledBuiltinMcpServerNames({
+    mcp: {
+      builtin: {
+        schemaVersion: 2,
+        enabledServers: [
+          "tech-cc-hub-browser",
+          "tech-cc-hub-admin",
+          "tech-cc-hub-design",
+          "tech-cc-hub-cron",
+          "tech-cc-hub-plan",
+          "tech-cc-hub-knowledge",
+          "tech-cc-hub-image",
+        ],
+      },
+    },
+  });
+
+  assert.deepEqual(enabledNames, [...DEFAULT_ENABLED_BUILTIN_MCP_SERVER_NAMES]);
+});
+
 test("versioned built-in MCP config preserves an explicit image tool disable", () => {
   const enabledNames = resolveEnabledBuiltinMcpServerNames({
     mcp: {
@@ -90,6 +112,7 @@ test("versioned built-in MCP config preserves an explicit image tool disable", (
   });
 
   assert.equal(enabledNames.includes("tech-cc-hub-image"), false);
+  assert.equal(enabledNames.includes("tech-cc-hub-woo"), false);
 });
 
 test("built-in MCP registry contains displayable tool metadata", () => {
@@ -123,6 +146,8 @@ test("built-in MCP registry tool names stay unique", () => {
   assert.equal(toolNames.includes("browser_extract_terminal"), false);
   assert.equal(toolNames.includes("design_lint_visual_parity"), false);
   assert.equal(toolNames.includes("image_generate"), true);
+  assert.equal(toolNames.includes("woo_get_current_user"), true);
+  assert.equal(toolNames.includes("woo_search_metadata"), true);
 });
 
 test("built-in MCP registry hides Windows-only IDEA tools on macOS", () => {
@@ -168,6 +193,15 @@ test("built-in Figma MCP hints include the child component development workflow"
   assert.match(hints, /exactly one component in_progress/);
   assert.match(hints, /reference tuple/);
   assert.match(hints, /design_compare_element_to_reference/);
+});
+
+test("built-in Woo MCP hints preserve the metadata and credential boundaries", () => {
+  const hints = buildBuiltinMcpPromptHints(["tech-cc-hub-woo"]);
+
+  assert.match(hints, /woo_search_metadata/);
+  assert.match(hints, /WOO_LOGIN_REQUIRED/);
+  assert.match(hints, /do not return business table rows/i);
+  assert.doesNotMatch(hints, /accessToken|refreshToken/);
 });
 
 test("knowledge MCP hints prioritize retrieval over reindexing", () => {  const knowledgeServer = BUILTIN_MCP_SERVERS.find((server) => server.name === "tech-cc-hub-knowledge");

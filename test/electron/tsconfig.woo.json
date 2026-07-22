@@ -1,0 +1,14 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "outDir": "../../.tmp/woo-test"
+  },
+  "include": [
+    "./woo-auth-manager.test.ts",
+    "./woo-mcp.test.ts",
+    "./builtin-mcp-registry.test.ts",
+    "./builtin-mcp-fresh-instance.test.ts",
+    "./runtime-efficiency.test.ts",
+    "./runner-sticky-mcp-servers.test.ts"
+  ]
+}

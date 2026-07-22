@@ -12,6 +12,7 @@ const BASE_BUILTIN_MCP_SERVERS = [
   "tech-cc-hub-admin",
   "tech-cc-hub-plan",
   "tech-cc-hub-knowledge",
+  "tech-cc-hub-woo",
 ] as const;
 
 const FIGMA_VISUAL_BUILTIN_MCP_SERVERS = [
@@ -29,6 +30,7 @@ test("runner keeps stateful visual MCP servers available on later turns", () => 
     "tech-cc-hub-admin",
     "tech-cc-hub-plan",
     "tech-cc-hub-knowledge",
+    "tech-cc-hub-woo",
     "tech-cc-hub-browser",
     "tech-cc-hub-design",
     "tech-cc-hub-figma",
@@ -48,6 +50,7 @@ test("runner does not keep non-stateful MCP servers when the profile omits them"
     "tech-cc-hub-admin",
     "tech-cc-hub-plan",
     "tech-cc-hub-knowledge",
+    "tech-cc-hub-woo",
   ];
   const activeUtilityServers = new Set<BuiltinMcpServerName>([
     "tech-cc-hub-cron",
