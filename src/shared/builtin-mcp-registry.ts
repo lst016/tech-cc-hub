@@ -201,6 +201,7 @@ export const BUILTIN_MCP_SERVERS: readonly BuiltinMcpServerDefinition[] = [
           { name: "woo_list_metadata_entities", description: "List or filter tables and views in one metadata folder." },
           { name: "woo_get_metadata_entity_detail", description: "Read fields and indexes for one table or view." },
           { name: "woo_search_metadata", description: "Search table/view names and comments across Woo metadata sources." },
+          { name: "woo_configure_dataset", description: "Open the inline dataset configurator and return the user's confirmed dataset to the Agent." },
         ],
       },
     ],
@@ -208,6 +209,7 @@ export const BUILTIN_MCP_SERVERS: readonly BuiltinMcpServerDefinition[] = [
       "Woo metadata rule: when the user asks about database sources, schemas, tables, views, fields, primary keys, or indexes stored in Woo, use `woo_search_metadata` or the repository/list/detail tools before guessing from local code.",
       "Woo account rule: Woo MCP reuses the Tech CC Hub Woo login. If a tool returns WOO_LOGIN_REQUIRED, ask the user to log in from the Woo account entry in the sidebar; never request or print access/refresh tokens.",
       "Woo data boundary: Woo metadata tools expose database structure metadata only. They do not return business table rows; query the owning database/service for row data.",
+      "Woo dataset workflow: when the user asks to configure a dataset or generate an admin page from Woo data, call `woo_configure_dataset` and wait for the inline configurator to return a structured dataset in the next user message. Do not replace this interaction with a long questionnaire.",
     ],
   },
   {

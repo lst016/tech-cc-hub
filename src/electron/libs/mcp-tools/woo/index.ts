@@ -4,8 +4,10 @@ import {
   type McpSdkServerConfigWithInstance,
 } from "@anthropic-ai/claude-agent-sdk";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { randomUUID } from "node:crypto";
 import { z } from "zod";
 
+import { BACKEND_DATASET_UI_KIND } from "../../../../shared/backend-config.js";
 import { WooAuthenticationRequiredError } from "../../woo/woo-auth-manager.js";
 import { toTextToolResult } from "../tool-result.js";
 import {
@@ -22,6 +24,7 @@ export const WOO_TOOL_NAMES = [
   "woo_list_metadata_entities",
   "woo_get_metadata_entity_detail",
   "woo_search_metadata",
+  "woo_configure_dataset",
 ] as const;
 
 const WOO_MCP_SERVER_NAME = "tech-cc-hub-woo";
@@ -158,6 +161,24 @@ export function getWooMcpServer(
     },
   );
 
+  const configureDatasetTool = tool(
+    "woo_configure_dataset",
+    "Open Tech CC Hub's inline dataset configurator in the current chat. Use this when the user wants to select a Woo project, test address, table/view, and fields before generating an admin page. The user confirms the structured dataset back to the agent.",
+    {
+      projectId: z.string().trim().min(1).max(128).optional(),
+      title: z.string().trim().min(1).max(100).optional(),
+    },
+    async (input) => toTextToolResult({
+      action: "woo_configure_dataset",
+      success: true,
+      ui: BACKEND_DATASET_UI_KIND,
+      requestId: randomUUID(),
+      ...(input.projectId ? { projectId: input.projectId } : {}),
+      title: input.title ?? "数据集配置",
+      instruction: "Wait for the user to confirm the inline dataset. Continue from the structured dataset payload returned in the next user message.",
+    }),
+  );
+
   return createSdkMcpServer({
     name: WOO_MCP_SERVER_NAME,
     version: WOO_MCP_SERVER_VERSION,
@@ -167,6 +188,7 @@ export function getWooMcpServer(
       listEntitiesTool,
       entityDetailTool,
       searchMetadataTool,
+      configureDatasetTool,
     ],
   });
 }

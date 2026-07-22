@@ -185,10 +185,20 @@ function includesIgnoreCase(value: string | undefined, query: string): boolean {
 }
 
 export class WooMetadataClient implements WooMetadataClientPort {
-  constructor(private readonly resolveAuthManager: () => WooAuthenticatedApi = getDefaultWooAuthManager) {}
+  constructor(
+    private readonly resolveAuthManager: () => WooAuthenticatedApi = getDefaultWooAuthManager,
+    private readonly projectId?: string,
+  ) {}
+
+  private async request(pathname: string, options: Parameters<WooAuthenticatedApi["requestAuthenticated"]>[1] = {}): Promise<unknown> {
+    return await this.resolveAuthManager().requestAuthenticated(pathname, {
+      ...options,
+      ...(this.projectId ? { projectId: this.projectId } : {}),
+    });
+  }
 
   async getCurrentUser(): Promise<WooUserInfo> {
-    const payload = await this.resolveAuthManager().requestAuthenticated("/api/v1/account/current");
+    const payload = await this.request("/api/v1/account/current");
     if (!isRecord(payload)) throw new WooApiContractError("Woo 当前账号接口未返回用户对象。");
     return {
       universalUserId: requiredString(payload.universalUserId, "user.universalUserId"),
@@ -201,19 +211,19 @@ export class WooMetadataClient implements WooMetadataClientPort {
   }
 
   async listRepositories(): Promise<WooMetadataRepository[]> {
-    const payload = await this.resolveAuthManager().requestAuthenticated("/api/manage/metadata/repository/list");
+    const payload = await this.request("/api/manage/metadata/repository/list");
     return arrayPayload(payload, "/api/manage/metadata/repository/list").map(normalizeRepository);
   }
 
   async listEntities(folderId: string): Promise<WooMetadataEntity[]> {
-    const payload = await this.resolveAuthManager().requestAuthenticated("/api/manage/metadata/entity/list", {
+    const payload = await this.request("/api/manage/metadata/entity/list", {
       query: { folderId: requiredString(folderId, "folderId") },
     });
     return arrayPayload(payload, "/api/manage/metadata/entity/list").map(normalizeEntity);
   }
 
   async getEntityDetail(entityId: string): Promise<WooMetadataEntityDetail> {
-    const payload = await this.resolveAuthManager().requestAuthenticated("/api/manage/metadata/entity/detail", {
+    const payload = await this.request("/api/manage/metadata/entity/detail", {
       query: { id: requiredString(entityId, "entityId") },
     });
     return normalizeEntityDetail(payload);

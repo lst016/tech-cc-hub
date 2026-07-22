@@ -1,0 +1,9 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "outDir": "../../.tmp/backend-dataset-test"
+  },
+  "include": [
+    "./backend-dataset-*.test.ts"
+  ]
+}

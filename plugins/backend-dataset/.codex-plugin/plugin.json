@@ -1,0 +1,26 @@
+{
+  "name": "techcc-backend-dataset",
+  "version": "1.0.0",
+  "description": "Built-in Woo dataset configuration for Tech CC Hub chat.",
+  "author": {
+    "name": "Tech CC Hub"
+  },
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "后台数据集",
+    "shortDescription": "在聊天区域配置 Woo 数据集并交给当前 Agent。",
+    "longDescription": "由 Agent 打开内嵌数据集配置器，让用户选择 Woo 项目、测试地址、实体和字段，并把结构化结果返回当前对话。",
+    "developerName": "Tech CC Hub",
+    "category": "Productivity",
+    "capabilities": [
+      "Interactive",
+      "Read"
+    ],
+    "defaultPrompt": [
+      "帮我配置后台数据集",
+      "从 Woo 选择一张表生成后台页面"
+    ],
+    "brandColor": "#4F6EF7",
+    "screenshots": []
+  }
+}

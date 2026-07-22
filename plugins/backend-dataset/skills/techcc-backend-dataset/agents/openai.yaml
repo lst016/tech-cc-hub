@@ -1,0 +1,4 @@
+interface:
+  display_name: "后台数据集"
+  short_description: "在聊天区域配置 Woo 元数据集，并将结果交给当前 Agent"
+  default_prompt: "Use $techcc-backend-dataset to configure a Woo dataset inline before generating my admin page."

@@ -15,6 +15,7 @@ export type WooAuthenticatedRequestOptions = {
   method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   query?: Record<string, string | number | boolean | undefined>;
   body?: unknown;
+  projectId?: string;
 };
 
 // Desktop OAuth clients cannot keep a client secret. These public deployment
@@ -219,12 +220,16 @@ export class WooAuthManager {
     }
 
     const url = this.buildAuthenticatedUrl(config, pathname, options.query);
+    const explicitProjectId = options.projectId?.trim();
+    if (explicitProjectId && !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(explicitProjectId)) {
+      throw new Error("Woo projectId 格式无效。");
+    }
     const execute = async (activeSession: StoredWooSession): Promise<unknown> => unwrapResponse(await this.request(url, {
       method: options.method ?? "GET",
       body: options.body,
       token: activeSession.tokenInfo.accessToken,
       headers: pathname.trim().startsWith("/api/manage/")
-        ? { "WOO-PROJECTID": config.metadataProjectId || config.projectId }
+        ? { "WOO-PROJECTID": explicitProjectId || config.metadataProjectId || config.projectId }
         : undefined,
     }));
 

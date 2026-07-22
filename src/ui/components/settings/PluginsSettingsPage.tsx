@@ -154,6 +154,7 @@ type PluginsSettingsPageProps = {
 
 const OPEN_COMPUTER_USE_ID = "open-computer-use";
 const FIGMA_OFFICIAL_ID = "figma-official";
+const BACKEND_DATASET_ID = "techcc-backend-dataset";
 const ANDROID_EMULATOR_ID = "android-emulator";
 const IOS_EMULATOR_ID = "ios-emulator";
 const FIGMA_MCP_URL = "https://mcp.figma.com/mcp";
@@ -164,6 +165,16 @@ const FIGMA_TOKEN_SETTINGS_URL = "https://www.figma.com/settings";
 const FIGMA_AGENT_GUIDE_ENABLED = false;
 
 const DEFAULT_PLUGINS: DefaultPlugin[] = [
+  {
+    id: BACKEND_DATASET_ID,
+    name: "后台数据集",
+    kind: "builtin-plugin",
+    version: "1.0.0",
+    description: "由 Agent 在聊天区域打开 Woo 数据集配置器，选择项目、测试地址、实体和字段后把结构化结果交回当前会话。",
+    sourcePath: "plugins/backend-dataset",
+    sourceLabel: "Tech CC Hub 内置",
+    permissions: ["woo.metadata.read", "project.test-address", "session.follow-up"],
+  },
   {
     id: OPEN_COMPUTER_USE_ID,
     name: "Open Computer Use",
@@ -411,6 +422,7 @@ function toRuntimeStatus(result: PluginInstallResult): PluginRuntimeStatus {
 }
 
 function getPluginStatusMeta(plugin: DefaultPlugin, status?: PluginRuntimeStatus, result?: PluginInstallResult) {
+  if (plugin.id === BACKEND_DATASET_ID) return statusMeta.ready;
   if (plugin.kind === "device-emulator-plugin") {
     const eStatus = status?.status as string | undefined;
     if (eStatus === "ready" && !plugin.requiresRemoteAgent) return statusMeta.ready;
@@ -444,6 +456,7 @@ function getPluginStatusMeta(plugin: DefaultPlugin, status?: PluginRuntimeStatus
 
 function getPrimaryActionLabel(plugin: DefaultPlugin, status?: PluginRuntimeStatus, result?: PluginInstallResult, busy = false): string {
   if (busy) return "处理中...";
+  if (plugin.id === BACKEND_DATASET_ID) return "在 Agent 中使用";
 
   if (plugin.kind === "device-emulator-plugin") {
     if (plugin.requiresRemoteAgent) return "配置远程 Mac";
@@ -472,6 +485,7 @@ function getPrimaryActionLabel(plugin: DefaultPlugin, status?: PluginRuntimeStat
 }
 
 function getUpdateHint(plugin: DefaultPlugin, status?: PluginRuntimeStatus, result?: PluginInstallResult): string {
+  if (plugin.id === BACKEND_DATASET_ID) return "随 Tech CC Hub 内置，无需安装";
   if (plugin.id === FIGMA_OFFICIAL_ID) {
     const capabilities = status?.capabilities ?? result?.capabilities ?? ["design-context"];
     const mode = status?.mode ?? result?.mode ?? "remote";
@@ -616,7 +630,26 @@ export function PluginsSettingsPage({ onStartGuideSession }: PluginsSettingsPage
     setPluginStatus(pluginId, toRuntimeStatus(result));
   };
 
+  const handleBackendDatasetOpen = () => {
+    if (!onStartGuideSession || guideLaunchInFlightRef.current) return;
+    guideLaunchInFlightRef.current = true;
+    setLaunchingGuidePluginId(BACKEND_DATASET_ID);
+    void Promise.resolve(onStartGuideSession({
+      title: "后台数据集配置",
+      prompt: "请按内置后台数据集插件的流程，调用 woo_configure_dataset 在当前聊天中打开数据集配置器。等待我确认数据集后，再继续生成或修改后台页面。",
+      agentId: "backend-dataset-config",
+      allowedTools: "*",
+    })).catch(() => {
+      guideLaunchInFlightRef.current = false;
+      setLaunchingGuidePluginId(null);
+    });
+  };
+
   const handleInstall = (plugin: DefaultPlugin) => {
+    if (plugin.id === BACKEND_DATASET_ID) {
+      handleBackendDatasetOpen();
+      return;
+    }
     if (plugin.id === FIGMA_OFFICIAL_ID) {
       setFigmaTokenPanelOpen(true);
       return;
@@ -994,9 +1027,13 @@ export function PluginsSettingsPage({ onStartGuideSession }: PluginsSettingsPage
           const permissionHint = getPermissionHint(plugin, runtimeStatus);
           const updateAvailable = Boolean(runtimeStatus?.updateAvailable || installResult?.updateAvailable);
           const installed = runtimeStatus?.installed === true || installResult?.installed === true;
-          const isBusy = installingPluginId === plugin.id || updatingPluginId === plugin.id;
+          const isBusy = installingPluginId === plugin.id
+            || updatingPluginId === plugin.id
+            || launchingGuidePluginId === plugin.id;
           const actionLabel = getPrimaryActionLabel(plugin, runtimeStatus, installResult, isBusy);
-          const showGuideButton = Boolean(onStartGuideSession) && (plugin.id !== FIGMA_OFFICIAL_ID || FIGMA_AGENT_GUIDE_ENABLED);
+          const showGuideButton = plugin.id !== BACKEND_DATASET_ID
+            && Boolean(onStartGuideSession)
+            && (plugin.id !== FIGMA_OFFICIAL_ID || FIGMA_AGENT_GUIDE_ENABLED);
           const guideLabel = launchingGuidePluginId === plugin.id ? "启动中..." : plugin.id === FIGMA_OFFICIAL_ID ? "Agent 引导接入" : "Agent 引导安装";
           const needsPermission = Boolean(runtimeStatus?.permissions?.required && runtimeStatus.permissions.needsUserAction) || runtimeStatus?.status === "auth-expired" || runtimeStatus?.status === "needs-auth";
           const sourceLabel = plugin.id === FIGMA_OFFICIAL_ID
@@ -1191,7 +1228,7 @@ export function PluginsSettingsPage({ onStartGuideSession }: PluginsSettingsPage
                     </div>
                   </div>
                 )}
-                <button
+                {plugin.id !== BACKEND_DATASET_ID && <button
                   type="button"
                   className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#DADDE5] bg-white px-3 py-2 text-xs font-semibold text-[#4E5969] transition hover:border-[#C9CDD4] hover:bg-[#F7F8FA] disabled:cursor-not-allowed disabled:opacity-60"
                   onClick={() => handleCheckUpdate(plugin)}
@@ -1199,7 +1236,7 @@ export function PluginsSettingsPage({ onStartGuideSession }: PluginsSettingsPage
                 >
                   <RefreshCw className={`h-3.5 w-3.5 ${checkingUpdatePluginId === plugin.id ? "animate-spin" : ""}`} />
                   {checkingUpdatePluginId === plugin.id ? "扫描中..." : plugin.id === FIGMA_OFFICIAL_ID ? "刷新状态" : "扫描更新"}
-                </button>
+                </button>}
                 {plugin.id === FIGMA_OFFICIAL_ID && (
                   <button
                     type="button"

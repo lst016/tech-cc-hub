@@ -79,6 +79,7 @@ import {
 } from "./libs/codex/codex-deep-link.js";
 import { findWooAuthDeepLink } from "./libs/woo/woo-deep-link.js";
 import { setDefaultWooAuthManager, WooAuthManager } from "./libs/woo/woo-auth-manager.js";
+import { registerBackendDatasetIpcHandlers } from "./libs/backend-dataset/backend-dataset-ipc.js";
 import { loadAgentRuleDocuments, saveUserAgentRuleDocument } from "./libs/agent-rule-docs.js";
 import { handleSkillManagerInvoke, registerSkillManagerHandlers } from "./libs/skill-manager/ipc-handlers.js";
 import { registerCronIpcHandlers, IpcCronEventEmitter } from "./libs/cron/cron-ipc-handlers.js";
@@ -2878,6 +2879,7 @@ app.on("ready", async () => {
     setDefaultWooAuthManager(wooAuthManager);
     void wooAuthManager.restore();
     registerWooAuthIpcHandlers();
+    registerBackendDatasetIpcHandlers(app.getPath("userData"));
     codexRuntimeLoginManager = new CodexRuntimeLoginManager({
         appPath: app.getAppPath(),
         isPackaged: app.isPackaged,
