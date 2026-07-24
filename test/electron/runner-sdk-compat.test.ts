@@ -100,6 +100,22 @@ test("hard tool policy denies host-owned restrictions even in bypass mode", () =
   const cron = applyRunnerHardToolPolicy("CronCreate", {}, createPolicyContext());
   assert.match(cron.denyMessage ?? "", /SDK CronCreate\/CronDelete\/CronList are disabled/);
 
+  const cronViaBash = applyRunnerHardToolPolicy(
+    "Bash",
+    {
+      command: "mcp__tech-cc-hub-cron__create_scheduled_task {\"scheduleKind\":\"cron\"}",
+    },
+    createPolicyContext(),
+  );
+  assert.match(cronViaBash.denyMessage ?? "", /MCP tools cannot be invoked through Bash/);
+
+  const cronSearch = applyRunnerHardToolPolicy(
+    "Bash",
+    { command: "rg -n \"mcp__tech-cc-hub-cron__create_scheduled_task\" src" },
+    createPolicyContext(),
+  );
+  assert.equal(cronSearch.denyMessage, undefined);
+
   const surfaceRestriction = applyRunnerHardToolPolicy(
     "Write",
     { file_path: "README.md", content: "test" },
@@ -274,11 +290,12 @@ test("runner publishes the SDK supported command metadata after initialization",
   assert.match(source, /commands,\s*uuid:\s*crypto\.randomUUID\(\),\s*session_id:/);
 });
 
-test("full-access runtime degrades gracefully when Windows sandbox is unavailable", () => {
+test("full-access runtime disables SDK sandbox by default", () => {
   const source = readFileSync("src/electron/libs/runner/runner.ts", "utf8");
+  assert.match(source, /const sdkSandboxEnabled = permissionMode !== "bypassPermissions"/);
   assert.match(
     source,
-    /sandbox: buildClaudeSandboxSettings\(\{\s*enabled: true,\s*failIfUnavailable: false,/,
+    /sandbox: buildClaudeSandboxSettings\(\{\s*enabled: sdkSandboxEnabled,\s*failIfUnavailable: false,/,
   );
   assert.doesNotMatch(
     source,

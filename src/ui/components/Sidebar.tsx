@@ -4,6 +4,7 @@ import { useAppStore } from "../store/useAppStore";
 import type { AppUpdateStatus, SettingsPageId } from "../types";
 import {
   LINKED_WORKSPACE_STORAGE_KEY,
+  getWorkspacePathComparisonKey,
   normalizeLinkedWorkspacesByGroup,
   normalizeWorkspacePath,
   readLinkedWorkspacesFromStorage,
@@ -39,6 +40,7 @@ interface SidebarProps {
 
 export const DEFAULT_SIDEBAR_WIDTH = 280;
 export const SIDEBAR_EXPANDED_WORKSPACE_GROUPS_STORAGE_KEY = "tech-cc-hub:sidebar-expanded-workspace-groups";
+export const SIDEBAR_HIDDEN_WORKSPACES_STORAGE_KEY = "tech-cc-hub:sidebar-hidden-workspaces";
 
 function readExpandedWorkspaceGroupsFromStorage(): Record<string, boolean> {
   if (typeof window === "undefined") return {};
@@ -70,6 +72,44 @@ function writeExpandedWorkspaceGroupsToStorage(groups: Record<string, boolean>) 
   }
 }
 
+function readHiddenWorkspacesFromStorage(): Record<string, string> {
+  if (typeof window === "undefined") return {};
+  try {
+    const raw = window.localStorage.getItem(SIDEBAR_HIDDEN_WORKSPACES_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    return Object.fromEntries(
+      Object.entries(parsed)
+        .filter((entry): entry is [string, string] => (
+          typeof entry[0] === "string" && typeof entry[1] === "string" && entry[1].length > 0
+        )),
+    );
+  } catch {
+    return {};
+  }
+}
+
+function writeHiddenWorkspacesToStorage(workspaces: Record<string, string>) {
+  if (typeof window === "undefined") return;
+  try {
+    if (Object.keys(workspaces).length === 0) {
+      window.localStorage.removeItem(SIDEBAR_HIDDEN_WORKSPACES_STORAGE_KEY);
+      return;
+    }
+    window.localStorage.setItem(SIDEBAR_HIDDEN_WORKSPACES_STORAGE_KEY, JSON.stringify(workspaces));
+  } catch {
+    // Losing this preference is better than breaking the sidebar render path.
+  }
+}
+
+function getWorkspaceActivityRevision(group: SidebarWorkspaceGroup): string {
+  return group.sessions
+    .map((session) => `${session.id}:${session.updatedAt ?? session.createdAt ?? 0}`)
+    .sort()
+    .join("|");
+}
+
 export function Sidebar({
   onNewSession,
   onArchiveSession,
@@ -92,6 +132,7 @@ export function Sidebar({
   const [resumeSessionId, setResumeSessionId] = useState<string | null>(null);
   const [renameDialog, setRenameDialog] = useState<SidebarRenameDialogState>(null);
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>(() => readExpandedWorkspaceGroupsFromStorage());
+  const [hiddenWorkspaceRevisions, setHiddenWorkspaceRevisions] = useState<Record<string, string>>(() => readHiddenWorkspacesFromStorage());
   const [hasUpdate, setHasUpdate] = useState(false);
   const [currentTimeMs, setCurrentTimeMs] = useState(0);
   const previousSessionStatusRef = useRef<Record<string, string | undefined>>({});
@@ -100,6 +141,7 @@ export function Sidebar({
   const [linkedWorkspacesByGroup, setLinkedWorkspacesByGroup] = useState<Record<string, string[]>>({});
   const [linkedWorkspacesHydrated, setLinkedWorkspacesHydrated] = useState(false);
   const [recentCwds, setRecentCwds] = useState<string[]>([]);
+  const [workspaceDisplayNames, setWorkspaceDisplayNames] = useState<Record<string, string>>({});
   const [workspaceHoverCard, setWorkspaceHoverCard] = useState<{
     name: string;
     cwd: string;
@@ -109,8 +151,6 @@ export function Sidebar({
   } | null>(null);
   const [wooAuthDialogOpen, setWooAuthDialogOpen] = useState(false);
   const [wooAuthHydrating, setWooAuthHydrating] = useState(true);
-  const [wooLoginBusy, setWooLoginBusy] = useState(false);
-  const [wooLoginError, setWooLoginError] = useState("");
   const [wooAuthState, setWooAuthState] = useState<{
     status: "anonymous" | "authenticated";
     user: { realName?: string; userHandle?: string; avatarUrl?: string } | null;
@@ -128,39 +168,14 @@ export function Sidebar({
     });
   }, []);
   const handleWooAuthTriggerClick = useCallback(async () => {
+    if (wooAuthHydrating) return;
     if (wooAuthState.status === "authenticated") {
       setWooAuthDialogOpen((current) => !current);
       return;
     }
-    if (wooAuthHydrating || wooLoginBusy) return;
 
-    setWooLoginBusy(true);
-    setWooLoginError("");
-    setWooAuthDialogOpen(false);
-    try {
-      const channel = wooAuthState.hasStoredSession ? "woo-auth:restore" : "woo-auth:login-third-party";
-      const result = await window.electron.invoke(channel) as {
-        status?: unknown;
-        user?: unknown;
-        hasStoredSession?: unknown;
-        error?: unknown;
-      };
-      handleWooAuthStateChange({
-        status: result?.status === "authenticated" ? "authenticated" : "anonymous",
-        user: result?.user && typeof result.user === "object"
-          ? result.user as { realName?: string; userHandle?: string; avatarUrl?: string }
-          : null,
-        hasStoredSession: result?.hasStoredSession === true,
-      });
-      if (result?.status !== "authenticated" && typeof result?.error === "string") {
-        setWooLoginError(result.error);
-      }
-    } catch (error) {
-      setWooLoginError(error instanceof Error ? error.message : "Woo 登录失败。");
-    } finally {
-      setWooLoginBusy(false);
-    }
-  }, [handleWooAuthStateChange, wooAuthHydrating, wooAuthState.hasStoredSession, wooAuthState.status, wooLoginBusy]);
+    setWooAuthDialogOpen(true);
+  }, [wooAuthHydrating, wooAuthState.status]);
 
   useEffect(() => {
     const unsubscribe = window.electron.onAppUpdateStatus((status: AppUpdateStatus) => {
@@ -223,18 +238,17 @@ export function Sidebar({
           user: authState.user && typeof authState.user === "object" ? authState.user as { realName?: string; userHandle?: string; avatarUrl?: string } : null,
           hasStoredSession: authState.status === "authenticated" || authState.hasStoredSession === true,
         });
-        if (authState.status !== "authenticated" && typeof authState.error === "string") {
-          setWooLoginError(authState.error);
-        }
       })
       .catch((error: unknown) => {
-        setWooLoginError(error instanceof Error ? error.message : "Woo 登录状态恢复失败。");
+        console.warn("Woo auth state hydration failed:", error);
       })
       .finally(() => setWooAuthHydrating(false));
   }, []);
 
   const formatWorkspaceName = (cwd?: string) => {
     if (!cwd) return "未绑定工作区";
+    const resolvedName = workspaceDisplayNames[cwd];
+    if (resolvedName) return resolvedName;
     const parts = cwd.split(/[\\/]+/).filter(Boolean);
     return parts.at(-1) || cwd;
   };
@@ -257,6 +271,37 @@ export function Sidebar({
     list.sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
     return list;
   }, [archivedSessions, sessions, showArchived]);
+
+  const workspaceLabelLookupKey = useMemo(() => Array.from(new Set(
+    sessionList
+      .map((session) => session.cwd?.trim())
+      .filter((cwd): cwd is string => Boolean(cwd)),
+  )).sort().join("\0"), [sessionList]);
+
+  useEffect(() => {
+    if (!workspaceLabelLookupKey) {
+      setWorkspaceDisplayNames({});
+      return;
+    }
+
+    let cancelled = false;
+    const workspaceRoots = workspaceLabelLookupKey.split("\0");
+    void window.electron.invoke<Record<string, string>>("channel:resolve-workspace-labels", workspaceRoots)
+      .then((labels) => {
+        if (cancelled || !labels || typeof labels !== "object") return;
+        setWorkspaceDisplayNames(Object.fromEntries(
+          Object.entries(labels).filter((entry): entry is [string, string] => (
+            typeof entry[0] === "string" && typeof entry[1] === "string" && entry[1].trim().length > 0
+          )),
+        ));
+      })
+      .catch(() => {
+        // The sidebar keeps using the workspace directory name when Lark metadata is unavailable.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [workspaceLabelLookupKey]);
 
   useEffect(() => {
     if (showArchived) onRefreshArchivedSessions();
@@ -315,16 +360,21 @@ export function Sidebar({
     });
   }, [activeSessionId]);
 
-  const workspaceGroups = useMemo(() => {
+  const allWorkspaceGroups = useMemo(() => {
     const groups = new Map<string, SidebarWorkspaceGroup>();
     for (const session of sessionList) {
-      const key = normalizeWorkspacePath(session.cwd ?? "") || "__no_workspace__";
-      const existing = groups.get(key);
+      const normalizedCwd = normalizeWorkspacePath(session.cwd ?? "");
+      const comparisonKey = getWorkspacePathComparisonKey(normalizedCwd) || "__no_workspace__";
+      const existing = groups.get(comparisonKey);
       if (existing) {
         existing.sessions.push(session);
         continue;
       }
-      groups.set(key, { key, cwd: session.cwd, sessions: [session] });
+      groups.set(comparisonKey, {
+        key: normalizedCwd || "__no_workspace__",
+        cwd: session.cwd,
+        sessions: [session],
+      });
     }
 
     return Array.from(groups.values())
@@ -334,6 +384,39 @@ export function Sidebar({
         return bLatest - aLatest;
       });
   }, [sessionList]);
+
+  const workspaceGroups = useMemo(() => {
+    if (showArchived) return allWorkspaceGroups;
+    return allWorkspaceGroups.filter((group) => (
+      hiddenWorkspaceRevisions[group.key] !== getWorkspaceActivityRevision(group)
+    ));
+  }, [allWorkspaceGroups, hiddenWorkspaceRevisions, showArchived]);
+
+  const hiddenWorkspaceCount = showArchived ? 0 : allWorkspaceGroups.length - workspaceGroups.length;
+
+  useEffect(() => {
+    if (showArchived) return;
+    setHiddenWorkspaceRevisions((current) => {
+      let next = current;
+      for (const group of allWorkspaceGroups) {
+        const hiddenRevision = current[group.key];
+        if (!hiddenRevision || hiddenRevision === getWorkspaceActivityRevision(group)) continue;
+        if (next === current) next = { ...current };
+        delete next[group.key];
+      }
+      if (next !== current) writeHiddenWorkspacesToStorage(next);
+      return next;
+    });
+  }, [allWorkspaceGroups, showArchived]);
+
+  const hideWorkspaceGroup = (group: SidebarWorkspaceGroup) => {
+    setHiddenWorkspaceRevisions((current) => {
+      const next = { ...current, [group.key]: getWorkspaceActivityRevision(group) };
+      writeHiddenWorkspacesToStorage(next);
+      return next;
+    });
+    setWorkspaceHoverCard(null);
+  };
 
   const toggleWorkspaceGroup = (groupKey: string) => {
     setExpandedGroups((current) => {
@@ -469,8 +552,10 @@ export function Sidebar({
 
           <SidebarWorkspaceList
             workspaceGroups={workspaceGroups}
+            hiddenWorkspaceCount={hiddenWorkspaceCount}
             expandedGroups={expandedGroups}
             linkedWorkspacesByGroup={linkedWorkspacesByGroup}
+            larkWorkspaceRoots={new Set(Object.keys(workspaceDisplayNames))}
             activeSessionId={activeSessionId}
             unreadSessionIds={unreadSessionIds}
             showArchived={showArchived}
@@ -481,6 +566,7 @@ export function Sidebar({
             onHideWorkspaceHoverCard={() => setWorkspaceHoverCard(null)}
             onNewSession={onNewSession}
             onOpenWorkspaceLinkDialog={openWorkspaceLinkDialog}
+            onHideWorkspace={hideWorkspaceGroup}
             onDeleteWorkspace={onDeleteWorkspace}
             onSelectSession={setActiveSessionId}
             onRenameSession={(sessionId, title) => setRenameDialog({ sessionId, initialTitle: title })}
@@ -518,35 +604,24 @@ export function Sidebar({
             )}
             <div className="relative">
               <WooAuthDialog
-                open={wooAuthState.status === "authenticated" && wooAuthDialogOpen}
+                open={wooAuthDialogOpen}
                 onOpenChange={setWooAuthDialogOpen}
                 onStateChange={handleWooAuthStateChange}
-                onOpenSettings={() => openSettings()}
+                onOpenSettings={() => openSettings("global-json")}
               />
-              {wooAuthState.status === "anonymous" && wooLoginError && (
-                <p
-                  role="alert"
-                  data-woo-auth-error
-                  className="absolute bottom-full left-0 right-0 z-[160] mb-2 rounded-lg border border-error/20 bg-white px-3 py-2 text-xs leading-5 text-error shadow-lg"
-                >
-                  {wooLoginError}
-                </p>
-              )}
               <button
                 type="button"
                 data-woo-auth-trigger
-                disabled={wooAuthHydrating || wooLoginBusy}
+                disabled={wooAuthHydrating}
                 className="flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left transition-colors hover:bg-[#e2e2e2] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/30 disabled:cursor-wait disabled:opacity-60"
                 onClick={() => void handleWooAuthTriggerClick()}
                 aria-label={wooAuthState.status === "authenticated"
                   ? "Woo 账号"
                   : wooAuthHydrating
                     ? "正在恢复 Woo 账号"
-                    : wooLoginBusy
-                      ? (wooAuthState.hasStoredSession ? "正在重新连接 Woo 账号" : "正在登录 Woo 账号")
-                      : (wooAuthState.hasStoredSession ? "重新连接 Woo 账号" : "登录 Woo 账号")}
-                aria-haspopup={wooAuthState.status === "authenticated" ? "dialog" : undefined}
-                aria-expanded={wooAuthState.status === "authenticated" && wooAuthDialogOpen}
+                    : (wooAuthState.hasStoredSession ? "重新连接 Woo 账号" : "登录 Woo 账号")}
+                aria-haspopup="dialog"
+                aria-expanded={wooAuthDialogOpen}
               >
                 <WooAvatar key={wooAuthState.user?.avatarUrl ?? "anonymous"} user={wooAuthState.user} size="menu" />
                 <span className="min-w-0 flex-1 truncate text-sm font-medium text-ink-800">
@@ -554,9 +629,7 @@ export function Sidebar({
                     ? (wooAuthState.user?.realName || wooAuthState.user?.userHandle || "Woo 用户")
                     : wooAuthHydrating
                       ? "正在恢复 Woo 账号..."
-                      : wooLoginBusy
-                        ? (wooAuthState.hasStoredSession ? "正在重新连接..." : "等待浏览器登录...")
-                        : (wooAuthState.hasStoredSession ? "重新连接 Woo 账号" : "登录 Woo 账号")}
+                      : (wooAuthState.hasStoredSession ? "重新连接 Woo 账号" : "登录 Woo 账号")}
                 </span>
                 <Help theme="outline" size={20} fill="currentColor" strokeWidth={2.2} className="shrink-0 text-ink-400" aria-hidden="true" />
               </button>

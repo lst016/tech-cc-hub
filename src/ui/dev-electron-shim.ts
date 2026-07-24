@@ -90,7 +90,7 @@ const createPreviewUpdateStatus = (): AppUpdateStatus => ({
   currentVersion: "0.1.1",
   isPackaged: false,
   provider: "github",
-  error: "浏览器预览态不会检查 GitHub Releases 更新，请在打包后的 Electron 客户端里使用。",
+  error: "浏览器预览态不会检查应用更新，请在打包后的 Electron 客户端里使用。",
 });
 
 const createPreviewUpdateResult = async (): Promise<AppUpdateActionResult> => {
@@ -146,7 +146,7 @@ function createFallbackElectron(): typeof window.electron & Record<string, unkno
     status: "anonymous" as const,
     user: null,
     challenges: [],
-    loginMethods: { password: true, email: true, thirdParty: false },
+    loginMethods: { password: false, email: false, thirdParty: true },
   };
   let sessionCreatedAt = Date.now();
   let sessionUpdatedAt = sessionCreatedAt;
@@ -1200,6 +1200,9 @@ function createFallbackElectron(): typeof window.electron & Record<string, unkno
         } catch {
           return { commands: browserPreviewSlashCommands } as T;
         }
+      }
+      if (channel === "channel:resolve-workspace-labels") {
+        return {} as T;
       }
       if (channel === "terminal:run") {
         return await invokePreviewTerminal("run", args[0]) as T;
