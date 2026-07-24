@@ -3709,6 +3709,9 @@ app.on("ready", async () => {
               if (channel === "backend-dataset:entity-detail") {
                 return await backendDatasetService.getEntityDetail(requiredId("projectId"), requiredId("entityId"));
               }
+              if (channel === "backend-dataset:save") {
+                return await backendDatasetService.saveDataset(input as Parameters<typeof backendDatasetService.saveDataset>[0]);
+              }
             }
             if (channel === "codex-oauth-runtime-start" || channel === "codex-oauth-runtime-cancel") {
               return { success: false, error: "Codex 账号连接仅支持 Electron 桌面端。" };

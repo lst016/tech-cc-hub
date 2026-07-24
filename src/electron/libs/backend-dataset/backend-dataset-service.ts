@@ -5,13 +5,11 @@ import {
   backendDatasetSchema,
   datasetFieldSchema,
   type BackendDataset,
-  type BackendDatasetConnectionResult,
   type BackendDatasetField,
   type BackendDatasetOverview,
 } from "../../../shared/backend-config.js";
 import { WooMetadataClient, type WooMetadataClientPort } from "../mcp-tools/woo/client.js";
 import { DEFAULT_WOO_AUTH_CONFIG } from "../woo/woo-auth-manager.js";
-import { fetchBackendDatasetDiscovery, type FetchLike } from "./backend-dataset-discovery.js";
 import { BackendDatasetStore } from "./backend-dataset-store.js";
 
 export const DEFAULT_BACKEND_DATASET_PROJECT = Object.freeze({
@@ -33,14 +31,28 @@ type SaveDatasetInput = {
   id?: string;
   name: string;
   projectId: string;
-  repositoryId: string;
-  repositoryKey: string;
-  folderId: string;
-  folderKey: string;
-  entityId: string;
-  entityName: string;
-  entityKind: "table" | "view" | "unknown";
-  fields: EntityFieldInput[];
+  projectName: string;
+  primarySourceId: string;
+  sources: Array<{
+    id: string;
+    alias: string;
+    repositoryId: string;
+    repositoryKey: string;
+    folderId: string;
+    folderKey: string;
+    entityId: string;
+    entityName: string;
+    entityKind: "table" | "view" | "unknown";
+    fields: EntityFieldInput[];
+  }>;
+  relations: Array<{
+    id: string;
+    fromSourceId: string;
+    fromField: string;
+    toSourceId: string;
+    toField: string;
+    joinType: "left" | "inner";
+  }>;
 };
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -96,17 +108,14 @@ export function normalizeWooEntityFields(detail: Record<string, unknown>): Backe
 
 export class BackendDatasetService {
   readonly #store: BackendDatasetStore;
-  readonly #fetchImpl?: FetchLike;
   readonly #createWooClient: (projectId: string) => WooMetadataClientPort;
 
   constructor(options: {
     userDataPath: string;
-    fetchImpl?: FetchLike;
     createWooClient?: (projectId: string) => WooMetadataClientPort;
     store?: BackendDatasetStore;
   }) {
     this.#store = options.store ?? new BackendDatasetStore(join(options.userDataPath, "backend-datasets.json"));
-    this.#fetchImpl = options.fetchImpl;
     this.#createWooClient = options.createWooClient ?? ((projectId) => new WooMetadataClient(undefined, projectId));
   }
 
@@ -120,24 +129,6 @@ export class BackendDatasetService {
       });
     }
     return overview;
-  }
-
-  async testAndSaveConnection(input: { projectId: string; testBaseUrl: string }): Promise<BackendDatasetConnectionResult> {
-    const projectId = input.projectId?.trim();
-    if (!projectId) throw new Error("请先选择 Woo 项目。");
-    const { testBaseUrl, discovery } = await fetchBackendDatasetDiscovery({
-      projectId,
-      testBaseUrl: input.testBaseUrl ?? "",
-      fetchImpl: this.#fetchImpl,
-    });
-    const binding = {
-      projectId,
-      projectName: discovery.projectName,
-      testBaseUrl,
-      verifiedAt: new Date().toISOString(),
-    };
-    await this.#store.setBinding(binding);
-    return { binding, discovery };
   }
 
   async listRepositories(projectId: string) {
@@ -154,31 +145,26 @@ export class BackendDatasetService {
   }
 
   async saveDataset(input: SaveDatasetInput): Promise<BackendDataset> {
-    const binding = await this.#store.getBinding(input.projectId);
-    if (!binding) throw new Error("请先测试并保存当前 Woo 项目的测试地址。");
     const dataset = backendDatasetSchema.parse({
-      schemaVersion: 1,
+      schemaVersion: 2,
       id: input.id?.trim() || `dataset-${randomUUID()}`,
       name: input.name,
       projectId: input.projectId,
-      projectName: binding.projectName,
-      testBaseUrl: binding.testBaseUrl,
-      repositoryId: input.repositoryId,
-      repositoryKey: input.repositoryKey,
-      folderId: input.folderId,
-      folderKey: input.folderKey,
-      entityId: input.entityId,
-      entityName: input.entityName,
-      entityKind: input.entityKind,
-      fields: input.fields.map((field) => datasetFieldSchema.parse({
-        key: field.key,
-        label: field.label || field.key,
-        dataType: field.dataType || "unknown",
-        visible: field.visible !== false,
-        filterable: field.filterable === true,
-        sortable: field.sortable === true,
-        required: field.required === true,
+      projectName: input.projectName,
+      primarySourceId: input.primarySourceId,
+      sources: input.sources.map((source) => ({
+        ...source,
+        fields: source.fields.map((field) => datasetFieldSchema.parse({
+          key: field.key,
+          label: field.label || field.key,
+          dataType: field.dataType || "unknown",
+          visible: field.visible !== false,
+          filterable: field.filterable === true,
+          sortable: field.sortable === true,
+          required: field.required === true,
+        })),
       })),
+      relations: input.relations,
       updatedAt: new Date().toISOString(),
     });
     await this.#store.saveDataset(dataset);

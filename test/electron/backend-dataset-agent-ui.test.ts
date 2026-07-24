@@ -34,9 +34,11 @@ test("Woo Agent tool launches the inline chat dataset configurator", async () =>
   assert.match(datasetCardSource, /data-techcc-dataset-config/);
   assert.match(datasetCardSource, /onCancelled/);
   assert.match(datasetCardSource, /确认并交给 Agent/);
-  assert.match(datasetCardSource, /数据源目录直接从 Woo 读取/);
-  assert.match(datasetCardSource, /disabled=\{!projectId \|\| busy === "repositories"\}/);
-  assert.doesNotMatch(datasetCardSource, /if \(!connectionVerified \|\| !projectId\) return/);
+  assert.match(datasetCardSource, /数据集只保存结构，不保存接口地址/);
+  assert.match(datasetCardSource, /添加表/);
+  assert.match(datasetCardSource, /表关联（可选）/);
+  assert.match(datasetCardSource, /不添加关联时，各表作为独立数据源交给 Agent/);
+  assert.doesNotMatch(datasetCardSource, /testBaseUrl|测试并保存/);
   assert.doesNotMatch(datasetCardSource, /Generation Pack|generation lock|本地项目绑定/);
 });
 

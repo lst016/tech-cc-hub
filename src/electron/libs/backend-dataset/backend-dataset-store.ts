@@ -4,19 +4,16 @@ import { dirname } from "node:path";
 
 import {
   backendDatasetSchema,
-  projectEndpointBindingSchema,
   type BackendDataset,
   type BackendDatasetOverview,
-  type ProjectEndpointBinding,
 } from "../../../shared/backend-config.js";
 
 type StoreFile = {
-  schemaVersion: 1;
-  bindings: ProjectEndpointBinding[];
+  schemaVersion: 2;
   datasets: BackendDataset[];
 };
 
-const EMPTY_STORE: StoreFile = { schemaVersion: 1, bindings: [], datasets: [] };
+const EMPTY_STORE: StoreFile = { schemaVersion: 2, datasets: [] };
 
 function isMissing(error: unknown): boolean {
   return Boolean(error && typeof error === "object" && "code" in error && error.code === "ENOENT");
@@ -37,31 +34,9 @@ export class BackendDatasetStore {
   async overview(): Promise<BackendDatasetOverview> {
     const store = await this.#readAfterWrites();
     return {
-      projects: store.bindings.map((binding) => ({
-        id: binding.projectId,
-        name: binding.projectName,
-        source: "configured" as const,
-        testBaseUrl: binding.testBaseUrl,
-        verifiedAt: binding.verifiedAt,
-      })),
+      projects: [],
       datasets: clone(store.datasets),
     };
-  }
-
-  async getBinding(projectId: string): Promise<ProjectEndpointBinding | null> {
-    const store = await this.#readAfterWrites();
-    const binding = store.bindings.find((item) => item.projectId === projectId);
-    return binding ? clone(binding) : null;
-  }
-
-  setBinding(binding: ProjectEndpointBinding): Promise<void> {
-    const normalized = projectEndpointBindingSchema.parse(binding);
-    return this.#enqueue(async () => {
-      const store = await this.#read();
-      store.bindings = store.bindings.filter((item) => item.projectId !== normalized.projectId);
-      store.bindings.push(normalized);
-      await this.#write(store);
-    });
   }
 
   saveDataset(dataset: BackendDataset): Promise<void> {
@@ -97,21 +72,17 @@ export class BackendDatasetStore {
     const value = JSON.parse(source) as unknown;
     if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("数据集配置文件格式无效。");
     const record = value as Record<string, unknown>;
-    if (record.schemaVersion !== 1 || !Array.isArray(record.bindings) || !Array.isArray(record.datasets)) {
+    const supportedVersion = record.schemaVersion === 1 || record.schemaVersion === 2;
+    if (!supportedVersion || !Array.isArray(record.datasets)) {
       throw new Error("数据集配置文件版本无效。");
     }
-    const bindings = record.bindings.map((item) => projectEndpointBindingSchema.parse(item));
     const datasets = record.datasets.map((item) => backendDatasetSchema.parse(item));
-    if (new Set(bindings.map((item) => item.projectId)).size !== bindings.length) {
-      throw new Error("同一个 Woo 项目配置了多个测试地址。");
-    }
-    return { schemaVersion: 1, bindings, datasets };
+    return { schemaVersion: 2, datasets };
   }
 
   async #write(store: StoreFile): Promise<void> {
     const normalized: StoreFile = {
-      schemaVersion: 1,
-      bindings: [...store.bindings].sort((left, right) => left.projectId.localeCompare(right.projectId, "en")),
+      schemaVersion: 2,
       datasets: [...store.datasets].sort((left, right) => left.updatedAt.localeCompare(right.updatedAt)),
     };
     const directory = dirname(this.#filePath);

@@ -68,57 +68,107 @@ test("selected Woo project is forwarded as the metadata project header option", 
   }]);
 });
 
-test("service verifies a test address, uses the selected Woo project, and saves the dataset", async () => {
+test("service uses the selected Woo project and saves a multi-table dataset without an address", async () => {
   const directory = await mkdtemp(join(tmpdir(), "techcc-backend-dataset-service-"));
   const requestedProjects: string[] = [];
   try {
     const service = new BackendDatasetService({
       userDataPath: directory,
-      fetchImpl: async () => new Response(JSON.stringify({ schemaVersion: 1, projectId: "project-1", projectName: "Ligu" }), { status: 200 }),
       createWooClient: (projectId) => {
         requestedProjects.push(projectId);
         return clientStub();
       },
     });
-    await service.testAndSaveConnection({ projectId: "project-1", testBaseUrl: "https://test.example.com" });
     await service.listRepositories("project-1");
     assert.deepEqual(requestedProjects, ["project-1"]);
 
     const dataset = await service.saveDataset({
-      name: "活动配置",
+      name: "活动配置等 2 张表",
       projectId: "project-1",
-      repositoryId: "1",
-      repositoryKey: "ligu",
-      folderId: "2",
-      folderKey: "gcuser",
-      entityId: "3",
-      entityName: "activity_info",
-      entityKind: "table",
-      fields: [{ key: "id", label: "主键", dataType: "bigint", visible: true, filterable: true, sortable: true, required: true }],
+      projectName: "Ligu",
+      primarySourceId: "source-1",
+      sources: [{
+        id: "source-1",
+        alias: "activity_info",
+        repositoryId: "1",
+        repositoryKey: "ligu",
+        folderId: "2",
+        folderKey: "gcuser",
+        entityId: "3",
+        entityName: "activity_info",
+        entityKind: "table",
+        fields: [{ key: "id", label: "主键", dataType: "bigint", visible: true, filterable: true, sortable: true, required: true }],
+      }, {
+        id: "source-2",
+        alias: "activity_reward",
+        repositoryId: "1",
+        repositoryKey: "ligu",
+        folderId: "2",
+        folderKey: "gcuser",
+        entityId: "4",
+        entityName: "activity_reward",
+        entityKind: "table",
+        fields: [{ key: "activity_id", label: "活动 ID", dataType: "bigint", visible: true, filterable: true, sortable: true, required: true }],
+      }],
+      relations: [{
+        id: "relation-1",
+        fromSourceId: "source-1",
+        fromField: "id",
+        toSourceId: "source-2",
+        toField: "activity_id",
+        joinType: "left",
+      }],
     });
-    assert.equal(dataset.testBaseUrl, "https://test.example.com/");
+    assert.equal(dataset.sources.length, 2);
+    assert.equal(dataset.relations.length, 1);
+    assert.equal("testBaseUrl" in dataset, false);
     assert.equal((await service.overview()).datasets.length, 1);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
 });
 
-test("service refuses to save a dataset before the project address is verified", async () => {
-  const directory = await mkdtemp(join(tmpdir(), "techcc-backend-dataset-unverified-"));
+test("service validates that relations reference fields in the selected tables", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "techcc-backend-dataset-invalid-relation-"));
   try {
     const service = new BackendDatasetService({ userDataPath: directory, createWooClient: () => clientStub() });
     await assert.rejects(() => service.saveDataset({
       name: "活动配置",
       projectId: "project-1",
-      repositoryId: "1",
-      repositoryKey: "ligu",
-      folderId: "2",
-      folderKey: "gcuser",
-      entityId: "3",
-      entityName: "activity_info",
-      entityKind: "table",
-      fields: [{ key: "id" }],
-    }), /测试并保存/);
+      projectName: "Ligu",
+      primarySourceId: "source-1",
+      sources: [{
+        id: "source-1",
+        alias: "activity_info",
+        repositoryId: "1",
+        repositoryKey: "ligu",
+        folderId: "2",
+        folderKey: "gcuser",
+        entityId: "3",
+        entityName: "activity_info",
+        entityKind: "table",
+        fields: [{ key: "id" }],
+      }, {
+        id: "source-2",
+        alias: "activity_reward",
+        repositoryId: "1",
+        repositoryKey: "ligu",
+        folderId: "2",
+        folderKey: "gcuser",
+        entityId: "4",
+        entityName: "activity_reward",
+        entityKind: "table",
+        fields: [{ key: "activity_id" }],
+      }],
+      relations: [{
+        id: "relation-1",
+        fromSourceId: "source-1",
+        fromField: "missing_field",
+        toSourceId: "source-2",
+        toField: "activity_id",
+        joinType: "left",
+      }],
+    }), /关联左字段不存在/);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
