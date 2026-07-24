@@ -80,7 +80,12 @@ function previewFsPlugin(): Plugin {
 }
 
 export default defineConfig(() => {
-	const port = 4173;
+	const readPort = (name: string, fallback: number) => {
+		const value = Number.parseInt(process.env[name]?.trim() ?? '', 10);
+		return Number.isInteger(value) && value > 0 && value <= 65_535 ? value : fallback;
+	};
+	const port = readPort('TECH_CC_HUB_DEV_PORT', 4173);
+	const backendBridgePort = readPort('TECH_CC_HUB_DEV_BACKEND_BRIDGE_PORT', 4317);
 
 	return {
 		plugins: [previewFsPlugin(), previewTerminalPlugin(), react(), tailwindcss(), tsconfigPaths({ ignoreConfigErrors: true })],
@@ -112,7 +117,7 @@ export default defineConfig(() => {
 			},
 			proxy: {
 				"/__dev_bridge": {
-					target: "http://127.0.0.1:4317",
+					target: `http://127.0.0.1:${backendBridgePort}`,
 					changeOrigin: true,
 					rewrite: (path) => path.replace(/^\/__dev_bridge/, ''),
 				},

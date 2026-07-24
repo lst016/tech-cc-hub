@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 
 const children = new Map();
 let shuttingDown = false;
@@ -11,7 +11,13 @@ function stopAll(exitCode = 0) {
     shuttingDown = true;
 
     for (const child of children.values()) {
-        if (!child.killed) {
+        if (child.killed || !child.pid) continue;
+        if (process.platform === "win32") {
+            spawnSync("taskkill.exe", ["/PID", String(child.pid), "/T", "/F"], {
+                stdio: "ignore",
+                windowsHide: true,
+            });
+        } else {
             child.kill();
         }
     }

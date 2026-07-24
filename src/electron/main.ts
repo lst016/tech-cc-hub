@@ -2080,6 +2080,7 @@ async function scheduleDevAutostart(): Promise<void> {
 
 function killViteDevServer(): void {
     if (!isDev()) return;
+    if (process.env.TECH_CC_HUB_ISOLATED_DEV === "1") return;
     try {
         if (process.platform === 'win32') {
             execSync(`for /f "tokens=5" %a in ('netstat -ano ^| findstr :${DEV_PORT}') do taskkill /PID %a /F`, { stdio: 'ignore', shell: 'cmd.exe' });

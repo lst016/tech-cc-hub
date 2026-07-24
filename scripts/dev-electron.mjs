@@ -2,10 +2,12 @@ import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
+import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(scriptDir, "..");
+const moduleRequire = createRequire(import.meta.url);
 
 function run(command, args, options = {}) {
     const result = spawnSync(command, args, {
@@ -123,7 +125,7 @@ try {
     process.exit(1);
 }
 
-const electronCli = path.join(repoRoot, "node_modules", "electron", "cli.js");
+const electronCli = moduleRequire.resolve("electron/cli.js");
 const electronArgs = process.argv.slice(2);
 if (electronArgs.length === 0) {
     electronArgs.push(".");
