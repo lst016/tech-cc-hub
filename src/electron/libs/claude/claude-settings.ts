@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, realpathSync } from "fs";
-import { delimiter, join } from "path";
+import { createRequire } from "module";
+import { delimiter, dirname, join } from "path";
 import { homedir } from "os";
 import { spawnSync } from "child_process";
 import type { Settings } from "@anthropic-ai/claude-agent-sdk";
@@ -136,7 +137,18 @@ type ResolveSdkBundledClaudePathOptions = {
   appPath?: string;
   resourcesPath?: string;
   exists?: (path: string) => boolean;
+  resolvePackageDirectory?: (packageName: string) => string | null;
 };
+
+const moduleRequire = createRequire(import.meta.url);
+
+function resolveInstalledPackageDirectory(packageName: string): string | null {
+  try {
+    return dirname(moduleRequire.resolve(`${packageName}/package.json`));
+  } catch {
+    return null;
+  }
+}
 
 function getSdkBundledClaudePackageNames(
   platform: NodeJS.Platform,
@@ -171,10 +183,16 @@ export function resolveSdkBundledClaudePath(options: ResolveSdkBundledClaudePath
     : join(options.appPath ?? app.getAppPath(), "node_modules");
   const executableName = platform === "win32" ? "claude.exe" : "claude";
   const exists = options.exists ?? existsSync;
+  const resolvePackageDirectory = options.resolvePackageDirectory ?? resolveInstalledPackageDirectory;
+  const candidates = packageNames.flatMap((packageName) => {
+    const packageDirectory = isPackaged ? null : resolvePackageDirectory(packageName);
+    return [
+      join(basePath, packageName, executableName),
+      ...(packageDirectory ? [join(packageDirectory, executableName)] : []),
+    ];
+  });
 
-  return packageNames
-    .map((packageName) => join(basePath, packageName, executableName))
-    .find((candidate) => exists(candidate)) ?? null;
+  return candidates.find((candidate) => exists(candidate)) ?? null;
 }
 
 const claudeCodeAgentTeamsSupportCache = new Map<string, boolean>();

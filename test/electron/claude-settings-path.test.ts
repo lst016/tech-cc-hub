@@ -87,3 +87,29 @@ test("SDK bundled Claude path only considers the injected platform and arch", ()
     winX64Path,
   );
 });
+
+test("SDK bundled Claude path follows Node package resolution outside a worktree", () => {
+  const worktreePath = join(tmpdir(), "techcc-worktree");
+  const sharedPackageDirectory = join(
+    tmpdir(),
+    "techcc-main",
+    "node_modules",
+    "@anthropic-ai",
+    "claude-agent-sdk-win32-x64",
+  );
+  const sharedExecutablePath = join(sharedPackageDirectory, "claude.exe");
+
+  assert.equal(
+    resolveSdkBundledClaudePath({
+      platform: "win32",
+      arch: "x64",
+      isPackaged: false,
+      appPath: worktreePath,
+      exists: (candidate) => candidate === sharedExecutablePath,
+      resolvePackageDirectory: (packageName) => packageName === "@anthropic-ai/claude-agent-sdk-win32-x64"
+        ? sharedPackageDirectory
+        : null,
+    }),
+    sharedExecutablePath,
+  );
+});
