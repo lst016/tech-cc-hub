@@ -65,6 +65,14 @@ export const datasetConfigLaunchSchema = z.object({
 export type DatasetConfigLaunch = z.infer<typeof datasetConfigLaunchSchema>;
 
 export function parseDatasetConfigLaunch(value: unknown): DatasetConfigLaunch | null {
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const parsed = parseDatasetConfigLaunch(item);
+      if (parsed) return parsed;
+    }
+    return null;
+  }
+
   let candidate = value;
   if (typeof value === "string") {
     try {
@@ -75,6 +83,9 @@ export function parseDatasetConfigLaunch(value: unknown): DatasetConfigLaunch | 
   }
   if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) return null;
   const record = candidate as Record<string, unknown>;
+  if (record.type === "text" && typeof record.text === "string") {
+    return parseDatasetConfigLaunch(record.text);
+  }
   const parsed = datasetConfigLaunchSchema.safeParse({
     ui: record.ui,
     requestId: record.requestId,
