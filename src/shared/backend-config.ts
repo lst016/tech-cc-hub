@@ -108,6 +108,19 @@ export type BackendDatasetOverview = {
   datasets: BackendDataset[];
 };
 
+export function resolveBackendDatasetProjectId(
+  projects: BackendDatasetProjectOption[],
+  requestedProject: string | undefined,
+): string {
+  const requested = requestedProject?.trim().toLocaleLowerCase();
+  if (!requested) return projects[0]?.id ?? "";
+  const matched = projects.find((project) => (
+    project.id.toLocaleLowerCase() === requested
+    || project.name.toLocaleLowerCase() === requested
+  ));
+  return matched?.id ?? projects[0]?.id ?? "";
+}
+
 export type BackendDatasetConnectionResult = {
   binding: ProjectEndpointBinding;
   discovery: BackendDatasetDiscovery;

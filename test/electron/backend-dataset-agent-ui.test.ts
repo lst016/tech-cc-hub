@@ -4,7 +4,22 @@ import test from "node:test";
 
 import { loadPluginPackage } from "../../src/electron/libs/plugin-platform/plugin-package-loader.js";
 import { getWooMcpServer, type WooMetadataClientPort } from "../../src/electron/libs/mcp-tools/woo/index.js";
-import { BACKEND_DATASET_UI_KIND } from "../../src/shared/backend-config.js";
+import {
+  BACKEND_DATASET_UI_KIND,
+  resolveBackendDatasetProjectId,
+} from "../../src/shared/backend-config.js";
+
+test("dataset configurator uses only real Woo projects", () => {
+  const projects = [{
+    id: "woo-ligu-id",
+    name: "Ligu",
+    source: "default" as const,
+  }];
+
+  assert.equal(resolveBackendDatasetProjectId(projects, "woo-ligu-id"), "woo-ligu-id");
+  assert.equal(resolveBackendDatasetProjectId(projects, "Ligu"), "woo-ligu-id");
+  assert.equal(resolveBackendDatasetProjectId(projects, "ligu-manage"), "woo-ligu-id");
+});
 
 test("Woo Agent tool launches the inline chat dataset configurator", async () => {
   const toolSource = await readFile("src/electron/libs/mcp-tools/woo/index.ts", "utf8");
@@ -19,6 +34,9 @@ test("Woo Agent tool launches the inline chat dataset configurator", async () =>
   assert.match(datasetCardSource, /data-techcc-dataset-config/);
   assert.match(datasetCardSource, /onCancelled/);
   assert.match(datasetCardSource, /确认并交给 Agent/);
+  assert.match(datasetCardSource, /数据源目录直接从 Woo 读取/);
+  assert.match(datasetCardSource, /disabled=\{!projectId \|\| busy === "repositories"\}/);
+  assert.doesNotMatch(datasetCardSource, /if \(!connectionVerified \|\| !projectId\) return/);
   assert.doesNotMatch(datasetCardSource, /Generation Pack|generation lock|本地项目绑定/);
 });
 

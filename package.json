@@ -24,6 +24,7 @@
 		"qa:design-element": "npm run transpile:electron && electron scripts/qa/design-element-tool-smoke.mjs",
 		"qa:preview": "node scripts/qa/preview-workbench-smoke.cjs",
 		"qa:woo-mcp": "npm run transpile:electron && electron --no-sandbox scripts/qa/woo-mcp-live-smoke.mjs",
+		"woo:metadata:configure": "node scripts/import-woo-metadata-client.mjs",
 		"qa:enter": "node scripts/qa/playwright-enter-smoke.cjs",
 		"qa:packaged": "node scripts/qa/packaged-smoke.cjs",
 		"qa:macos-packaged": "bash scripts/qa/macos-packaged-smoke.sh",

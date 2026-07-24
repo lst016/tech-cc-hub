@@ -7,6 +7,7 @@ import type {
   BackendDatasetOverview,
   DatasetConfigLaunch,
 } from "../../../shared/backend-config";
+import { resolveBackendDatasetProjectId } from "../../../shared/backend-config";
 import type {
   WooMetadataEntity,
   WooMetadataFolder,
@@ -81,11 +82,8 @@ export function BackendDatasetConfigCard({
   const [confirmed, setConfirmed] = useState<BackendDataset | null>(null);
   const [cancelled, setCancelled] = useState(false);
 
-  const projects = useMemo(() => {
-    const base = overview?.projects ?? [];
-    if (!projectId || base.some((project) => project.id === projectId)) return base;
-    return [{ id: projectId, name: projectId, source: "default" as const }, ...base];
-  }, [overview, projectId]);
+  const projects = overview?.projects ?? [];
+  const overviewLoaded = overview !== null;
   const selectedProject = projects.find((project) => project.id === projectId);
   const selectedRepository = repositories.find((repository) => repository.id === repositoryId);
   const folderOptions = useMemo(
@@ -94,6 +92,9 @@ export function BackendDatasetConfigCard({
   );
   const selectedFolder = folderOptions.find((folder) => folder.id === folderId);
   const selectedEntity = entities.find((entity) => entity.id === entityId);
+  const canConfirm = connectionVerified
+    && Boolean(selectedProject && selectedRepository && selectedFolder && selectedEntity)
+    && fields.length > 0;
 
   useEffect(() => {
     let cancelled = false;
@@ -101,7 +102,7 @@ export function BackendDatasetConfigCard({
       .then((nextOverview) => {
         if (cancelled) return;
         setOverview(nextOverview);
-        const nextProjectId = launch.projectId || nextOverview.projects[0]?.id || "";
+        const nextProjectId = resolveBackendDatasetProjectId(nextOverview.projects, launch.projectId);
         setProjectId(nextProjectId);
         const project = nextOverview.projects.find((item) => item.id === nextProjectId);
         setTestBaseUrl(project?.testBaseUrl ?? "");
@@ -113,7 +114,11 @@ export function BackendDatasetConfigCard({
   }, [launch.projectId]);
 
   useEffect(() => {
-    if (!connectionVerified || !projectId) return;
+    if (!overviewLoaded || !projectId) {
+      setRepositories([]);
+      setRepositoryId("");
+      return;
+    }
     let cancelled = false;
     setBusy("repositories");
     setError(null);
@@ -126,7 +131,7 @@ export function BackendDatasetConfigCard({
       .catch((reason: unknown) => !cancelled && setError(errorMessage(reason)))
       .finally(() => !cancelled && setBusy(null));
     return () => { cancelled = true; };
-  }, [connectionVerified, projectId]);
+  }, [overviewLoaded, projectId]);
 
   useEffect(() => {
     setFolderId((current) => folderOptions.some((folder) => folder.id === current) ? current : folderOptions[0]?.id ?? "");
@@ -304,28 +309,35 @@ export function BackendDatasetConfigCard({
         </button>
       </div>
 
-      <div className="grid gap-3 border-b border-[#e7eaee] px-4 py-3 md:grid-cols-3">
-        <label>
-          <span className="mb-1 block text-[11px] font-semibold text-[#5c6570]">数据仓库</span>
-          <select disabled={!connectionVerified} value={repositoryId} onChange={(event) => setRepositoryId(event.target.value)} className="h-9 w-full rounded-lg border border-[#cfd5dc] bg-white px-2.5 text-xs disabled:bg-[#f5f6f8]">
-            <option value="">请选择</option>
-            {repositories.map((repository) => <option key={repository.id} value={repository.id}>{repository.repoKey}</option>)}
-          </select>
-        </label>
-        <label>
-          <span className="mb-1 block text-[11px] font-semibold text-[#5c6570]">文件夹</span>
-          <select disabled={!repositoryId} value={folderId} onChange={(event) => setFolderId(event.target.value)} className="h-9 w-full rounded-lg border border-[#cfd5dc] bg-white px-2.5 text-xs disabled:bg-[#f5f6f8]">
-            <option value="">请选择</option>
-            {folderOptions.map((folder) => <option key={folder.id} value={folder.id}>{folder.label}</option>)}
-          </select>
-        </label>
-        <label>
-          <span className="mb-1 block text-[11px] font-semibold text-[#5c6570]">实体</span>
-          <select disabled={!folderId} value={entityId} onChange={(event) => setEntityId(event.target.value)} className="h-9 w-full rounded-lg border border-[#cfd5dc] bg-white px-2.5 text-xs disabled:bg-[#f5f6f8]">
-            <option value="">请选择</option>
-            {entities.map((entity) => <option key={entity.id} value={entity.id}>{entity.displayComment || entity.entityName}</option>)}
-          </select>
-        </label>
+      <div className="border-b border-[#e7eaee] px-4 py-3">
+        <div className="grid gap-3 md:grid-cols-3">
+          <label>
+            <span className="mb-1 block text-[11px] font-semibold text-[#5c6570]">数据仓库</span>
+            <select disabled={!projectId || busy === "repositories"} value={repositoryId} onChange={(event) => setRepositoryId(event.target.value)} className="h-9 w-full rounded-lg border border-[#cfd5dc] bg-white px-2.5 text-xs disabled:cursor-wait disabled:bg-[#f5f6f8]">
+              <option value="">{busy === "repositories" ? "正在读取 Woo 数据仓库…" : repositories.length === 0 ? "暂无数据仓库" : "请选择"}</option>
+              {repositories.map((repository) => <option key={repository.id} value={repository.id}>{repository.repoKey}</option>)}
+            </select>
+          </label>
+          <label>
+            <span className="mb-1 block text-[11px] font-semibold text-[#5c6570]">文件夹</span>
+            <select disabled={!repositoryId} value={folderId} onChange={(event) => setFolderId(event.target.value)} className="h-9 w-full rounded-lg border border-[#cfd5dc] bg-white px-2.5 text-xs disabled:bg-[#f5f6f8]">
+              <option value="">请选择</option>
+              {folderOptions.map((folder) => <option key={folder.id} value={folder.id}>{folder.label}</option>)}
+            </select>
+          </label>
+          <label>
+            <span className="mb-1 block text-[11px] font-semibold text-[#5c6570]">实体</span>
+            <select disabled={!folderId} value={entityId} onChange={(event) => setEntityId(event.target.value)} className="h-9 w-full rounded-lg border border-[#cfd5dc] bg-white px-2.5 text-xs disabled:bg-[#f5f6f8]">
+              <option value="">请选择</option>
+              {entities.map((entity) => <option key={entity.id} value={entity.id}>{entity.displayComment || entity.entityName}</option>)}
+            </select>
+          </label>
+        </div>
+        <div role="status" className={`mt-2 text-[11px] ${connectionVerified ? "text-emerald-700" : "text-amber-700"}`}>
+          {connectionVerified
+            ? "测试地址已保存，可以选择数据源并提交。"
+            : "数据源目录直接从 Woo 读取；提交给 Agent 前，请填写测试地址并点击“测试并保存”。"}
+        </div>
       </div>
 
       <div className="max-h-[320px] overflow-auto px-4 py-3">
@@ -348,7 +360,7 @@ export function BackendDatasetConfigCard({
                   <td className="px-2 py-2 text-center"><FieldToggle label={`${field.key} 排序`} checked={field.sortable} onChange={(sortable) => updateField(index, { sortable })} /></td>
                 </tr>
               ))}
-              {fields.length === 0 && <tr><td colSpan={5} className="px-3 py-8 text-center text-xs text-[#8a929c]">完成连接并选择实体后显示字段</td></tr>}
+              {fields.length === 0 && <tr><td colSpan={5} className="px-3 py-8 text-center text-xs text-[#8a929c]">选择实体后显示字段</td></tr>}
             </tbody>
           </table>
         </div>
@@ -359,7 +371,7 @@ export function BackendDatasetConfigCard({
         <div className="inline-flex min-w-0 flex-1 items-start gap-2 text-[11px] leading-5 text-[#737c87]"><Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />当前 Woo 接口只读取元数据，不会修改线上数据或表结构。</div>
         <div className="flex shrink-0 items-center justify-end gap-2">
           <button type="button" disabled={Boolean(busy)} onClick={() => { setCancelled(true); onCancelled(); }} className="inline-flex h-9 items-center justify-center rounded-lg border border-[#d5dae0] bg-white px-3 text-xs font-semibold text-[#59616b] transition hover:bg-[#f5f7f9] disabled:opacity-45">取消</button>
-          <button type="button" disabled={busy === "save" || fields.length === 0} onClick={() => void confirm()} className="inline-flex h-9 items-center justify-center rounded-lg bg-[#4f6ef7] px-4 text-xs font-semibold text-white transition hover:bg-[#405fdc] disabled:cursor-not-allowed disabled:opacity-45">
+          <button type="button" title={!connectionVerified ? "请先测试并保存测试地址" : !canConfirm ? "请先选择实体并确认字段" : undefined} disabled={Boolean(busy) || !canConfirm} onClick={() => void confirm()} className="inline-flex h-9 items-center justify-center rounded-lg bg-[#4f6ef7] px-4 text-xs font-semibold text-white transition hover:bg-[#405fdc] disabled:cursor-not-allowed disabled:opacity-45">
             确认并交给 Agent
           </button>
         </div>

@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -25,6 +25,30 @@ function assertPortAvailable(port) {
       server.close((error) => error ? reject(error) : resolve());
     });
   });
+}
+
+function readSharedWooRuntimeEnv(directory) {
+  const configPath = path.join(directory, "agent-runtime.json");
+  if (!existsSync(configPath)) return {};
+  try {
+    const parsed = JSON.parse(readFileSync(configPath, "utf8"));
+    const configured = parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      && parsed.env && typeof parsed.env === "object" && !Array.isArray(parsed.env)
+      ? parsed.env
+      : {};
+    return Object.fromEntries([
+      "WOO_BASE_URL",
+      "WOO_CLIENT_ID",
+      "WOO_METADATA_PROJECT_ID",
+      "WOO_METADATA_CLIENT_SECRET",
+    ].flatMap((key) => {
+      const value = typeof configured[key] === "string" ? configured[key].trim() : "";
+      return value ? [[key, value]] : [];
+    }));
+  } catch (error) {
+    console.warn(`[dev:isolated] failed to read shared Woo runtime config: ${error instanceof Error ? error.message : String(error)}`);
+    return {};
+  }
 }
 
 const instanceName = process.env.TECH_CC_HUB_DEV_INSTANCE?.trim() || "backend-config";
@@ -58,17 +82,20 @@ mkdirSync(sharedApiConfigDir, { recursive: true });
 
 const sharedLocalState = path.join(sharedApiConfigDir, "Local State");
 const isolatedLocalState = path.join(sessionDataDir, "Local State");
+const sharedWooRuntimeEnv = readSharedWooRuntimeEnv(sharedApiConfigDir);
 if (process.platform === "win32" && existsSync(sharedLocalState)) {
   copyFileSync(sharedLocalState, isolatedLocalState);
 }
 
 const env = {
+  ...sharedWooRuntimeEnv,
   ...process.env,
   NODE_ENV: "development",
   TECH_CC_HUB_ISOLATED_DEV: "1",
   TECH_CC_HUB_USER_DATA_DIR: userDataDir,
   TECH_CC_HUB_DEV_SESSION_DATA_DIR: sessionDataDir,
   TECH_CC_HUB_SHARED_API_CONFIG_DIR: sharedApiConfigDir,
+  TECH_CC_HUB_SHARED_WOO_AUTH_DIR: sharedApiConfigDir,
   TECH_CC_HUB_DEV_PORT: String(ports.renderer),
   TECH_CC_HUB_DEV_BACKEND_BRIDGE_PORT: String(ports.bridge),
   TECH_CC_HUB_CODEX_PROXY_PORT: String(ports.codexProxy),
@@ -78,6 +105,8 @@ const env = {
 console.log(`[dev:isolated] instance: ${instanceName}`);
 console.log(`[dev:isolated] user data: ${userDataDir}`);
 console.log(`[dev:isolated] shared AI config: ${sharedApiConfigDir}`);
+console.log(`[dev:isolated] shared Woo account: ${sharedApiConfigDir}`);
+console.log(`[dev:isolated] shared Woo runtime keys: ${Object.keys(sharedWooRuntimeEnv).join(", ") || "defaults"}`);
 if (process.platform === "win32" && existsSync(sharedLocalState)) {
   console.log(`[dev:isolated] shared safeStorage key: ${sharedLocalState}`);
 }
