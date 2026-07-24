@@ -272,6 +272,19 @@ electron.contextBridge.exposeInMainWorld("electron", {
         ipcInvoke("annotations:update", id, body),
     annotationsRemove: (id: string) =>
         ipcInvoke("annotations:remove", id),
+    // Teambtion 任务面板：聚合查询当前登录人今日/逾期/待填任务
+    getTeambtionTaskSummary: () =>
+        ipcInvoke("teambtion-task:summary"),
+    listTeambtionProjectMaps: () =>
+        ipcInvoke("teambtion-task:project-map:list"),
+    upsertTeambtionProjectMap: (input: any) =>
+        ipcInvoke("teambtion-task:project-map:upsert", input),
+    removeTeambtionProjectMap: (mapId: string) =>
+        ipcInvoke("teambtion-task:project-map:remove", mapId),
+    setDefaultTeambtionProjectMap: (mapId: string) =>
+        ipcInvoke("teambtion-task:project-map:set-default", mapId),
+    resolveTeambtionProjectWorkspace: (input: any) =>
+        ipcInvoke("teambtion-task:project-map:resolve", input),
 } satisfies Window['electron'])
 
 function ipcInvoke<Key extends keyof EventPayloadMapping>(key: Key, ...args: any[]): Promise<EventPayloadMapping[Key]> {

@@ -631,7 +631,7 @@ export type UiTaskWorkflowSettings = {
 export type McpServerInfo = {
   name: string;
   type: "builtin" | "external";
-  transport?: "stdio" | "http";
+  transport?: "stdio" | "http" | "sse";
   command: string;
   args: string[];
   url?: string;

@@ -58,6 +58,21 @@ const STORE_FILE_NAME = "woo-auth-session.bin";
 const THIRD_PARTY_LOGIN_TIMEOUT_MS = 3 * 60 * 1000;
 const THIRD_PARTY_POLL_INTERVAL_MS = 1000;
 
+// 主动刷新：access token 寿命通常 30min。检查间隔 5min，到期前 5min 主动刷新，
+// 保证 SSE header 注入的 token 始终新鲜。失败则清会话（被动刷新兜底仍保留）。
+const REFRESH_CHECK_INTERVAL_MS = 5 * 60 * 1000;
+const REFRESH_LEAD_TIME_MS = 5 * 60 * 1000;
+const REFRESH_RETRY_INTERVAL_MS = 60 * 1000;
+
+export type WooAuthCredentials = {
+  universalUserId: string;
+  accessToken: string;
+  /** token 版本号：每次刷新自增。runner 据此判断 SSE header 是否需要重建连接。 */
+  version: number;
+};
+
+export type WooAuthChangeListener = (credentials: WooAuthCredentials | null) => void;
+
 type ThirdPartyLoginOptions = {
   timeoutMs?: number;
   pollIntervalMs?: number;
@@ -126,6 +141,18 @@ function isExpiredAccessToken(error: unknown): boolean {
     && error.code === 10000;
 }
 
+/** access token 是否在 lead time 内即将过期或已过期，需要主动刷新。 */
+function shouldRefreshSoon(expiresAt?: string): boolean {
+  if (!expiresAt) return true; // 无过期时间，保守刷新
+  const expiry = Date.parse(expiresAt);
+  if (!Number.isFinite(expiry)) return true;
+  return expiry - Date.now() <= REFRESH_LEAD_TIME_MS;
+}
+
+function logOrFallback(fn: () => void): void {
+  try { fn(); } catch { /* console 可能不可用 */ }
+}
+
 function normalizeTokenInfo(payload: unknown): WooTokenInfo {
   const record = asRecord(payload);
   if (!record || typeof record.accessToken !== "string" || !record.accessToken.trim()) {
@@ -161,6 +188,10 @@ export class WooAuthManager {
   };
   private restorePromise: Promise<WooAuthState> | null = null;
   private restoreAttempted = false;
+  private credentialsVersion = 0;
+  private refreshTimer: NodeJS.Timeout | null = null;
+  private refreshInProgress: Promise<WooAuthCredentials | null> | null = null;
+  private readonly listeners = new Set<WooAuthChangeListener>();
 
   constructor(
     private readonly userDataPath: string,
@@ -169,6 +200,117 @@ export class WooAuthManager {
 
   getState(): WooAuthState {
     return this.state;
+  }
+
+  /**
+   * 读取当前登录凭据（供 SSE/HTTP header 注入用）。不触发网络请求，不进大模型上下文。
+   * 返回的 accessToken 可能即将过期；主动刷新定时器负责提前换新。
+   * 未登录或无可用 token 返回 null。
+   */
+  getCredentials(): WooAuthCredentials | null {
+    if (this.state.status !== "authenticated") return null;
+    const session = this.readSession();
+    if (!session?.tokenInfo.accessToken) return null;
+    const universalUserId = session.tokenInfo.universalUserId
+      || this.state.user?.universalUserId
+      || "";
+    if (!universalUserId) return null;
+    return {
+      universalUserId,
+      accessToken: session.tokenInfo.accessToken,
+      version: this.credentialsVersion,
+    };
+  }
+
+  /** 订阅凭据变化（登录/登出/刷新）。runner 用它在 token 版本变化时重建 woo-authed 连接。 */
+  addCredentialsListener(listener: WooAuthChangeListener): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  private notifyCredentialsChanged(): void {
+    const credentials = this.getCredentials();
+    for (const listener of this.listeners) {
+      try { listener(credentials); } catch { /* listener 故障不影响主流程 */ }
+    }
+  }
+
+  /**
+   * 启动主动刷新定时器。access token 到期前 5min 主动 refresh，保证注入到 SSE header
+   * 的 token 始终新鲜。失败则下次 tick 重试（间隔 REFRESH_RETRY_INTERVAL_MS）。
+   */
+  startRefreshTimer(): void {
+    if (this.refreshTimer) return;
+    this.refreshTimer = setInterval(() => { void this.tickRefresh(); }, REFRESH_CHECK_INTERVAL_MS);
+    // 首次启动后立即检查一次，避免刚启动就快过期的 token 拖到下一个 tick。
+    void this.tickRefresh();
+  }
+
+  stopRefreshTimer(): void {
+    if (this.refreshTimer) {
+      clearInterval(this.refreshTimer);
+      this.refreshTimer = null;
+    }
+  }
+
+  private async tickRefresh(): Promise<void> {
+    if (this.state.status !== "authenticated") return;
+    const session = this.readSession();
+    if (!session?.tokenInfo.accessToken) return;
+    if (!shouldRefreshSoon(session.tokenInfo.expiresAt)) return;
+
+    try {
+      await this.refreshCredentialsNow();
+    } catch (error) {
+      logOrFallback(() => console.warn("[woo-refresh] tick failed", error));
+    }
+  }
+
+  /**
+   * 立即刷新凭据（提前续期）。并发去重，避免登录/刷新/定时器同时触发重复 refresh。
+   * 刷新成功后 version 自增并通知监听者，runner 据此重建 SSE 连接注入新 token。
+   * 失败按 SessionInvalid 处理：清会话 + 通知 null（被动 401 兜底仍保留在 completeSession）。
+   */
+  async refreshCredentialsNow(): Promise<WooAuthCredentials | null> {
+    if (this.refreshInProgress) return await this.refreshInProgress;
+    this.refreshInProgress = (async () => {
+      const session = this.readSession();
+      if (!session?.tokenInfo.accessToken) return null;
+      const config = getRuntimeConfig();
+      try {
+        const refreshed = await this.refreshSession(session, config);
+        this.writeSession(refreshed);
+        this.credentialsVersion += 1;
+        this.state = {
+          ...this.state,
+          status: "authenticated",
+          hasStoredSession: true,
+          challenges: refreshed.challenges,
+        };
+        this.notifyCredentialsChanged();
+        return this.getCredentials();
+      } catch (error) {
+        if (error instanceof WooSessionInvalidError || isAuthenticationRejected(error)) {
+          this.clearStoredSession();
+          this.state = {
+            ...this.state,
+            status: "anonymous",
+            user: null,
+            hasStoredSession: false,
+            challenges: [],
+            error: "Woo 登录已失效，请重新登录。",
+          };
+          this.notifyCredentialsChanged();
+          return null;
+        }
+        throw error;
+      }
+    })();
+    try {
+      return await this.refreshInProgress;
+    } finally {
+      this.refreshInProgress = null;
+    }
   }
 
   async getRestoredState(): Promise<WooAuthState> {
@@ -315,6 +457,8 @@ export class WooAuthManager {
       }
     }
     this.clearStoredSession();
+    this.stopRefreshTimer();
+    this.credentialsVersion += 1;
     this.state = {
       status: "anonymous",
       user: null,
@@ -322,6 +466,7 @@ export class WooAuthManager {
       challenges: [],
       loginMethods: this.state.loginMethods,
     };
+    this.notifyCredentialsChanged();
     return this.state;
   }
 
@@ -334,7 +479,11 @@ export class WooAuthManager {
   private async completeLogin(payload: unknown): Promise<WooAuthState> {
     const record = asRecord(payload);
     const tokenInfo = normalizeTokenInfo(record?.tokenInfo ?? payload);
-    return await this.completeSession({ tokenInfo, challenges: normalizeChallenges(payload) });
+    const state = await this.completeSession({ tokenInfo, challenges: normalizeChallenges(payload) });
+    this.credentialsVersion += 1;
+    this.startRefreshTimer();
+    this.notifyCredentialsChanged();
+    return state;
   }
 
   private async completeSession(session: StoredWooSession): Promise<WooAuthState> {

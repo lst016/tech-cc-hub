@@ -484,7 +484,7 @@ export function McpSettingsPage() {
           查看当前已加载的 MCP 服务器。内置 MCP 由应用自动提供，外部 MCP 在全局配置的 <code className="rounded bg-surface-secondary px-1 py-0.5 text-xs">mcpServers</code> 中定义。
         </p>
         <p className="mt-2 text-xs leading-5 text-muted">
-          默认勾选 browser / admin / design / cron / plan / knowledge；figma、idea 等其它内置 MCP 按需手动勾选。
+          默认勾选 browser / admin / design / cron / plan / knowledge / image；figma、idea、task 等其它内置 MCP 按需手动勾选。
         </p>
       </div>
 
@@ -602,6 +602,9 @@ function formatExternalServerSummary(server: McpServerInfo): string {
   if (server.transport === "http") {
     return `HTTP · ${server.url ?? "未配置 URL"}`;
   }
+  if (server.transport === "sse") {
+    return `SSE · ${server.url ?? "未配置 URL"}`;
+  }
   return server.command;
 }
 
@@ -674,9 +677,9 @@ function ServerCard({
         <div className="border-t border-ink-900/8 px-4 py-3">
           {server.type === "external" && (
             <div className="space-y-2">
-              {server.transport === "http" ? (
+              {server.transport === "http" || server.transport === "sse" ? (
                 <>
-                  <DetailRow label="类型" value="http" mono />
+                  <DetailRow label="类型" value={server.transport} mono />
                   {server.url && <DetailRow label="URL" value={server.url} mono />}
                 </>
               ) : (

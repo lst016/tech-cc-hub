@@ -1,5 +1,5 @@
-import { readFile, realpath } from "fs/promises";
-import { basename, dirname, isAbsolute, relative, resolve, sep } from "path";
+import { readdir, readFile, realpath } from "fs/promises";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "path";
 import { simpleGit, type SimpleGit, type StatusResult } from "simple-git";
 import { normalizeGitError } from "./errors.js";
 import { generateCommitMessageSuggestion, generateFallbackCommitMessageSuggestion } from "./commit-message.js";
@@ -18,6 +18,10 @@ import type {
   GitResult,
   GitWorkbenchSnapshot,
 } from "./types.js";
+
+const BUG_LOG_CONTEXT_MAX_CHARS = 2_400;
+const BUG_LOG_FILE_LIMIT = 6;
+const BUG_LOG_PER_FILE_CHARS = 500;
 
 export class GitWorkbenchService {
   private readonly operationLog = new GitOperationLog();
@@ -164,10 +168,13 @@ export class GitWorkbenchService {
         git.diff(["--cached", "--find-renames", "--no-ext-diff", "--unified=1"]),
       ]);
 
+      const bugLogContext = await readBugLogContextForCommit(cwd);
       const suggestion = await generateCommitMessageSuggestion({
         files: stagedFiles,
         nameStatus,
-        stat,
+        stat: bugLogContext
+          ? `${stat}\n\n(系统提示: 下方为工作区根目录 bug-logs/ 历史复盘；若与本次改动相关，请在 body 用「- 风险：…」提示最多 2 条)\n${bugLogContext}`
+          : stat,
         diff,
         language,
       });
@@ -505,6 +512,41 @@ async function resolveDiffPath(filePath: string): Promise<string> {
 
 function isRelativePathOutsideRoot(path: string): boolean {
   return path.startsWith("..") || path === "" || path.split(sep).includes("..");
+}
+
+/** 读取工作区根目录 `bug-logs/` 最近若干条，供提交信息生成时做风险复盘提示。 */
+async function readBugLogContextForCommit(cwd: string): Promise<string> {
+  const dir = join(resolve(cwd), "bug-logs");
+  let entries: string[];
+  try {
+    entries = await readdir(dir);
+  } catch {
+    return "";
+  }
+
+  const markdownFiles = entries
+    .filter((name) => name.toLowerCase().endsWith(".md"))
+    .sort((a, b) => b.localeCompare(a))
+    .slice(0, BUG_LOG_FILE_LIMIT);
+
+  if (markdownFiles.length === 0) return "";
+
+  const chunks: string[] = [];
+  let used = 0;
+  for (const name of markdownFiles) {
+    if (used >= BUG_LOG_CONTEXT_MAX_CHARS) break;
+    try {
+      const raw = await readFile(join(dir, name), "utf8");
+      const snippet = raw.trim().slice(0, BUG_LOG_PER_FILE_CHARS);
+      if (!snippet) continue;
+      const block = `### ${name}\n${snippet}`;
+      chunks.push(block);
+      used += block.length;
+    } catch {
+      // 单文件读失败忽略
+    }
+  }
+  return chunks.join("\n\n").slice(0, BUG_LOG_CONTEXT_MAX_CHARS);
 }
 
 function normalizeGitPath(path: string): string {

@@ -384,6 +384,12 @@ type EventPayloadMapping = {
         "annotations:create": import("./src/shared/annotation").Annotation;
         "annotations:update": import("./src/shared/annotation").Annotation | null;
         "annotations:remove": boolean;
+        "teambtion-task:summary": import("./src/electron/libs/teambtion-task/ipc-handlers").TbTaskSummaryPayload;
+        "teambtion-task:project-map:list": import("./src/electron/libs/teambtion-task/project-workspace-map-store").ProjectWorkspaceMap[];
+        "teambtion-task:project-map:upsert": import("./src/electron/libs/teambtion-task/project-workspace-map-store").ProjectWorkspaceMap;
+        "teambtion-task:project-map:remove": boolean;
+        "teambtion-task:project-map:set-default": import("./src/electron/libs/teambtion-task/project-workspace-map-store").ProjectWorkspaceMap | null;
+        "teambtion-task:project-map:resolve": import("./src/electron/libs/teambtion-task/project-workspace-map-store").ProjectWorkspaceMap | null;
 }
 
 type FeedbackSubmitResult = { success: boolean; issueUrl?: string; error?: string; fallback?: boolean; message?: string };
@@ -504,5 +510,11 @@ interface Window {
         annotationsCreate: (input: import("./src/shared/annotation").AnnotationInput) => Promise<import("./src/shared/annotation").Annotation>;
         annotationsUpdate: (id: string, body: string) => Promise<import("./src/shared/annotation").Annotation | null>;
         annotationsRemove: (id: string) => Promise<boolean>;
+        getTeambtionTaskSummary: () => Promise<import("./src/electron/libs/teambtion-task/ipc-handlers").TbTaskSummaryPayload>;
+        listTeambtionProjectMaps: () => Promise<import("./src/electron/libs/teambtion-task/project-workspace-map-store").ProjectWorkspaceMap[]>;
+        upsertTeambtionProjectMap: (input: import("./src/electron/libs/teambtion-task/project-workspace-map-store").ProjectWorkspaceMapInput) => Promise<import("./src/electron/libs/teambtion-task/project-workspace-map-store").ProjectWorkspaceMap>;
+        removeTeambtionProjectMap: (mapId: string) => Promise<boolean>;
+        setDefaultTeambtionProjectMap: (mapId: string) => Promise<import("./src/electron/libs/teambtion-task/project-workspace-map-store").ProjectWorkspaceMap | null>;
+        resolveTeambtionProjectWorkspace: (input: import("./src/electron/libs/teambtion-task/project-workspace-map-store").ResolveProjectWorkspaceInput) => Promise<import("./src/electron/libs/teambtion-task/project-workspace-map-store").ProjectWorkspaceMap | null>;
     }
 }
