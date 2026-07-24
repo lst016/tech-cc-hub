@@ -38,6 +38,7 @@
 		"test:electron:cron": "npm run test:electron:build && cross-env CRON_TEST_FILES=\"dist-test/test/electron/cron-*.test.js\" electron --no-sandbox scripts/test-electron.mjs",
 		"test:electron:woo": "tsc --project test/electron/tsconfig.woo.json && node --test .tmp/woo-test/test/electron/builtin-mcp-registry.test.js .tmp/woo-test/test/electron/builtin-mcp-fresh-instance.test.js .tmp/woo-test/test/electron/runtime-efficiency.test.js .tmp/woo-test/test/electron/runner-sticky-mcp-servers.test.js && cross-env CRON_TEST_FILES=\".tmp/woo-test/test/electron/woo-*.test.js\" electron --no-sandbox scripts/test-electron.mjs",
 		"test:electron:backend-dataset": "tsc --project test/electron/tsconfig.backend-dataset.json && cross-env CRON_TEST_FILES=\".tmp/backend-dataset-test/test/electron/backend-dataset-*.test.js\" electron --no-sandbox scripts/test-electron.mjs",
+		"test:electron:shared-api-config": "tsc --project test/electron/tsconfig.shared-api-config.json && cross-env CRON_TEST_FILES=\".tmp/shared-api-config-test/test/electron/*config*.test.js\" electron --no-sandbox scripts/test-electron.mjs",
 		"test:electron:all": "npm run test:electron:build && cross-env CRON_TEST_FILES=\"dist-test/test/electron/*cron*.test.js\" electron --no-sandbox scripts/test-electron.mjs",
 		"transpile:electron": "tsc --project src/electron/tsconfig.json",
 		"prepare:workspace-plugins": "node scripts/build-canvas-plugin-runtime.mjs",

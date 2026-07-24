@@ -86,6 +86,7 @@ const DEEPSEEK_OFFICIAL_BASE_URL = "https://api.deepseek.com/anthropic";
 const CONFIG_FILE_NAME = "api-config.json";
 const GLOBAL_CONFIG_FILE_NAME = "agent-runtime.json";
 const CODEX_SAFE_STORAGE_PREFIX = "safe-storage:v1:";
+const SHARED_API_CONFIG_DIR_ENV = "TECH_CC_HUB_SHARED_API_CONFIG_DIR";
 
 export function isUnreadableStoredCodexCredential(value: string | undefined): boolean {
   return Boolean(value?.startsWith(CODEX_SAFE_STORAGE_PREFIX));
@@ -98,9 +99,12 @@ class CodexCredentialStorageError extends Error {
   }
 }
 
+export function getApiConfigDirectory(): string {
+  return process.env[SHARED_API_CONFIG_DIR_ENV]?.trim() || app.getPath("userData");
+}
+
 function getConfigPath(): string {
-  const userDataPath = app.getPath("userData");
-  return join(userDataPath, CONFIG_FILE_NAME);
+  return join(getApiConfigDirectory(), CONFIG_FILE_NAME);
 }
 
 function getGlobalConfigPath(): string {
@@ -148,10 +152,10 @@ export function loadApiConfigSettings(): ApiConfigSettings {
 export function saveApiConfigSettings(settings: ApiConfigSettings): void {
   try {
     const configPath = getConfigPath();
-    const userDataPath = app.getPath("userData");
+    const configDirectory = getApiConfigDirectory();
 
-    if (!existsSync(userDataPath)) {
-      mkdirSync(userDataPath, { recursive: true });
+    if (!existsSync(configDirectory)) {
+      mkdirSync(configDirectory, { recursive: true });
     }
 
     const normalized = normalizeApiSettings(settings);

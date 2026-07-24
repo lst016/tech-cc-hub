@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { mkdirSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -34,6 +34,10 @@ const runtimeRoot = path.resolve(
 );
 const userDataDir = path.join(runtimeRoot, "user-data");
 const sessionDataDir = path.join(runtimeRoot, "session-data");
+const sharedApiConfigDir = path.resolve(
+  process.env.TECH_CC_HUB_SHARED_API_CONFIG_DIR?.trim()
+    || path.join(process.env.APPDATA || tmpdir(), "tech-cc-hub"),
+);
 const ports = {
   renderer: readPort("TECH_CC_HUB_DEV_PORT", 4183),
   bridge: readPort("TECH_CC_HUB_DEV_BACKEND_BRIDGE_PORT", 4327),
@@ -50,6 +54,13 @@ try {
 
 mkdirSync(userDataDir, { recursive: true });
 mkdirSync(sessionDataDir, { recursive: true });
+mkdirSync(sharedApiConfigDir, { recursive: true });
+
+const sharedLocalState = path.join(sharedApiConfigDir, "Local State");
+const isolatedLocalState = path.join(sessionDataDir, "Local State");
+if (process.platform === "win32" && existsSync(sharedLocalState)) {
+  copyFileSync(sharedLocalState, isolatedLocalState);
+}
 
 const env = {
   ...process.env,
@@ -57,6 +68,7 @@ const env = {
   TECH_CC_HUB_ISOLATED_DEV: "1",
   TECH_CC_HUB_USER_DATA_DIR: userDataDir,
   TECH_CC_HUB_DEV_SESSION_DATA_DIR: sessionDataDir,
+  TECH_CC_HUB_SHARED_API_CONFIG_DIR: sharedApiConfigDir,
   TECH_CC_HUB_DEV_PORT: String(ports.renderer),
   TECH_CC_HUB_DEV_BACKEND_BRIDGE_PORT: String(ports.bridge),
   TECH_CC_HUB_CODEX_PROXY_PORT: String(ports.codexProxy),
@@ -65,6 +77,10 @@ const env = {
 
 console.log(`[dev:isolated] instance: ${instanceName}`);
 console.log(`[dev:isolated] user data: ${userDataDir}`);
+console.log(`[dev:isolated] shared AI config: ${sharedApiConfigDir}`);
+if (process.platform === "win32" && existsSync(sharedLocalState)) {
+  console.log(`[dev:isolated] shared safeStorage key: ${sharedLocalState}`);
+}
 console.log(`[dev:isolated] renderer: http://localhost:${ports.renderer}`);
 console.log(`[dev:isolated] backend bridge: http://127.0.0.1:${ports.bridge}`);
 console.log(`[dev:isolated] proxy ports: ${ports.codexProxy}, ${ports.anthropicProxy}`);
