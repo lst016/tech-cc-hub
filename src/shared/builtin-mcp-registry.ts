@@ -21,6 +21,8 @@ export type BuiltinMcpIconKey =
   | "list"
   | "image";
 
+export type BuiltinMcpCategory = "general" | "programming" | "planning";
+
 export type BuiltinMcpToolInfo = {
   name: string;
   description: string;
@@ -42,6 +44,7 @@ export type BuiltinMcpServerDefinition = {
   args: string[];
   envKeys: string[];
   enabled: boolean;
+  category: BuiltinMcpCategory;
   iconKey: BuiltinMcpIconKey;
   description: string;
   iconClassName: string;
@@ -56,7 +59,6 @@ export type BuiltinMcpServerDefinition = {
 
 export const DEFAULT_ENABLED_BUILTIN_MCP_SERVER_NAMES: readonly BuiltinMcpServerName[] = [
   "tech-cc-hub-browser",
-  "tech-cc-hub-admin",
   "tech-cc-hub-design",
   "tech-cc-hub-cron",
   "tech-cc-hub-plan",
@@ -65,8 +67,14 @@ export const DEFAULT_ENABLED_BUILTIN_MCP_SERVER_NAMES: readonly BuiltinMcpServer
 ];
 
 const BUILTIN_MCP_ENABLED_SERVERS_SCHEMA_VERSION = 2;
-const LEGACY_DEFAULT_ENABLED_BUILTIN_MCP_SERVER_NAMES: readonly BuiltinMcpServerName[] = DEFAULT_ENABLED_BUILTIN_MCP_SERVER_NAMES
-  .filter((name) => name !== "tech-cc-hub-image");
+const LEGACY_DEFAULT_ENABLED_BUILTIN_MCP_SERVER_NAMES: readonly BuiltinMcpServerName[] = [
+  "tech-cc-hub-browser",
+  "tech-cc-hub-admin",
+  "tech-cc-hub-design",
+  "tech-cc-hub-cron",
+  "tech-cc-hub-plan",
+  "tech-cc-hub-knowledge",
+];
 const WINDOWS_ONLY_BUILTIN_MCP_TOOL_NAMES = new Set(["idea_restart", "idea_read_logs"]);
 
 export const BUILTIN_MCP_SERVERS: readonly BuiltinMcpServerDefinition[] = [
@@ -77,6 +85,7 @@ export const BUILTIN_MCP_SERVERS: readonly BuiltinMcpServerDefinition[] = [
     args: [],
     envKeys: [],
     enabled: true,
+    category: "general",
     iconKey: "activity",
     description: "Built-in BrowserView automation for navigation, page reading, interaction, screenshots, storage, fetch/XHR capture, console logs, and local service diagnostics.",
     iconClassName: "border-blue-500/15 bg-blue-50 text-blue-700",
@@ -156,7 +165,8 @@ export const BUILTIN_MCP_SERVERS: readonly BuiltinMcpServerDefinition[] = [
     command: "builtin",
     args: [],
     envKeys: [],
-    enabled: true,
+    enabled: false,
+    category: "planning",
     iconKey: "settings",
     description: "Controlled runtime configuration updates for agent-runtime.json, environment hints, skill credentials references, and runtime toggles.",
     iconClassName: "border-slate-500/15 bg-slate-50 text-slate-700",
@@ -177,6 +187,7 @@ export const BUILTIN_MCP_SERVERS: readonly BuiltinMcpServerDefinition[] = [
     args: [],
     envKeys: [],
     enabled: true,
+    category: "programming",
     iconKey: "sparkles",
     description: "Visual parity toolchain for image inspection, BrowserView screenshots, image diff reports, hotspot analysis, and UI repair loops.",
     iconClassName: "border-accent/20 bg-accent/8 text-accent",
@@ -215,6 +226,7 @@ export const BUILTIN_MCP_SERVERS: readonly BuiltinMcpServerDefinition[] = [
     args: [],
     envKeys: [],
     enabled: false,
+    category: "programming",
     iconKey: "figma",
     description: "Figma REST API tools backed by the user's locally saved Personal Access Token. Reads metadata/nodes, extracts design summaries and tokens, runs design-system/UX audits, generates Tailwind drafts, and inspects exports, comments, versions, library assets, variables, and dev resources without Codex OAuth.",
     iconClassName: "border-cyan-500/15 bg-cyan-50 text-cyan-700",
@@ -274,6 +286,7 @@ export const BUILTIN_MCP_SERVERS: readonly BuiltinMcpServerDefinition[] = [
     args: [],
     envKeys: [],
     enabled: true,
+    category: "planning",
     iconKey: "timer",
     description: "Persistent scheduled task management for creating, listing, updating, and deleting background agent follow-up tasks.",
     iconClassName: "border-amber-500/15 bg-amber-50 text-amber-700",
@@ -297,6 +310,7 @@ export const BUILTIN_MCP_SERVERS: readonly BuiltinMcpServerDefinition[] = [
     args: [],
     envKeys: [],
     enabled: false,
+    category: "programming",
     iconKey: "code",
     description: "IntelliJ IDEA 2021-2026 启动与复用能力。优先使用 JetBrains Toolbox 脚本适配热更新启动，再回退到最新安装的 IDEA 启动器。",
     iconClassName: "border-sky-500/15 bg-sky-50 text-sky-700",
@@ -341,6 +355,7 @@ export const BUILTIN_MCP_SERVERS: readonly BuiltinMcpServerDefinition[] = [
     args: [],
     envKeys: [],
     enabled: true,
+    category: "planning",
     iconKey: "list",
     description: "OpenAI Codex-compatible update_plan tool for live task checklist progress.",
     iconClassName: "border-emerald-500/15 bg-emerald-50 text-emerald-700",
@@ -367,6 +382,7 @@ export const BUILTIN_MCP_SERVERS: readonly BuiltinMcpServerDefinition[] = [
     args: [],
     envKeys: [],
     enabled: true,
+    category: "programming",
     iconKey: "list",
     description: "Local-first Knowledge Engine with managed CodeGraph under .tech/codegraph and structured Memory.",
     iconClassName: "border-violet-500/15 bg-violet-50 text-violet-700",
@@ -409,6 +425,7 @@ export const BUILTIN_MCP_SERVERS: readonly BuiltinMcpServerDefinition[] = [
     args: [],
     envKeys: [],
     enabled: true,
+    category: "general",
     iconKey: "image",
     description: "Built-in image generation and editing via OpenAI Images compatible API. Saves generated images locally and returns path-only tool results.",
     iconClassName: "border-fuchsia-500/15 bg-fuchsia-50 text-fuchsia-700",

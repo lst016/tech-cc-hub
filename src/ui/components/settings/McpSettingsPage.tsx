@@ -23,6 +23,7 @@ import {
   DEFAULT_ENABLED_BUILTIN_MCP_SERVER_NAMES,
   buildNextBuiltinMcpServerEnabledConfig,
   getBuiltinMcpServerDefinition,
+  type BuiltinMcpCategory,
   type BuiltinMcpIconKey,
   type BuiltinMcpServerDefinition,
   type BuiltinMcpServerName,
@@ -49,6 +50,17 @@ type BuiltinToolGroup = {
 };
 
 type McpTab = "builtin" | "external";
+type BuiltinMcpCategoryFilter = BuiltinMcpCategory | "all";
+
+const BUILTIN_MCP_CATEGORY_FILTERS: ReadonlyArray<{
+  id: BuiltinMcpCategoryFilter;
+  label: string;
+}> = [
+  { id: "all", label: "全部" },
+  { id: "general", label: "通用" },
+  { id: "programming", label: "程序" },
+  { id: "planning", label: "策划" },
+];
 
 type BuiltinServerMeta = {
   icon: LucideIcon;
@@ -405,6 +417,7 @@ export function McpSettingsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<McpTab>("builtin");
+  const [activeBuiltinCategory, setActiveBuiltinCategory] = useState<BuiltinMcpCategoryFilter>("all");
   const enabledBuiltinNamesRef = useRef<Set<string> | null>(null);
 
   useEffect(() => {
@@ -446,9 +459,11 @@ export function McpSettingsPage() {
     };
   }, []);
 
-  const toggleExpand = (index: number, isExternal: boolean) => {
+  const toggleExpand = (name: string, isExternal: boolean) => {
     const setter = isExternal ? setExternal : setBuiltin;
-    setter((prev) => prev.map((s, i) => i === index ? { ...s, expanded: !s.expanded } : s));
+    setter((prev) => prev.map((server) => (
+      server.name === name ? { ...server, expanded: !server.expanded } : server
+    )));
   };
 
   const toggleBuiltinEnabled = (name: string, enabled: boolean) => {
@@ -477,6 +492,11 @@ export function McpSettingsPage() {
     });
   };
 
+  const filteredBuiltin = builtin.filter((server) => (
+    activeBuiltinCategory === "all"
+      || getBuiltinMcpCategory(server.name) === activeBuiltinCategory
+  ));
+
   return (
     <div>
       <div className="mb-6">
@@ -484,7 +504,7 @@ export function McpSettingsPage() {
           查看当前已加载的 MCP 服务器。内置 MCP 由应用自动提供，外部 MCP 在全局配置的 <code className="rounded bg-surface-secondary px-1 py-0.5 text-xs">mcpServers</code> 中定义。
         </p>
         <p className="mt-2 text-xs leading-5 text-muted">
-          默认勾选 browser / admin / design / cron / plan / knowledge；figma、idea 等其它内置 MCP 按需手动勾选。
+          默认勾选 browser / design / cron / plan / knowledge；admin、figma、idea 等其它内置 MCP 按需手动勾选。
         </p>
       </div>
 
@@ -516,19 +536,43 @@ export function McpSettingsPage() {
 
           <section>
             {activeTab === "builtin" ? (
-              <div className="space-y-2">
-                {builtin.length === 0 ? (
-                  <p className="text-sm text-ink-400">无内置 MCP 服务器</p>
-                ) : (
-                  builtin.map((server, index) => (
-                    <ServerCard
-                      key={server.name}
-                      server={server}
-                      onToggle={() => toggleExpand(index, false)}
-                      onEnabledChange={(enabled) => toggleBuiltinEnabled(server.name, enabled)}
-                    />
-                  ))
-                )}
+              <div className="space-y-3">
+                <div className="flex flex-wrap gap-2" role="tablist" aria-label="内置 MCP 分类">
+                  {BUILTIN_MCP_CATEGORY_FILTERS.map((category) => {
+                    const count = category.id === "all"
+                      ? builtin.length
+                      : builtin.filter((server) => getBuiltinMcpCategory(server.name) === category.id).length;
+                    const active = activeBuiltinCategory === category.id;
+                    return (
+                      <button
+                        key={category.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        className={`inline-flex min-h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors ${active ? "border-accent/20 bg-accent/10 text-accent" : "border-ink-900/8 bg-white text-ink-500 hover:border-ink-900/15 hover:text-ink-700"}`}
+                        onClick={() => setActiveBuiltinCategory(category.id)}
+                      >
+                        <span>{category.label}</span>
+                        <span className={active ? "text-accent/75" : "text-ink-400"}>{count}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="space-y-2">
+                  {filteredBuiltin.length === 0 ? (
+                    <p className="text-sm text-ink-400">该分类暂无内置 MCP 服务器</p>
+                  ) : (
+                    filteredBuiltin.map((server) => (
+                      <ServerCard
+                        key={server.name}
+                        server={server}
+                        onToggle={() => toggleExpand(server.name, false)}
+                        onEnabledChange={(enabled) => toggleBuiltinEnabled(server.name, enabled)}
+                      />
+                    ))
+                  )}
+                </div>
               </div>
             ) : (
               <div className="space-y-2">
@@ -538,11 +582,11 @@ export function McpSettingsPage() {
                     <p className="mt-1 text-xs text-muted">在「全局配置」页面的 <code className="rounded bg-surface-secondary px-1">mcpServers</code> 中添加</p>
                   </div>
                 ) : (
-                  external.map((server, index) => (
+                  external.map((server) => (
                     <ServerCard
                       key={server.name}
                       server={server}
-                      onToggle={() => toggleExpand(index, true)}
+                      onToggle={() => toggleExpand(server.name, true)}
                     />
                   ))
                 )}
@@ -572,6 +616,10 @@ function McpTabButton({ active, count, label, onClick }: { active: boolean; coun
 
 function getBuiltinToolGroups(serverName: string): BuiltinToolGroup[] {
   return BUILTIN_TOOL_GROUPS[serverName] ?? getBuiltinMcpServerDefinition(serverName)?.toolGroups ?? [];
+}
+
+function getBuiltinMcpCategory(serverName: string): BuiltinMcpCategory {
+  return getBuiltinMcpServerDefinition(serverName)?.category ?? "general";
 }
 
 function getBuiltinServerMeta(serverName: string): BuiltinServerMeta | undefined {
