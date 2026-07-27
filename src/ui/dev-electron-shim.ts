@@ -1424,6 +1424,22 @@ function createFallbackElectron(): typeof window.electron & Record<string, unkno
     },
     annotationsUpdate: async () => null,
     annotationsRemove: async () => false,
+    getTeambtionTaskSummary: async () => ({
+      authed: false,
+      success: false,
+      message: "浏览器预览态不支持 Teambition 任务查询",
+      executing: [],
+      today: [],
+      overdue: [],
+      pending: [],
+    }),
+    listTeambtionProjectMaps: async () => [],
+    upsertTeambtionProjectMap: async () => {
+      throw new Error("浏览器预览态不支持 Teambition 项目映射");
+    },
+    removeTeambtionProjectMap: async () => false,
+    setDefaultTeambtionProjectMap: async () => null,
+    resolveTeambtionProjectWorkspace: async () => null,
   };
 }
 
@@ -1630,6 +1646,12 @@ async function createBridgeElectron(): Promise<(typeof window.electron & Record<
       },
       annotationsUpdate: async () => null,
       annotationsRemove: async () => false,
+      getTeambtionTaskSummary: async () => await invokeBridge("getTeambtionTaskSummary"),
+      listTeambtionProjectMaps: async () => await invokeBridge("listTeambtionProjectMaps"),
+      upsertTeambtionProjectMap: async (input) => await invokeBridge("upsertTeambtionProjectMap", input),
+      removeTeambtionProjectMap: async (mapId: string) => await invokeBridge("removeTeambtionProjectMap", mapId),
+      setDefaultTeambtionProjectMap: async (mapId: string) => await invokeBridge("setDefaultTeambtionProjectMap", mapId),
+      resolveTeambtionProjectWorkspace: async (input) => await invokeBridge("resolveTeambtionProjectWorkspace", input),
     };
   } catch {
     return null;

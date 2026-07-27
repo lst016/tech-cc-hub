@@ -62,7 +62,6 @@ const THIRD_PARTY_POLL_INTERVAL_MS = 1000;
 // 保证 SSE header 注入的 token 始终新鲜。失败则清会话（被动刷新兜底仍保留）。
 const REFRESH_CHECK_INTERVAL_MS = 5 * 60 * 1000;
 const REFRESH_LEAD_TIME_MS = 5 * 60 * 1000;
-const REFRESH_RETRY_INTERVAL_MS = 60 * 1000;
 
 export type WooAuthCredentials = {
   universalUserId: string;
@@ -237,7 +236,7 @@ export class WooAuthManager {
 
   /**
    * 启动主动刷新定时器。access token 到期前 5min 主动 refresh，保证注入到 SSE header
-   * 的 token 始终新鲜。失败则下次 tick 重试（间隔 REFRESH_RETRY_INTERVAL_MS）。
+   * 的 token 始终新鲜。失败则下次 tick（REFRESH_CHECK_INTERVAL_MS）再试。
    */
   startRefreshTimer(): void {
     if (this.refreshTimer) return;
