@@ -9,7 +9,8 @@ export type BuiltinMcpServerName =
   | "tech-cc-hub-idea"
   | "tech-cc-hub-plan"
   | "tech-cc-hub-knowledge"
-  | "tech-cc-hub-image";
+  | "tech-cc-hub-image"
+  | "tech-cc-hub-task";
 
 export type BuiltinMcpIconKey =
   | "activity"
@@ -452,6 +453,26 @@ export const BUILTIN_MCP_SERVERS: readonly BuiltinMcpServerDefinition[] = [
       "Image generation cost rule: 未获得明确生成/编辑意图时，不主动产生付费图片请求；默认生成 1 张，单次最多 4 张。429 不自动重试。",
       "Image generation output rule: 生成成功后在最终回答中简短说明结果（模型、尺寸、张数、本地路径），不复制 base64。工具结果已落盘，路径会自动渲染为图片卡片。",
       "Image generation unconfigured rule: 工具返回 NOT_CONFIGURED 时，提示用户到 设置 → 模型路由 → 生图模型 配置一个支持 OpenAI Images 兼容接口的模型；返回 UNSUPPORTED_PROVIDER 时说明 Codex OAuth 不能替代标准 Image API Key。",
+    ],
+  },
+  {
+    name: "tech-cc-hub-task",
+    category: "planning",
+    type: "builtin",
+    command: "builtin",
+    args: [],
+    envKeys: [],
+    enabled: false,
+    iconKey: "list",
+    description: "Teambtion 任务面板开关。启用后在右侧栏显示「任务」页，用于查看今日截止、逾期与待填项；当前版本不向 Agent 暴露工具。",
+    iconClassName: "border-orange-500/15 bg-orange-50 text-orange-700",
+    highlights: ["任务栏", "今日截止", "WOO 登录"],
+    toolGroups: [
+      {
+        title: "任务面板",
+        summary: "仅控制右侧「任务」栏显隐；数据由主进程连接 Teambtion MCP 拉取，不向 Agent 暴露工具。",
+        tools: [],
+      },
     ],
   },
 ] as const;

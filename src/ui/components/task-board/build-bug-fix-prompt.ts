@@ -1,0 +1,110 @@
+import type { ProjectWorkspaceMap } from "../../../electron/libs/teambtion-task/project-workspace-map-store";
+import type { RequirementWorkflowTaskInput } from "./build-requirement-workflow-prompt";
+
+export type BugFixTaskInput = RequirementWorkflowTaskInput;
+
+/** 是否像 Bug / 缺陷任务（类型名或标题启发式） */
+export function isBugLikeTask(task: {
+  taskTypeName?: string;
+  taskContent?: string;
+}): boolean {
+  const haystack = `${task.taskTypeName || ""} ${task.taskContent || ""}`.toLowerCase();
+  return /bug|缺陷|故障|hotfix|线上问题|修复/.test(haystack);
+}
+
+/**
+ * 构造 Bug → workflow-doc-to-code-v2 子集 prompt。
+ * 日志落在工作区根目录 `bug-logs/{taskId}.md`，并用历史 bug-logs 做复盘。
+ */
+export function buildBugFixWorkflowPrompt(input: {
+  task: BugFixTaskInput;
+  workspace: ProjectWorkspaceMap;
+}): string {
+  const { task, workspace } = input;
+  const title = (task.taskContent || "").trim() || "（无标题 Bug）";
+  const taskId = (task.taskId || "").trim() || "unknown-task";
+  const bugLogPath = `bug-logs/${taskId}.md`;
+
+  return [
+    "请按 skill `workflow-doc-to-code-v2`（manage-workflow-v2）的 **Bug 子集** 执行本任务。",
+    "",
+    "mode: bug",
+    "",
+    "## 硬性约束",
+    `- 工作区已指定：\`${workspace.workspaceCwd}\`（Teambition 项目：${workspace.projectName || workspace.projectId}）`,
+    "- `project_info.workspace_root` / `backend_root` 均基于此目录解析；不要切到其他仓库",
+    "- **跳过** Phase 5–7（需求人确认、批量创建飞书工作项、IM 汇报）",
+    "- **跳过** Phase 13–14 中依赖飞书项目的状态回写；完成后在本会话汇报即可",
+    "- 本任务是 **Bug 修复**（`mode: bug`），不是新需求：聚焦根因定位与最小修复面",
+    "- 严格遵循 skill `workflow-doc-to-code-v2` 的 **Bug 子集**：强制 Phase 8.5（读 bug-logs 复盘）与 Phase 9.5（写 bug-logs 归档）",
+    "",
+    "## Bug 日志与复盘（相对 workspace_root，强制）",
+    `- 日志目录：\`bug-logs/\`（在 \`${workspace.workspaceCwd}\` 即 workspace_root 下；**禁止** \`.tech/bug-logs/\`）`,
+    `- 本条日志：\`${bugLogPath}\``,
+    "- **Phase 8.5 修复前复盘（强制）**：",
+    "  1. 若 `bug-logs/` 已存在，先阅读近期相关日志（按文件名/标题/模块关键词匹配）",
+    "  2. 结合历史根因与风险，提示本次修复可能踩的坑、回归点",
+    "  3. 若目录不存在或无相关日志，说明「无历史复盘可参考」后继续",
+    "- **Phase 9.5 修复后归档（强制）**：创建或覆盖写入本条 `bug-logs/{taskId}.md`",
+    "- 可选 Phase 9：`ai-change-logs/` 技术变更档；**Bug 复盘主档以 `bug-logs/` 为准**",
+    "",
+    "## 本轮阶段（对齐 v2 Bug 子集，裁剪飞书）",
+    "1. Phase 8 项目定位：确认技术栈与 workspace_root",
+    "2. Phase 8.5 历史 bug-logs 复盘",
+    "3. Phase 11 定位并修复代码（精简）",
+    "4. Phase 12 自测（精简；不能跑通则写明未验证点）",
+    "5. Phase 9.5 写入 `bug-logs/{taskId}.md`",
+    "6. 回写 Teambition bug 备注（若可用 teambtion-task `_authed` MCP）：",
+    "   - `batch_update_bug_remarks_authed`",
+    `   - taskIds=\`${taskId}\``,
+    "   - bugReasonType / bugSource / bugDesc 与日志一致",
+    "   - MCP 不可用时：给出三字段草稿并说明未回写",
+    "7. 向我汇报：根因、改动、历史复盘结论、风险、是否已回写（跳过飞书 Phase 5–7 / 14）",
+    "",
+    "## Teambition 任务",
+    `- taskId: ${taskId}`,
+    `- 标题: ${title}`,
+    `- 项目: ${task.projectName || "—"} (${task.projectId || "—"})`,
+    `- 类型: ${task.taskTypeName || "—"}`,
+    `- 迭代: ${task.sprintName || "—"}`,
+    `- 截止: ${task.dueDate || "—"}`,
+    `- 链接: ${task.viewUrl || "—"}`,
+    "",
+    "## Bug 描述（当作需求输入）",
+    title,
+    "",
+    "## bug-logs 模板",
+    "```markdown",
+    "---",
+    `taskId: ${taskId}`,
+    "date: YYYY-MM-DD HH:mm:ss",
+    `title: ${title}`,
+    "bugReasonType: ",
+    "bugSource: ",
+    "status: fixed",
+    "workflow: workflow-doc-to-code-v2/bug-subset",
+    "---",
+    "",
+    "# Bug 复盘",
+    "",
+    "## 历史相关（来自 bug-logs/）",
+    "",
+    "## 根因",
+    "",
+    "## 修复说明",
+    "",
+    "## 变更文件",
+    "",
+    "## 风险与回归点",
+    "",
+    "## 后续跟进",
+    "```",
+  ].join("\n");
+}
+
+export function buildBugFixSessionTitleHint(task: BugFixTaskInput): string {
+  const raw = (task.taskContent || "").trim() || "Bug 修复";
+  const compact = raw.replace(/\s+/g, " ");
+  const body = compact.length > 30 ? `${compact.slice(0, 30)}…` : compact;
+  return `fix: ${body}`;
+}

@@ -113,6 +113,7 @@ import {
   LARK_INTERACTION_MCP_SERVER_NAME,
   LARK_INTERACTION_MCP_TOOL_NAME,
 } from "../mcp-tools/lark-interaction.js";
+import { injectWooAuthHeaders, onWooAuthCredentialsChanged } from "../woo/woo-auth-accessor.js";
 import { createRunnerActivityWatchdog } from "./runner-activity-watchdog.js";
 import { normalizeRunnerError } from "./runner-error.js";
 import { RunnerTurnLifecycle } from "./runner-turn-lifecycle.js";
@@ -332,6 +333,58 @@ const FIGMA_SVG_ASSET_TOOL_NAMES = new Set([
   "figma_get_image_urls",
 ]);
 const FILE_MUTATION_TOOL_NAMES = new Set(["Edit", "MultiEdit", "Write"]);
+
+// WOO 登录态注入白名单：只有这些名字的外部 SSE/HTTP MCP 才会被注入 WOO 凭据 header。
+// token 不进大模型上下文，且不会泄漏给用户配置的其他外部 MCP。用户在 runtime config
+// 的 wooAuthedMcpServers 数组里声明，默认空。teambtion-task 是典型成员。
+const WOO_AUTHED_MCP_SERVER_NAMES_DEFAULT = new Set<string>(["teambtion-task-mcp", "teambtion-task", "tb-task"]);
+
+/**
+ * 解析当前 runtime config 中声明的 woo-authed 外部 MCP server 名集合。
+ * 用户可在 runtime config 的 wooAuthedMcpServers 数组里声明，未声明时用默认集合。
+ */
+function resolveWooAuthedMcpServerNames(config: unknown): Set<string> {
+  if (!config || typeof config !== "object" || Array.isArray(config)) {
+    return new Set(WOO_AUTHED_MCP_SERVER_NAMES_DEFAULT);
+  }
+  const declared = (config as { wooAuthedMcpServers?: unknown }).wooAuthedMcpServers;
+  if (!Array.isArray(declared) || declared.length === 0) {
+    return new Set(WOO_AUTHED_MCP_SERVER_NAMES_DEFAULT);
+  }
+  const names = declared.filter((name): name is string => typeof name === "string" && name.trim().length > 0)
+    .map((name) => name.trim());
+  return names.length > 0 ? new Set(names) : new Set(WOO_AUTHED_MCP_SERVER_NAMES_DEFAULT);
+}
+
+/**
+ * 给 woo-authed 白名单内的外部 SSE/HTTP MCP server 注入 WOO 凭据 header。
+ * 白名单外的 server 原样返回（不泄漏 token）。token 不进大模型上下文。
+ * 凭据不可用（未登录）时跳过注入，server 仍正常注册，只是不带头（_authed 工具会返回 authed=false）。
+ */
+function withWooAuthedHeaders<T extends Record<string, unknown>>(
+  servers: Record<string, T>,
+  config: unknown,
+): Record<string, T> {
+  const authedNames = resolveWooAuthedMcpServerNames(config);
+  if (authedNames.size === 0) return servers;
+  const result: Record<string, T> = {};
+  for (const [name, server] of Object.entries(servers)) {
+    if (!authedNames.has(name)) {
+      result[name] = server;
+      continue;
+    }
+    const type = typeof server.type === "string" ? server.type : "";
+    if (type !== "sse" && type !== "http") {
+      result[name] = server;
+      continue;
+    }
+    const baseHeaders = (typeof server.headers === "object" && server.headers !== null && !Array.isArray(server.headers))
+      ? { ...(server.headers as Record<string, string>) }
+      : {};
+    result[name] = { ...server, headers: injectWooAuthHeaders(baseHeaders) };
+  }
+  return result;
+}
 
 // SDK built-in cron tools are blocked in favor of tech-cc-hub MCP cron tools
 // which provide persistent storage, execution history, and retry mechanism.
@@ -1056,7 +1109,10 @@ export async function runClaude(options: RunnerOptions): Promise<RunnerHandle> {
 
     syncImageGenerationSessionContext(enabledBuiltinMcpServerNames);
     const result = await activeQuery.setMcpServers({
-      ...getExternalMcpServers(latestGlobalRuntimeConfig ?? getGlobalRuntimeConfig(), { projectDir: latestProjectCwd }),
+      ...withWooAuthedHeaders(
+        getExternalMcpServers(latestGlobalRuntimeConfig ?? getGlobalRuntimeConfig(), { projectDir: latestProjectCwd }),
+        latestGlobalRuntimeConfig ?? getGlobalRuntimeConfig(),
+      ),
       ...getBuiltinMcpServers({
         sessionId: session.id,
         cwd: latestProjectCwd,
@@ -1074,7 +1130,10 @@ export async function runClaude(options: RunnerOptions): Promise<RunnerHandle> {
   };
 
   const buildMcpServersForBuiltinNames = (enabledBuiltinMcpServerNames: readonly BuiltinMcpServerName[]) => ({
-    ...getExternalMcpServers(latestGlobalRuntimeConfig ?? getGlobalRuntimeConfig(), { projectDir: latestProjectCwd }),
+    ...withWooAuthedHeaders(
+      getExternalMcpServers(latestGlobalRuntimeConfig ?? getGlobalRuntimeConfig(), { projectDir: latestProjectCwd }),
+      latestGlobalRuntimeConfig ?? getGlobalRuntimeConfig(),
+    ),
     ...getBuiltinMcpServers({
       sessionId: session.id,
       cwd: latestProjectCwd,
@@ -1082,6 +1141,63 @@ export async function runClaude(options: RunnerOptions): Promise<RunnerHandle> {
     }, enabledBuiltinMcpServerNames),
     ...buildLarkInteractionMcpServers(),
   });
+
+  // WOO 凭据变化（登录/刷新/登出）时重建 woo-authed 外部 MCP 连接，让运行中的会话
+  // 拿到最新 token，无需重开会话。设计见 woo-auth-accessor.ts:onWooAuthCredentialsChanged。
+  // 之前该监听器被 import 但未接线，导致会话启动后登录/刷新的 token 进不了 SSE header，
+  // teambtion-task 等 _authed 工具一直返回 authed=false，只有重开会话才碰巧读到新凭据。
+  let wooAuthRebuildTimer: NodeJS.Timeout | null = null;
+  let wooAuthRebuildInFlight: Promise<void> | null = null;
+  let wooAuthRebuildQueued = false;
+  let wooAuthUnsubscribe: (() => void) | null = null;
+
+  const disposeWooAuthListener = (): void => {
+    if (wooAuthRebuildTimer) {
+      clearTimeout(wooAuthRebuildTimer);
+      wooAuthRebuildTimer = null;
+    }
+    wooAuthRebuildInFlight = null;
+    wooAuthRebuildQueued = false;
+    wooAuthUnsubscribe?.();
+    wooAuthUnsubscribe = null;
+  };
+
+  const rebuildWooAuthedMcpServers = (): void => {
+    if (runnerClosed) return;
+    // 重建进行中：排队一次，等它完成后用最新凭据再重建一次，避免丢中间的 token 变更。
+    if (wooAuthRebuildInFlight) {
+      wooAuthRebuildQueued = true;
+      return;
+    }
+    if (wooAuthRebuildTimer) {
+      clearTimeout(wooAuthRebuildTimer);
+    }
+    // 推迟一拍，合并同 tick 内的多次凭据通知，读到最新 token 再重建。
+    wooAuthRebuildTimer = setTimeout(() => {
+      wooAuthRebuildTimer = null;
+      const query = activeQuery;
+      if (!query || runnerClosed) return;
+      wooAuthRebuildInFlight = (async () => {
+        try {
+          const result = await query.setMcpServers(
+            buildMcpServersForBuiltinNames([...activeBuiltinMcpServerNames]),
+          );
+          console.info("[runner][woo-authed-rebuild]", { sessionId: session.id, result });
+        } catch (error) {
+          console.warn("[runner][woo-authed-rebuild-failed]", {
+            sessionId: session.id,
+            error: error instanceof Error ? error.message : String(error),
+          });
+        } finally {
+          wooAuthRebuildInFlight = null;
+          if (wooAuthRebuildQueued && !runnerClosed && activeQuery) {
+            wooAuthRebuildQueued = false;
+            rebuildWooAuthedMcpServers();
+          }
+        }
+      })();
+    }, 0);
+  };
 
   const refreshStatefulMcpServers = async (reason: StatefulMcpNotConnectedResult): Promise<void> => {
     const queryForRefresh = activeQuery;
@@ -1449,7 +1565,10 @@ export async function runClaude(options: RunnerOptions): Promise<RunnerHandle> {
           plugins: sdkPlugins.length > 0 ? sdkPlugins : undefined,
           mcpServers: {
             ...emulatorMcpServers,
-            ...getExternalMcpServers(syncedGlobalRuntimeConfig, { projectDir: projectCwd }),
+            ...withWooAuthedHeaders(
+              getExternalMcpServers(syncedGlobalRuntimeConfig, { projectDir: projectCwd }),
+              syncedGlobalRuntimeConfig,
+            ),
             ...builtinMcpServers,
             ...buildLarkInteractionMcpServers(),
           },
@@ -1561,6 +1680,14 @@ export async function runClaude(options: RunnerOptions): Promise<RunnerHandle> {
         },
       });
       activeQuery = q;
+
+      // 会话真正起来后才接凭据监听器：activeQuery 可用时，token 变化才触发重建。
+      // 重建仅对 woo-authed 外部 SSE/HTTP server 注入新 header，builtin server 原样保留。
+      if (!wooAuthUnsubscribe) {
+        wooAuthUnsubscribe = onWooAuthCredentialsChanged(() => {
+          rebuildWooAuthedMcpServers();
+        });
+      }
 
       await maybeRunFigmaGuideOAuth(q, {
         agentId,
@@ -1856,6 +1983,7 @@ export async function runClaude(options: RunnerOptions): Promise<RunnerHandle> {
       emittedTerminalStatus = true;
     } finally {
       runnerWatchdog.dispose();
+      disposeWooAuthListener();
       // 终态兜底：runner 任何退出路径都必须发过一次 session.status 终态（completed/error），
       // 否则 UI 侧 session.status 会停在 running，发送按钮一直显示红色「工作中」。
       // 正常路径已在 result 分支或 catch 里发过终态并置 emittedTerminalStatus=true；
@@ -1896,6 +2024,7 @@ export async function runClaude(options: RunnerOptions): Promise<RunnerHandle> {
       activeQuery?.close();
       abortController.abort();
       runnerWatchdog.dispose();
+      disposeWooAuthListener();
     },
     appendPrompt: async (
       nextPrompt: string,

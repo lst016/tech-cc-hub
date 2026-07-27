@@ -98,6 +98,10 @@ test("built-in MCP registry contains displayable tool metadata", () => {
     assert.ok(server.description.trim(), `${server.name} needs a description`);
     assert.ok(server.highlights.length > 0, `${server.name} needs highlights`);
     assert.ok(server.toolGroups.length > 0, `${server.name} needs at least one tool group`);
+    if (server.name === "tech-cc-hub-task") {
+      assert.ok(server.toolGroups.every((group) => group.tools.length === 0), `${server.name} must not expose Agent tools`);
+      continue;
+    }
     assert.ok(server.toolGroups.some((group) => group.tools.length > 0), `${server.name} needs listed tools`);
   }
 });

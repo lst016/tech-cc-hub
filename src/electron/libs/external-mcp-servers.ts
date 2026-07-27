@@ -13,7 +13,16 @@ type ExternalMcpHttpServer = {
   headers?: Record<string, string>;
 };
 
-type ExternalMcpServer = ExternalMcpStdioServer | ExternalMcpHttpServer;
+// Legacy HTTP+SSE transport (older MCP servers, e.g. Spring AI SSE with /sse + /mcp/message).
+// Distinct from Streamable HTTP ("http"): client opens a long-lived GET /sse, server pushes an
+// endpoint event with a sessionId, then the client POSTs to that session-scoped message endpoint.
+type ExternalMcpSseServer = {
+  type: "sse";
+  url: string;
+  headers?: Record<string, string>;
+};
+
+type ExternalMcpServer = ExternalMcpStdioServer | ExternalMcpHttpServer | ExternalMcpSseServer;
 type ExternalMcpParseOptions = {
   projectDir?: string;
 };
@@ -21,7 +30,7 @@ type ExternalMcpParseOptions = {
 export type ExternalMcpServerInfo = {
   name: string;
   type: "external";
-  transport: "stdio" | "http";
+  transport: "stdio" | "http" | "sse";
   command: string;
   args: string[];
   url?: string;
@@ -62,11 +71,11 @@ export function listExternalMcpServerInfos(config: unknown): ExternalMcpServerIn
         return null;
       }
 
-      if (parsed.type === "http") {
+      if (parsed.type === "http" || parsed.type === "sse") {
         return {
           name,
           type: "external" as const,
-          transport: "http" as const,
+          transport: parsed.type,
           command: "",
           args: [],
           url: parsed.url,
@@ -109,16 +118,16 @@ function parseExternalMcpServer(value: unknown, options: ExternalMcpParseOptions
 
   const declaredType = typeof value.type === "string" ? value.type.trim().toLowerCase() : "";
 
-  if (declaredType === "http") {
+  if (declaredType === "http" || declaredType === "sse") {
     const url = typeof value.url === "string" ? value.url.trim() : "";
     if (!url) {
-      console.warn("[external-mcp] Skipping HTTP MCP server without url.");
+      console.warn(`[external-mcp] Skipping ${declaredType.toUpperCase()} MCP server without url.`);
       return null;
     }
 
     const headers = parseStringMap(value.headers);
     return {
-      type: "http",
+      type: declaredType,
       url,
       ...(headers ? { headers } : {}),
     };

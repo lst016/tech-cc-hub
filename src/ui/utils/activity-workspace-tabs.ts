@@ -2,7 +2,7 @@ import { getWorkspacePluginTabId, type WorkspacePluginDescriptor } from "../../s
 
 export type WorkflowAgentRailTab = `workflow-agent:${string}`;
 export type PluginRailTab = `plugin:${string}`;
-export type ActivityRailTab = "trace" | "usage" | "preview" | "sidechat" | "git" | "terminal" | WorkflowAgentRailTab | PluginRailTab;
+export type ActivityRailTab = "trace" | "usage" | "preview" | "tasks" | "sidechat" | "git" | "terminal" | WorkflowAgentRailTab | PluginRailTab;
 export type ActivityWorkspaceTab = "browser" | ActivityRailTab;
 export type ActivityOptionalWorkspaceTab = "sidechat" | "git" | "terminal" | PluginRailTab;
 
@@ -97,6 +97,7 @@ export function buildWorkflowAgentWorkspaceTabs(input: {
 export function buildActivityWorkspaceTabs(input: {
   activeTab: ActivityWorkspaceTab;
   showBrowserTab: boolean;
+  showTasksTab?: boolean;
   showSidechatTab?: boolean;
   showGitTab?: boolean;
   showTerminalTab?: boolean;
@@ -141,6 +142,13 @@ export function buildActivityWorkspaceTabs(input: {
       title: "Usage",
       visible: true,
       active: input.activeTab === "usage",
+    },
+    {
+      id: "tasks",
+      label: "任务",
+      title: "任务（Teambtion）",
+      visible: input.showTasksTab === true,
+      active: input.activeTab === "tasks",
     },
     {
       id: "sidechat",

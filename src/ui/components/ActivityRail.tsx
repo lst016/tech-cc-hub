@@ -38,6 +38,7 @@ import type { WorkflowAgentSummary } from "../utils/workflow-agent-transcripts";
 import { findWorkflowRunForTranscript } from "../utils/workflow-run-transcript";
 import type { WorkflowRunAction, WorkflowRunRecord } from "../../shared/workflows/workflow-runs";
 import type { OpenVisualizationPreviewDetail } from "../events";
+import { TaskBoardPanel } from "./TaskBoardPage";
 
 const AionWorkspacePreviewPane = lazy(() => import("./AionWorkspacePreviewPane").then((module) => ({ default: module.AionWorkspacePreviewPane })));
 const VisualizationPreviewPane = lazy(() => import("./chat/VisualizationPreviewPane").then((module) => ({ default: module.VisualizationPreviewPane })));
@@ -1333,6 +1334,11 @@ export function ActivityRail({
   const [internalActiveTab, setInternalActiveTab] = useState<ActivityRailTab>(DEFAULT_ACTIVITY_RAIL_TAB);
   const requestedTab = activeTab ?? internalActiveTab;
   const selectedTab = normalizeActivityRailTab(requestedTab);
+  // 任务页首次打开后保活，切走不卸载，避免重查与选中状态丢失
+  const [taskBoardMounted, setTaskBoardMounted] = useState(false);
+  if (selectedTab === "tasks" && !taskBoardMounted) {
+    setTaskBoardMounted(true);
+  }
   const detailStateResetKey = `${selectedTab}:${suspended ? "suspended" : "visible"}`;
   const [previousDetailStateResetKey, setPreviousDetailStateResetKey] = useState(detailStateResetKey);
   const [selectedTimelineId, setSelectedTimelineId] = useState<string | null>(null);
@@ -1367,7 +1373,7 @@ export function ActivityRail({
     onActiveTabChange?.(tab);
   };
   const timelineRef = useRef<HTMLDivElement>(null);
-  const toolWorkspaceActive = selectedTab === "preview" || selectedTab === "sidechat" || selectedTab === "git" || selectedTab === "terminal" || selectedTab.startsWith("workflow-agent:") || Boolean(selectedWorkspacePlugin);
+  const toolWorkspaceActive = selectedTab === "preview" || selectedTab === "sidechat" || selectedTab === "git" || selectedTab === "terminal" || selectedTab === "tasks" || selectedTab.startsWith("workflow-agent:") || Boolean(selectedWorkspacePlugin);
   const shouldMountPreviewPane = selectedTab === "preview" && (!deferPreviewMount || Boolean(pendingPreviewOpenRequest));
 
   useEffect(() => {
@@ -1452,7 +1458,19 @@ export function ActivityRail({
         className={`fixed bottom-0 right-0 ${sidebarHeaderOffsetClass} hidden min-w-[400px] border-l border-black/5 bg-[radial-gradient(circle_at_top,rgba(255,255,255,0.92),rgba(240,244,248,0.96)_36%,rgba(234,239,245,0.98))] pt-10 shadow-[inset_1px_0_0_rgba(255,255,255,0.72)] backdrop-blur-xl lg:flex lg:flex-col ${toolWorkspaceActive ? "overflow-hidden pb-0" : "overflow-y-auto pb-6"}`}
         style={{ width, minWidth: width }}
       >
-        {selectedTab === "usage" ? (
+        {/* 任务页保活：首次打开后挂载，切到 Usage 等其它 tab 时隐藏不卸载 */}
+        {taskBoardMounted ? (
+          <div
+            className={
+              selectedTab === "tasks"
+                ? "flex min-h-0 w-full flex-1 flex-col overflow-hidden bg-white"
+                : "hidden"
+            }
+          >
+            <TaskBoardPanel />
+          </div>
+        ) : null}
+        {selectedTab === "tasks" ? null : selectedTab === "usage" ? (
           model ? (
             <div className="space-y-4 px-4 pt-4">
               <ContextUsagePanel

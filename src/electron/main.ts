@@ -81,8 +81,11 @@ import {
 } from "./libs/codex/codex-deep-link.js";
 import { findWooAuthDeepLink } from "./libs/woo/woo-deep-link.js";
 import { WooAuthManager } from "./libs/woo/woo-auth-manager.js";
+import { configureWooAuthAccess } from "./libs/woo/woo-auth-accessor.js";
 import { loadAgentRuleDocuments, saveUserAgentRuleDocument } from "./libs/agent-rule-docs.js";
 import { handleSkillManagerInvoke, registerSkillManagerHandlers } from "./libs/skill-manager/ipc-handlers.js";
+import { registerTeambtionTaskIpcHandlers } from "./libs/teambtion-task/ipc-handlers.js";
+import { initializeProjectWorkspaceMapStore } from "./libs/teambtion-task/project-workspace-map-store.js";
 import { registerCronIpcHandlers, IpcCronEventEmitter } from "./libs/cron/cron-ipc-handlers.js";
 import { handleGitWorkbenchInvoke, registerGitWorkbenchIpcHandlers } from "./libs/git/index.js";
 import {
@@ -2880,7 +2883,18 @@ app.on("ready", async () => {
         trafficLightPosition: { x: 15, y: 18 }
     });
     wooAuthManager = new WooAuthManager(app.getPath("userData"));
-    void wooAuthManager.restore();
+    // 注入 WOO 凭据访问点：runner 组装 woo-authed MCP 时读此凭据注入 SSE/HTTP header，
+    // token 全程不进大模型上下文。manager 登录/刷新/登出时通过 listener 通知版本号变化。
+    configureWooAuthAccess(
+        () => wooAuthManager?.getCredentials() ?? null,
+        (listener) => wooAuthManager?.addCredentialsListener(listener) ?? (() => {}),
+    );
+    void wooAuthManager.restore().then(() => {
+        // restore 成功后启动主动刷新定时器，保证 SSE header 注入的 token 始终新鲜。
+        if (wooAuthManager && wooAuthManager.getState().status === "authenticated") {
+            wooAuthManager.startRefreshTimer();
+        }
+    });
     registerWooAuthIpcHandlers();
     codexRuntimeLoginManager = new CodexRuntimeLoginManager({
         appPath: app.getAppPath(),
@@ -3422,6 +3436,10 @@ app.on("ready", async () => {
     pollResources(mainWindow);
     void scheduleDevAutostart();
     registerSkillManagerHandlers();
+    const teambtionProjectMapDbPath = join(app.getPath("userData"), "teambtion-project-map.db");
+    initializeProjectWorkspaceMapStore(teambtionProjectMapDbPath);
+    registerTeambtionTaskIpcHandlers();
+    console.log("[main] Teambtion project workspace map initialized");
     registerGitWorkbenchIpcHandlers();
     const cronBusyGuard = new CronBusyGuard();
     const systemWorkspacePath = ensureSystemWorkspace();
