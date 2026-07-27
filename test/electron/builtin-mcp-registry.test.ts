@@ -27,7 +27,7 @@ test("built-in MCP defaults keep heavy optional servers opt-in", () => {
 
   assert.deepEqual(enabledNames, [...DEFAULT_ENABLED_BUILTIN_MCP_SERVER_NAMES]);
   assert.equal(enabledNames.includes("tech-cc-hub-browser"), true);
-  assert.equal(enabledNames.includes("tech-cc-hub-admin"), true);
+  assert.equal(enabledNames.includes("tech-cc-hub-admin"), false);
   assert.equal(enabledNames.includes("tech-cc-hub-design"), true);
   assert.equal(enabledNames.includes("tech-cc-hub-cron"), true);
   assert.equal(enabledNames.includes("tech-cc-hub-plan"), true);
@@ -53,7 +53,7 @@ test("built-in MCP enabled list can be persisted and used to filter runtime serv
   );
 });
 
-test("built-in MCP migration adds image generation to the unversioned legacy default", () => {
+test("built-in MCP migration applies the current defaults to an unversioned legacy config", () => {
   const enabledNames = resolveEnabledBuiltinMcpServerNames({
     mcp: {
       builtin: {
@@ -70,6 +70,7 @@ test("built-in MCP migration adds image generation to the unversioned legacy def
   });
 
   assert.deepEqual(enabledNames, [...DEFAULT_ENABLED_BUILTIN_MCP_SERVER_NAMES]);
+  assert.equal(enabledNames.includes("tech-cc-hub-admin"), false);
 });
 
 test("versioned built-in MCP config preserves an explicit image tool disable", () => {
@@ -97,8 +98,21 @@ test("built-in MCP registry contains displayable tool metadata", () => {
     assert.ok(server.description.trim(), `${server.name} needs a description`);
     assert.ok(server.highlights.length > 0, `${server.name} needs highlights`);
     assert.ok(server.toolGroups.length > 0, `${server.name} needs at least one tool group`);
+    if (server.name === "tech-cc-hub-task") {
+      assert.ok(server.toolGroups.every((group) => group.tools.length === 0), `${server.name} must not expose Agent tools`);
+      continue;
+    }
     assert.ok(server.toolGroups.some((group) => group.tools.length > 0), `${server.name} needs listed tools`);
   }
+});
+
+test("built-in MCP registry assigns every server to a settings category", () => {
+  const categories = new Set(BUILTIN_MCP_SERVERS.map((server) => server.category));
+  const adminServer = BUILTIN_MCP_SERVERS.find((server) => server.name === "tech-cc-hub-admin");
+
+  assert.deepEqual([...categories].sort(), ["general", "planning", "programming"]);
+  assert.equal(BUILTIN_MCP_SERVERS.every((server) => Boolean(server.category)), true);
+  assert.equal(adminServer?.category, "planning");
 });
 
 test("built-in MCP registry tool names stay unique", () => {

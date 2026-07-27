@@ -31,7 +31,6 @@ const DEV_BUILTIN_MCP_SERVER_NAMES: readonly BuiltinMcpServerName[] = [
 ];
 const devEnabledBuiltinMcpServers = new Set<BuiltinMcpServerName>([
   "tech-cc-hub-browser",
-  "tech-cc-hub-admin",
   "tech-cc-hub-design",
   "tech-cc-hub-cron",
   "tech-cc-hub-plan",
