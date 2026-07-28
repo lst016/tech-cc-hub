@@ -117,17 +117,21 @@ function parseExternalMcpServer(value: unknown, options: ExternalMcpParseOptions
   }
 
   const declaredType = typeof value.type === "string" ? value.type.trim().toLowerCase() : "";
+  const url = typeof value.url === "string" ? value.url.trim() : "";
+  // 官方飞书项目等远程 MCP 常只写 url+headers、省略 type；有 url 时默认按 http 解析。
+  const transportType = declaredType === "http" || declaredType === "sse"
+    ? declaredType
+    : (url && !declaredType ? "http" : "");
 
-  if (declaredType === "http" || declaredType === "sse") {
-    const url = typeof value.url === "string" ? value.url.trim() : "";
+  if (transportType === "http" || transportType === "sse") {
     if (!url) {
-      console.warn(`[external-mcp] Skipping ${declaredType.toUpperCase()} MCP server without url.`);
+      console.warn(`[external-mcp] Skipping ${transportType.toUpperCase()} MCP server without url.`);
       return null;
     }
 
     const headers = parseStringMap(value.headers);
     return {
-      type: declaredType,
+      type: transportType,
       url,
       ...(headers ? { headers } : {}),
     };

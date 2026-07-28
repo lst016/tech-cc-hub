@@ -272,11 +272,15 @@ electron.contextBridge.exposeInMainWorld("electron", {
         ipcInvoke("annotations:update", id, body),
     annotationsRemove: (id: string) =>
         ipcInvoke("annotations:remove", id),
-    // Teambtion 任务面板：聚合查询当前登录人今日/逾期/待填任务
+    // 任务面板：Teambition / 飞书项目双数据源
     getTeambtionTaskSummary: () =>
         ipcInvoke("teambtion-task:summary"),
-    listTeambtionProjectMaps: () =>
-        ipcInvoke("teambtion-task:project-map:list"),
+    getTaskBoardSummary: (input) =>
+        ipcInvoke("task-board:summary", input),
+    listTeambtionProjectMaps: (input) =>
+        ipcInvoke("teambtion-task:project-map:list", input),
+    listTaskBoardProjectBindings: () =>
+        ipcInvoke("task-board:project-bindings:list"),
     upsertTeambtionProjectMap: (input: any) =>
         ipcInvoke("teambtion-task:project-map:upsert", input),
     removeTeambtionProjectMap: (mapId: string) =>
@@ -285,6 +289,10 @@ electron.contextBridge.exposeInMainWorld("electron", {
         ipcInvoke("teambtion-task:project-map:set-default", mapId),
     resolveTeambtionProjectWorkspace: (input: any) =>
         ipcInvoke("teambtion-task:project-map:resolve", input),
+    linkTaskBoardProjectRef: (input: any) =>
+        ipcInvoke("task-board:project-ref:link", input),
+    unlinkTaskBoardProjectRef: (input: any) =>
+        ipcInvoke("task-board:project-ref:unlink", input),
 } satisfies Window['electron'])
 
 function ipcInvoke<Key extends keyof EventPayloadMapping>(key: Key, ...args: any[]): Promise<EventPayloadMapping[Key]> {

@@ -1430,15 +1430,42 @@ function createFallbackElectron(): typeof window.electron & Record<string, unkno
       executing: [],
       today: [],
       overdue: [],
+      defects: [],
+      pending: [],
+    }),
+    getTaskBoardSummary: async (input) => ({
+      provider: input?.provider === "feishu-project" ? "feishu-project" : "tb",
+      capabilities: {
+        executing: true,
+        today: true,
+        overdue: true,
+        pending: input?.provider !== "feishu-project",
+        bugWriteback: input?.provider !== "feishu-project",
+        defects: input?.provider === "feishu-project",
+      },
+      authed: false,
+      success: false,
+      needsConfigGuide: input?.provider === "feishu-project",
+      configGuideUrl: "https://project.feishu.cn/b/mcp?lang=zh-CN&open_in_browser=true",
+      message: input?.provider === "feishu-project"
+        ? "浏览器预览态不支持飞书项目任务查询"
+        : "浏览器预览态不支持 Teambition 任务查询",
+      executing: [],
+      today: [],
+      overdue: [],
+      defects: [],
       pending: [],
     }),
     listTeambtionProjectMaps: async () => [],
+    listTaskBoardProjectBindings: async () => [],
     upsertTeambtionProjectMap: async () => {
-      throw new Error("浏览器预览态不支持 Teambition 项目映射");
+      throw new Error("浏览器预览态不支持项目工作区映射");
     },
     removeTeambtionProjectMap: async () => false,
     setDefaultTeambtionProjectMap: async () => null,
     resolveTeambtionProjectWorkspace: async () => null,
+    linkTaskBoardProjectRef: async () => null,
+    unlinkTaskBoardProjectRef: async () => false,
   };
 }
 
@@ -1646,11 +1673,15 @@ async function createBridgeElectron(): Promise<(typeof window.electron & Record<
       annotationsUpdate: async () => null,
       annotationsRemove: async () => false,
       getTeambtionTaskSummary: async () => await invokeBridge("getTeambtionTaskSummary"),
-      listTeambtionProjectMaps: async () => await invokeBridge("listTeambtionProjectMaps"),
+      getTaskBoardSummary: async (input) => await invokeBridge("getTaskBoardSummary", input),
+      listTeambtionProjectMaps: async (input) => await invokeBridge("listTeambtionProjectMaps", input),
+      listTaskBoardProjectBindings: async () => await invokeBridge("listTaskBoardProjectBindings"),
       upsertTeambtionProjectMap: async (input) => await invokeBridge("upsertTeambtionProjectMap", input),
       removeTeambtionProjectMap: async (mapId: string) => await invokeBridge("removeTeambtionProjectMap", mapId),
       setDefaultTeambtionProjectMap: async (mapId: string) => await invokeBridge("setDefaultTeambtionProjectMap", mapId),
       resolveTeambtionProjectWorkspace: async (input) => await invokeBridge("resolveTeambtionProjectWorkspace", input),
+      linkTaskBoardProjectRef: async (input) => await invokeBridge("linkTaskBoardProjectRef", input),
+      unlinkTaskBoardProjectRef: async (input) => await invokeBridge("unlinkTaskBoardProjectRef", input),
     };
   } catch {
     return null;

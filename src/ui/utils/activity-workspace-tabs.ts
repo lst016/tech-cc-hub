@@ -146,7 +146,7 @@ export function buildActivityWorkspaceTabs(input: {
     {
       id: "tasks",
       label: "任务",
-      title: "任务（Teambtion）",
+      title: "任务（Teambition / 飞书项目）",
       visible: input.showTasksTab === true,
       active: input.activeTab === "tasks",
     },

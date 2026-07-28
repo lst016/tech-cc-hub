@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
   CalendarClock,
@@ -13,14 +13,24 @@ import {
   LogIn,
   Play,
   RefreshCw,
+  Settings2,
   Star,
   TriangleAlert,
   Unlink,
 } from "lucide-react";
 
 import type {
+  ProjectBindingView,
   ProjectWorkspaceMap,
 } from "../../electron/libs/teambtion-task/project-workspace-map-store";
+import type {
+  BoardPendingGroup,
+  BoardPendingKind,
+  BoardTaskItem,
+  BoardTaskSummary,
+  TaskBoardProvider,
+} from "../../electron/libs/teambtion-task/task-board-types";
+import { FEISHU_PROJECT_MCP_CONFIG_URL } from "../../electron/libs/teambtion-task/task-board-types";
 import { useAppStore } from "../store/useAppStore";
 import {
   buildBugFixSessionTitleHint,
@@ -28,51 +38,48 @@ import {
   isBugLikeTask,
 } from "./task-board/build-bug-fix-prompt";
 import {
+  buildFeishuBugFixSessionTitleHint,
+  buildFeishuBugFixWorkflowPrompt,
+} from "./task-board/build-feishu-bug-fix-prompt";
+import {
+  buildFeishuProjectSessionTitleHint,
+  buildFeishuProjectWorkflowPrompt,
+} from "./task-board/build-feishu-project-workflow-prompt";
+import {
   buildRequirementSessionTitleHint,
   buildRequirementWorkflowPrompt,
 } from "./task-board/build-requirement-workflow-prompt";
-
-// 与 src/electron/libs/teambtion-task/ipc-handlers.ts 的 TbTaskSummaryPayload 对齐
-type TbTaskItem = {
-  taskId?: string;
-  taskContent?: string;
-  isDone?: boolean;
-  executorName?: string;
-  projectId?: string;
-  projectName?: string;
-  taskTypeName?: string;
-  taskStatusName?: string;
-  dueDate?: string;
-  startDate?: string;
-  sprintName?: string;
-  priority?: number;
-  viewUrl?: string;
-};
-
-type TbPendingGroup = {
-  kind: "bug-remarks" | "task-types" | "deadline-reasons" | "web-page-types";
-  label: string;
-  count: number;
-  items: TbTaskItem[];
-  message?: string;
-};
-
-type TbTaskSummary = {
-  authed: boolean;
-  success: boolean;
-  message?: string;
-  executing: TbTaskItem[];
-  today: TbTaskItem[];
-  overdue: TbTaskItem[];
-  pending: TbPendingGroup[];
-};
+import {
+  buildPendingFillPrompt,
+  buildPendingFillSessionTitleHint,
+  isPendingFillKind,
+} from "./task-board/build-pending-fill-prompt";
 
 type ProjectRef = {
   projectId: string;
   projectName?: string;
 };
 
-function taskKey(task: TbTaskItem): string {
+const PROVIDER_STORAGE_KEY = "tech-cc-hub.task-board.provider";
+/** 短时间切换数据源时复用汇总，避免每次都打 MCP */
+const SUMMARY_CACHE_TTL_MS = 60_000;
+
+type ProviderSummaryCache = {
+  summary: BoardTaskSummary;
+  bindings: ProjectBindingView[];
+  fetchedAt: number;
+};
+
+function readStoredProvider(): TaskBoardProvider {
+  try {
+    const value = window.localStorage.getItem(PROVIDER_STORAGE_KEY);
+    return value === "feishu-project" ? "feishu-project" : "tb";
+  } catch {
+    return "tb";
+  }
+}
+
+function taskKey(task: BoardTaskItem): string {
   return task.taskId?.trim() || `content:${task.taskContent || ""}`;
 }
 
@@ -105,15 +112,6 @@ function basenamePath(cwd: string): string {
   return parts[parts.length - 1] || cwd;
 }
 
-function sortProjectMaps(maps: ProjectWorkspaceMap[]): ProjectWorkspaceMap[] {
-  return [...maps].sort((a, b) => {
-    const projectCmp = (a.projectName || a.projectId).localeCompare(b.projectName || b.projectId, "zh-CN");
-    if (projectCmp !== 0) return projectCmp;
-    if (a.isDefault !== b.isDefault) return a.isDefault ? -1 : 1;
-    return (a.label || a.workspaceCwd).localeCompare(b.label || b.workspaceCwd, "zh-CN");
-  });
-}
-
 function pickDefaultMap(maps: ProjectWorkspaceMap[]): ProjectWorkspaceMap | undefined {
   if (maps.length === 0) return undefined;
   return maps.find((item) => item.isDefault) ?? maps[0];
@@ -123,22 +121,34 @@ function mapLabel(map: ProjectWorkspaceMap): string {
   return map.label?.trim() || basenamePath(map.workspaceCwd);
 }
 
-function groupMapsByProjectId(maps: ProjectWorkspaceMap[]): Map<string, ProjectWorkspaceMap[]> {
+function providerLabel(provider: TaskBoardProvider): string {
+  return provider === "feishu-project" ? "飞书项目" : "Teambition";
+}
+
+function buildMapsByProjectId(
+  bindings: ProjectBindingView[],
+  provider: TaskBoardProvider,
+): Map<string, ProjectWorkspaceMap[]> {
   const next = new Map<string, ProjectWorkspaceMap[]>();
-  for (const item of maps) {
-    const list = next.get(item.projectId) ?? [];
-    list.push(item);
-    next.set(item.projectId, list);
-  }
-  for (const [projectId, list] of next) {
-    next.set(projectId, sortProjectMaps(list));
+  for (const binding of bindings) {
+    const ref = binding.refs.find((item) => item.provider === provider);
+    if (!ref) continue;
+    next.set(
+      ref.projectId,
+      binding.workspaces.map((workspace) => ({
+        ...workspace,
+        bindingId: binding.bindingId,
+        projectId: ref.projectId,
+        projectName: ref.projectName || binding.displayName || workspace.projectName,
+      })),
+    );
   }
   return next;
 }
 
-function collectProjectsFromSummary(summary: TbTaskSummary): ProjectRef[] {
+function collectProjectsFromSummary(summary: BoardTaskSummary): ProjectRef[] {
   const byId = new Map<string, ProjectRef>();
-  const absorb = (items: TbTaskItem[]) => {
+  const absorb = (items: BoardTaskItem[]) => {
     for (const item of items) {
       const projectId = item.projectId?.trim();
       if (!projectId) continue;
@@ -154,6 +164,7 @@ function collectProjectsFromSummary(summary: TbTaskSummary): ProjectRef[] {
   absorb(summary.executing);
   absorb(summary.today);
   absorb(summary.overdue);
+  absorb(summary.defects ?? []);
   for (const group of summary.pending) absorb(group.items);
   return Array.from(byId.values());
 }
@@ -167,7 +178,7 @@ function TaskRow({
   launched,
   onToggle,
 }: {
-  task: TbTaskItem;
+  task: BoardTaskItem;
   overdue?: boolean;
   projectMaps: ProjectWorkspaceMap[];
   selectable?: boolean;
@@ -252,14 +263,16 @@ function TaskTable({
   selectedKeys,
   launchedKeys,
   onToggle,
+  middleColumnLabel = "迭代",
 }: {
-  items: TbTaskItem[];
+  items: BoardTaskItem[];
   overdue?: boolean;
   mapsByProjectId: Map<string, ProjectWorkspaceMap[]>;
   selectable?: boolean;
   selectedKeys?: Set<string>;
   launchedKeys?: Set<string>;
   onToggle?: (key: string) => void;
+  middleColumnLabel?: string;
 }) {
   if (items.length === 0) {
     return (
@@ -285,7 +298,7 @@ function TaskTable({
             {selectable ? <th className="px-2 py-2 text-left" /> : null}
             <th className="px-3 py-2 text-left">任务</th>
             <th className="px-3 py-2 text-left">项目</th>
-            <th className="px-3 py-2 text-left">迭代</th>
+            <th className="px-3 py-2 text-left">{middleColumnLabel}</th>
             <th className="px-3 py-2 text-left">状态</th>
             <th className="px-3 py-2 text-left">{overdue ? "逾期" : "截止"}</th>
             <th className="px-3 py-2 text-right">操作</th>
@@ -316,43 +329,60 @@ function TaskTable({
 }
 
 function ProjectWorkspaceMapSection({
+  provider,
   projects,
-  maps,
+  bindings,
   busyProjectId,
   onAdd,
   onSetDefault,
   onUnbind,
+  onLinkOtherProvider,
 }: {
+  provider: TaskBoardProvider;
   projects: ProjectRef[];
-  maps: ProjectWorkspaceMap[];
+  bindings: ProjectBindingView[];
   busyProjectId: string | null;
   onAdd: (project: ProjectRef) => void;
   onSetDefault: (mapId: string, projectId: string) => void;
   onUnbind: (mapId: string, projectId: string) => void;
+  onLinkOtherProvider: (binding: ProjectBindingView, project: ProjectRef) => void;
 }) {
-  const mapsByProjectId = useMemo(() => groupMapsByProjectId(maps), [maps]);
+  const mapsByProjectId = useMemo(() => buildMapsByProjectId(bindings, provider), [bindings, provider]);
+  const otherProvider: TaskBoardProvider = provider === "tb" ? "feishu-project" : "tb";
 
   const rows = useMemo(() => {
     const seen = new Set<string>();
-    const list: Array<ProjectRef & { workspaces: ProjectWorkspaceMap[]; fromTasks: boolean }> = [];
+    const list: Array<ProjectRef & {
+      workspaces: ProjectWorkspaceMap[];
+      binding?: ProjectBindingView;
+      fromTasks: boolean;
+    }> = [];
+
     for (const project of projects) {
       seen.add(project.projectId);
+      const binding = bindings.find((item) => (
+        item.refs.some((ref) => ref.provider === provider && ref.projectId === project.projectId)
+      ));
       list.push({
         ...project,
         workspaces: mapsByProjectId.get(project.projectId) ?? [],
+        binding,
         fromTasks: true,
       });
     }
-    for (const [projectId, workspaces] of mapsByProjectId) {
-      if (seen.has(projectId)) continue;
+
+    for (const binding of bindings) {
+      const ref = binding.refs.find((item) => item.provider === provider);
+      if (!ref || seen.has(ref.projectId)) continue;
       list.push({
-        projectId,
-        projectName: workspaces[0]?.projectName,
-        workspaces,
+        projectId: ref.projectId,
+        projectName: ref.projectName || binding.displayName,
+        workspaces: binding.workspaces,
+        binding,
         fromTasks: false,
       });
     }
-    // 未绑定优先，同组内按项目名排序
+
     return list.sort((a, b) => {
       const aBound = a.workspaces.length > 0 ? 1 : 0;
       const bBound = b.workspaces.length > 0 ? 1 : 0;
@@ -361,12 +391,11 @@ function ProjectWorkspaceMapSection({
       const bn = (b.projectName || b.projectId).toLowerCase();
       return an.localeCompare(bn, "zh-CN");
     });
-  }, [projects, mapsByProjectId]);
+  }, [projects, bindings, mapsByProjectId, provider]);
 
   const boundCount = rows.filter((row) => row.workspaces.length > 0).length;
   const unboundCount = rows.length - boundCount;
-  const workspaceCount = maps.length;
-  // 默认收起，避免项目多时挤占任务列表；需要时再展开
+  const workspaceCount = bindings.reduce((sum, item) => sum + item.workspaces.length, 0);
   const [expanded, setExpanded] = useState(false);
 
   return (
@@ -390,7 +419,8 @@ function ProjectWorkspaceMapSection({
       {expanded ? (
         <>
           <p className="mb-2 text-[11px] leading-5 text-muted">
-            一个 Teambition 项目可绑定多个本地仓库（如主后台 / 客服后台 / 官网）。未绑定项目优先展示，执行优先用默认仓。
+            Teambition 与飞书项目 ID 不同，但可挂到同一绑定共享本地仓库。当前视角：{providerLabel(provider)}。
+            未绑定项目优先展示，执行优先用默认仓。
           </p>
           {rows.length === 0 ? (
             <div className="rounded-lg border border-dashed border-black/10 bg-white/50 px-4 py-6 text-center text-sm text-muted">
@@ -401,6 +431,7 @@ function ProjectWorkspaceMapSection({
               <ul className="divide-y divide-black/5">
                 {rows.map((row) => {
                   const busy = busyProjectId === row.projectId;
+                  const otherRef = row.binding?.refs.find((ref) => ref.provider === otherProvider);
                   return (
                     <li key={row.projectId} className="px-3 py-2.5">
                       <div className="flex items-start gap-3">
@@ -409,9 +440,23 @@ function ProjectWorkspaceMapSection({
                             {row.projectName || "（未命名项目）"}
                           </div>
                           <div className="mt-0.5 truncate text-[10px] text-ink-400" title={row.projectId}>
-                            {row.projectId}
+                            {providerLabel(provider)} · {row.projectId}
                             {!row.fromTasks ? " · 仅本地映射" : ""}
                           </div>
+                          {otherRef ? (
+                            <div className="mt-0.5 truncate text-[10px] text-accent" title={otherRef.projectId}>
+                              已关联 {providerLabel(otherProvider)} · {otherRef.projectName || otherRef.projectId}
+                            </div>
+                          ) : row.binding ? (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => row.binding && onLinkOtherProvider(row.binding, row)}
+                              className="mt-1 text-[10px] font-medium text-accent hover:underline disabled:opacity-50"
+                            >
+                              关联 {providerLabel(otherProvider)} 项目 ID
+                            </button>
+                          ) : null}
                         </div>
                         <button
                           type="button"
@@ -494,9 +539,10 @@ function ProjectWorkspaceMapSection({
 export function TaskBoardPanel() {
   const setPendingStart = useAppStore((state) => state.setPendingStart);
   const setGlobalError = useAppStore((state) => state.setGlobalError);
+  const [provider, setProvider] = useState<TaskBoardProvider>(() => readStoredProvider());
   const [loading, setLoading] = useState(true);
-  const [summary, setSummary] = useState<TbTaskSummary | null>(null);
-  const [maps, setMaps] = useState<ProjectWorkspaceMap[]>([]);
+  const [summary, setSummary] = useState<BoardTaskSummary | null>(null);
+  const [bindings, setBindings] = useState<ProjectBindingView[]>([]);
   const [busyProjectId, setBusyProjectId] = useState<string | null>(null);
   const [mapError, setMapError] = useState<string | null>(null);
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
@@ -514,51 +560,133 @@ export function TaskBoardPanel() {
     candidates: ProjectWorkspaceMap[];
     selectedMapId: string;
   } | null>(null);
+  const summaryCacheRef = useRef<Partial<Record<TaskBoardProvider, ProviderSummaryCache>>>({});
 
-  const load = useCallback(async (opts?: { quiet?: boolean }) => {
+  const readCache = useCallback((target: TaskBoardProvider): ProviderSummaryCache | null => {
+    const cached = summaryCacheRef.current[target];
+    if (!cached) return null;
+    if (Date.now() - cached.fetchedAt > SUMMARY_CACHE_TTL_MS) return null;
+    return cached;
+  }, []);
+
+  const writeCache = useCallback((
+    target: TaskBoardProvider,
+    next: { summary: BoardTaskSummary; bindings: ProjectBindingView[] },
+  ) => {
+    summaryCacheRef.current[target] = {
+      summary: next.summary,
+      bindings: next.bindings,
+      fetchedAt: Date.now(),
+    };
+  }, []);
+
+  const switchProvider = useCallback((next: TaskBoardProvider) => {
+    if (next === provider) return;
+    setProvider(next);
+    try {
+      window.localStorage.setItem(PROVIDER_STORAGE_KEY, next);
+    } catch {
+      // ignore
+    }
+    setSelectedKeys(new Set());
+    setLaunchedKeys(new Set());
+    setExecuteHint(null);
+    setWorkspacePick(null);
+    setPendingBind(null);
+    setMapError(null);
+
+    const cached = readCache(next);
+    if (cached) {
+      // 短时间切回：直接用缓存，不闪 loading、不重新打 MCP
+      setSummary(cached.summary);
+      setBindings(cached.bindings);
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    setSummary(null);
+  }, [provider, readCache]);
+
+  const load = useCallback(async (opts?: {
+    quiet?: boolean;
+    provider?: TaskBoardProvider;
+    force?: boolean;
+  }) => {
+    const activeProvider = opts?.provider ?? provider;
+    if (!opts?.force) {
+      const cached = readCache(activeProvider);
+      if (cached) {
+        setSummary(cached.summary);
+        setBindings(cached.bindings);
+        setLoading(false);
+        return;
+      }
+    }
     if (!opts?.quiet) setLoading(true);
     setMapError(null);
     try {
-      const [data, projectMaps] = await Promise.all([
-        window.electron.getTeambtionTaskSummary(),
-        window.electron.listTeambtionProjectMaps().catch((error: unknown) => {
+      const [data, projectBindings] = await Promise.all([
+        window.electron.getTaskBoardSummary({ provider: activeProvider }),
+        window.electron.listTaskBoardProjectBindings().catch((error: unknown) => {
           setMapError(error instanceof Error ? error.message : String(error));
-          return [] as ProjectWorkspaceMap[];
+          return [] as ProjectBindingView[];
         }),
       ]);
       setSummary(data);
-      setMaps(projectMaps);
+      setBindings(projectBindings);
+      writeCache(activeProvider, { summary: data, bindings: projectBindings });
     } catch (error) {
-      setSummary({
+      const failed: BoardTaskSummary = {
+        provider: activeProvider,
+        capabilities: {
+          executing: true,
+          today: true,
+          overdue: true,
+          pending: activeProvider === "tb",
+          bugWriteback: activeProvider === "tb",
+          defects: activeProvider === "feishu-project",
+        },
         authed: false,
         success: false,
         message: error instanceof Error ? error.message : String(error),
+        needsConfigGuide: activeProvider === "feishu-project",
+        configGuideUrl: FEISHU_PROJECT_MCP_CONFIG_URL,
         executing: [],
         today: [],
         overdue: [],
+        defects: [],
         pending: [],
-      });
+      };
+      setSummary(failed);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [provider, readCache, writeCache]);
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    void load({ provider });
+  }, [load, provider]);
 
   const projects = useMemo(
     () => (summary?.success ? collectProjectsFromSummary(summary) : []),
     [summary],
   );
 
-  const mapsByProjectId = useMemo(() => groupMapsByProjectId(maps), [maps]);
+  const mapsByProjectId = useMemo(
+    () => buildMapsByProjectId(bindings, provider),
+    [bindings, provider],
+  );
 
   const selectableByKey = useMemo(() => {
-    const next = new Map<string, TbTaskItem>();
+    const next = new Map<string, BoardTaskItem>();
     for (const task of summary?.executing ?? []) next.set(taskKey(task), task);
-    const bugPending = summary?.pending.find((group) => group.kind === "bug-remarks");
-    for (const task of bugPending?.items ?? []) next.set(taskKey(task), task);
+    for (const task of summary?.defects ?? []) next.set(taskKey(task), task);
+    if (summary?.capabilities.pending) {
+      for (const group of summary.pending) {
+        if (!isPendingFillKind(group.kind)) continue;
+        for (const task of group.items) next.set(taskKey(task), task);
+      }
+    }
     return next;
   }, [summary]);
 
@@ -566,6 +694,53 @@ export function TaskBoardPanel() {
     () => summary?.pending.find((group) => group.kind === "bug-remarks")?.items ?? [],
     [summary],
   );
+
+  const defectItems = useMemo(() => summary?.defects ?? [], [summary]);
+
+  const pendingItemsByKind = useMemo(() => {
+    const next = new Map<BoardPendingKind, BoardTaskItem[]>();
+    for (const group of summary?.pending ?? []) {
+      next.set(group.kind, group.items);
+    }
+    return next;
+  }, [summary]);
+
+  const executingKeySet = useMemo(
+    () => new Set((summary?.executing ?? []).map((task) => taskKey(task))),
+    [summary],
+  );
+  const defectKeySet = useMemo(
+    () => new Set(defectItems.map((task) => taskKey(task))),
+    [defectItems],
+  );
+  const pendingKeySetByKind = useMemo(() => {
+    const next = new Map<BoardPendingKind, Set<string>>();
+    for (const [kind, items] of pendingItemsByKind) {
+      next.set(kind, new Set(items.map((task) => taskKey(task))));
+    }
+    return next;
+  }, [pendingItemsByKind]);
+  const bugPendingKeySet = useMemo(
+    () => pendingKeySetByKind.get("bug-remarks") ?? new Set<string>(),
+    [pendingKeySetByKind],
+  );
+
+  const selectedExecutingCount = useMemo(
+    () => Array.from(selectedKeys).filter((key) => executingKeySet.has(key)).length,
+    [selectedKeys, executingKeySet],
+  );
+  const selectedDefectCount = useMemo(
+    () => Array.from(selectedKeys).filter((key) => defectKeySet.has(key)).length,
+    [selectedKeys, defectKeySet],
+  );
+  const selectedCountByPendingKind = useMemo(() => {
+    const next = new Map<BoardPendingKind, number>();
+    for (const [kind, keySet] of pendingKeySetByKind) {
+      next.set(kind, Array.from(selectedKeys).filter((key) => keySet.has(key)).length);
+    }
+    return next;
+  }, [pendingKeySetByKind, selectedKeys]);
+  const selectedBugPendingCount = selectedCountByPendingKind.get("bug-remarks") ?? 0;
 
   const handleToggleTask = useCallback((key: string) => {
     setSelectedKeys((prev) => {
@@ -578,18 +753,19 @@ export function TaskBoardPanel() {
     setWorkspacePick(null);
   }, []);
 
-  const applySavedMap = useCallback((saved: ProjectWorkspaceMap) => {
-    setMaps((prev) => {
-      let next = prev.filter((item) => item.id !== saved.id);
-      if (saved.isDefault) {
-        next = next.map((item) => (
-          item.projectId === saved.projectId ? { ...item, isDefault: false } : item
-        ));
-      }
-      next.push(saved);
-      return sortProjectMaps(next);
-    });
-  }, []);
+  const refreshBindings = useCallback(async () => {
+    const latest = await window.electron.listTaskBoardProjectBindings().catch(() => null);
+    if (!latest) return;
+    setBindings(latest);
+    const cached = summaryCacheRef.current[provider];
+    if (cached) {
+      summaryCacheRef.current[provider] = {
+        ...cached,
+        bindings: latest,
+        fetchedAt: cached.fetchedAt,
+      };
+    }
+  }, [provider]);
 
   const handleAddWorkspace = useCallback(async (project: ProjectRef) => {
     setBusyProjectId(project.projectId);
@@ -619,20 +795,21 @@ export function TaskBoardPanel() {
     setMapError(null);
     try {
       const label = pendingBind.label.trim() || basenamePath(pendingBind.cwd);
-      const saved = await window.electron.upsertTeambtionProjectMap({
+      await window.electron.upsertTeambtionProjectMap({
+        provider,
         projectId: pendingBind.project.projectId,
         projectName: pendingBind.project.projectName,
         workspaceCwd: pendingBind.cwd,
         label,
       });
-      applySavedMap(saved);
+      await refreshBindings();
       setPendingBind(null);
     } catch (error) {
       setMapError(error instanceof Error ? error.message : String(error));
     } finally {
       setBusyProjectId(null);
     }
-  }, [applySavedMap, pendingBind]);
+  }, [pendingBind, provider, refreshBindings]);
 
   const handleSetDefault = useCallback(async (mapId: string, projectId: string) => {
     setBusyProjectId(projectId);
@@ -643,56 +820,91 @@ export function TaskBoardPanel() {
         setMapError("设置默认工作区失败");
         return;
       }
-      applySavedMap(saved);
+      await refreshBindings();
     } catch (error) {
       setMapError(error instanceof Error ? error.message : String(error));
     } finally {
       setBusyProjectId(null);
     }
-  }, [applySavedMap]);
+  }, [refreshBindings]);
 
   const handleUnbind = useCallback(async (mapId: string, projectId: string) => {
     setBusyProjectId(projectId);
     setMapError(null);
     try {
       await window.electron.removeTeambtionProjectMap(mapId);
-      const remaining = maps.filter((item) => item.id !== mapId && item.projectId === projectId);
-      setMaps((prev) => {
-        let next = prev.filter((item) => item.id !== mapId);
-        if (remaining.length > 0 && !remaining.some((item) => item.isDefault)) {
-          const promoteId = remaining[0]?.id;
-          next = next.map((item) => (
-            item.projectId === projectId
-              ? { ...item, isDefault: item.id === promoteId }
-              : item
-          ));
-        }
-        return sortProjectMaps(next);
-      });
-      // 与主进程 promote 默认对齐：再拉一次更稳
-      const latest = await window.electron.listTeambtionProjectMaps().catch(() => null);
-      if (latest) setMaps(sortProjectMaps(latest));
+      await refreshBindings();
     } catch (error) {
       setMapError(error instanceof Error ? error.message : String(error));
     } finally {
       setBusyProjectId(null);
     }
-  }, [maps]);
+  }, [refreshBindings]);
 
-  const startTaskSession = useCallback(async (task: TbTaskItem, workspace: ProjectWorkspaceMap, selectedCount: number) => {
-    const asBug = isBugLikeTask(task) || Boolean(
-      bugPendingItems.some((item) => taskKey(item) === taskKey(task)),
+  const handleLinkOtherProvider = useCallback(async (binding: ProjectBindingView, project: ProjectRef) => {
+    const otherProvider: TaskBoardProvider = provider === "tb" ? "feishu-project" : "tb";
+    const otherId = window.prompt(
+      `请输入要关联的 ${providerLabel(otherProvider)} 项目 ID（与当前「${project.projectName || project.projectId}」共享本地仓库）`,
+    )?.trim();
+    if (!otherId) return;
+    setBusyProjectId(project.projectId);
+    setMapError(null);
+    try {
+      await window.electron.linkTaskBoardProjectRef({
+        bindingId: binding.bindingId,
+        provider: otherProvider,
+        projectId: otherId,
+        projectName: project.projectName,
+      });
+      await refreshBindings();
+    } catch (error) {
+      setMapError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setBusyProjectId(null);
+    }
+  }, [provider, refreshBindings]);
+
+  const openFeishuConfig = useCallback(() => {
+    const url = summary?.configGuideUrl || FEISHU_PROJECT_MCP_CONFIG_URL;
+    void window.electron.invoke("shell:openExternal", url);
+  }, [summary?.configGuideUrl]);
+
+  const startTaskSession = useCallback(async (
+    task: BoardTaskItem,
+    workspace: ProjectWorkspaceMap,
+    selectedCount: number,
+  ) => {
+    const asTbBug = provider === "tb" && (
+      isBugLikeTask(task) || Boolean(bugPendingItems.some((item) => taskKey(item) === taskKey(task)))
+    );
+    const asFeishuDefect = provider === "feishu-project" && (
+      Boolean(defectItems.some((item) => taskKey(item) === taskKey(task)))
+      || /^(issue|bug)$/i.test(task.sourceTypeKey || "")
+      || task.taskTypeName === "缺陷"
+      || isBugLikeTask(task)
     );
 
     setExecuting(true);
     setExecuteHint(null);
     setGlobalError(null);
-    const titleHint = asBug
-      ? buildBugFixSessionTitleHint(task)
-      : buildRequirementSessionTitleHint(task);
-    const prompt = asBug
-      ? buildBugFixWorkflowPrompt({ task, workspace })
-      : buildRequirementWorkflowPrompt({ task, workspace });
+
+    let titleHint: string;
+    let prompt: string;
+    if (provider === "feishu-project") {
+      if (asFeishuDefect) {
+        titleHint = buildFeishuBugFixSessionTitleHint(task);
+        prompt = buildFeishuBugFixWorkflowPrompt({ task, workspace });
+      } else {
+        titleHint = buildFeishuProjectSessionTitleHint(task);
+        prompt = buildFeishuProjectWorkflowPrompt({ task, workspace });
+      }
+    } else if (asTbBug) {
+      titleHint = buildBugFixSessionTitleHint(task);
+      prompt = buildBugFixWorkflowPrompt({ task, workspace });
+    } else {
+      titleHint = buildRequirementSessionTitleHint(task);
+      prompt = buildRequirementWorkflowPrompt({ task, workspace });
+    }
 
     try {
       setPendingStart(true);
@@ -723,9 +935,13 @@ export function TaskBoardPanel() {
         return next;
       });
       setWorkspacePick(null);
-      const modeHint = asBug
-        ? `已在「${mapLabel(workspace)}」启动 Bug 会话（v2 子集 → bug-logs/ 复盘归档）`
-        : `已在「${mapLabel(workspace)}」启动需求落地会话（v2 子集）`;
+      const modeHint = provider === "feishu-project"
+        ? (asFeishuDefect
+          ? `已在「${mapLabel(workspace)}」启动飞书缺陷会话（v2 Bug 子集 → bug-logs/，不回写库）`
+          : `已在「${mapLabel(workspace)}」启动飞书项目落地会话`)
+        : asTbBug
+          ? `已在「${mapLabel(workspace)}」启动 Bug 会话（v2 子集 → bug-logs/ 复盘归档）`
+          : `已在「${mapLabel(workspace)}」启动需求落地会话（v2 子集）`;
       if (selectedCount > 1) {
         setExecuteHint(`${modeHint}；其余 ${selectedCount - 1} 个勾选请下次再执行`);
       } else {
@@ -739,12 +955,92 @@ export function TaskBoardPanel() {
     } finally {
       setExecuting(false);
     }
-  }, [bugPendingItems, setGlobalError, setPendingStart]);
+  }, [bugPendingItems, defectItems, provider, setGlobalError, setPendingStart]);
 
-  const handleExecuteSelected = useCallback(async () => {
-    const keys = Array.from(selectedKeys);
+  const startPendingFillSession = useCallback(async (
+    kind: BoardPendingKind,
+    tasks: BoardTaskItem[],
+  ) => {
+    if (tasks.length === 0) return;
+    setExecuting(true);
+    setExecuteHint(null);
+    setGlobalError(null);
+
+    const titleHint = buildPendingFillSessionTitleHint(kind, tasks);
+    const prompt = buildPendingFillPrompt({ kind, tasks });
+
+    try {
+      setPendingStart(true);
+      let title = titleHint;
+      try {
+        title = await window.electron.generateSessionTitle(titleHint);
+      } catch {
+        // 标题生成失败时用任务摘要兜底
+      }
+
+      const firstWithProject = tasks.find((task) => task.projectId?.trim());
+      const projectId = firstWithProject?.projectId?.trim();
+      const candidates = projectId ? (mapsByProjectId.get(projectId) ?? []) : [];
+      const workspace = pickDefaultMap(candidates);
+      // 纯字段填写不强制工作区；有绑定则用默认仓，否则走 runner 默认 cwd
+      window.electron.sendClientEvent({
+        type: "session.start",
+        payload: {
+          title,
+          prompt,
+          ...(workspace?.workspaceCwd ? { cwd: workspace.workspaceCwd } : {}),
+          allowedTools: "*",
+        },
+      });
+      const launched = new Set(tasks.map((task) => taskKey(task)));
+      setLaunchedKeys((prev) => {
+        const next = new Set(prev);
+        for (const key of launched) next.add(key);
+        return next;
+      });
+      setSelectedKeys((prev) => {
+        const next = new Set(prev);
+        for (const key of launched) next.delete(key);
+        return next;
+      });
+      const kindLabel =
+        kind === "bug-remarks"
+          ? "Bug 备注"
+          : kind === "deadline-reasons"
+            ? "延期原因"
+            : kind === "task-types"
+              ? "任务类型"
+              : "网页类型";
+      setExecuteHint(
+        tasks.length > 1
+          ? `已启动「批量填写${kindLabel}」会话（${tasks.length} 条共用一套枚举，确认后一次 MCP 回写）`
+          : `已启动「填写${kindLabel}」会话（枚举确认后 MCP 回写）`,
+      );
+    } catch (error) {
+      setPendingStart(false);
+      const message = error instanceof Error ? error.message : String(error);
+      setExecuteHint(message);
+      setGlobalError(message);
+    } finally {
+      setExecuting(false);
+    }
+  }, [mapsByProjectId, setGlobalError, setPendingStart]);
+
+  const handleExecuteSelected = useCallback(async (
+    scope: "executing" | "defects" | "bug-remarks" = "executing",
+  ) => {
+    const scopeKeySet = scope === "defects"
+      ? defectKeySet
+      : scope === "bug-remarks"
+        ? bugPendingKeySet
+        : executingKeySet;
+    const keys = Array.from(selectedKeys).filter((key) => scopeKeySet.has(key));
     if (keys.length === 0) {
-      setExecuteHint("请先勾选要执行的任务");
+      setExecuteHint(scope === "defects"
+        ? "请先勾选要修复的缺陷"
+        : scope === "bug-remarks"
+          ? "请先勾选要修复并回写的 Bug 任务"
+          : "请先勾选要执行的任务");
       return;
     }
 
@@ -756,13 +1052,13 @@ export function TaskBoardPanel() {
 
     const projectId = task.projectId?.trim();
     if (!projectId) {
-      setExecuteHint("该任务缺少 projectId，无法解析工作区映射");
+      setExecuteHint(`该任务缺少项目 ID，无法解析工作区映射`);
       return;
     }
 
     const candidates = mapsByProjectId.get(projectId) ?? [];
     if (candidates.length === 0) {
-      setExecuteHint("请先在上方把该 Teambition 项目绑定到至少一个本地工作区");
+      setExecuteHint(`请先在上方把该 ${providerLabel(provider)} 项目绑定到至少一个本地工作区`);
       return;
     }
 
@@ -779,7 +1075,7 @@ export function TaskBoardPanel() {
           candidates,
           selectedMapId: preferred?.id || candidates[0].id,
         });
-        setExecuteHint("该项目绑定了多个工作区，请选择要执行的仓库后再点一次「执行选中」");
+        setExecuteHint("该项目绑定了多个工作区，请选择要执行的仓库后再点一次执行");
         return;
       }
       const chosen = candidates.find((item) => item.id === workspacePick.selectedMapId) ?? preferred;
@@ -789,26 +1085,102 @@ export function TaskBoardPanel() {
     }
 
     await startTaskSession(task, candidates[0], keys.length);
-  }, [mapsByProjectId, selectableByKey, selectedKeys, startTaskSession, workspacePick]);
+  }, [
+    bugPendingKeySet,
+    defectKeySet,
+    executingKeySet,
+    mapsByProjectId,
+    provider,
+    selectableByKey,
+    selectedKeys,
+    startTaskSession,
+    workspacePick,
+  ]);
 
-  const needLogin = summary && !summary.authed;
+  const handleFillPendingSelected = useCallback(async (kind: BoardPendingKind) => {
+    const scopeKeySet = pendingKeySetByKind.get(kind) ?? new Set<string>();
+    const keys = Array.from(selectedKeys).filter((key) => scopeKeySet.has(key));
+    if (keys.length === 0) {
+      setExecuteHint("请先勾选要填写的任务");
+      return;
+    }
+    const tasks = keys
+      .map((key) => selectableByKey.get(key))
+      .filter((task): task is BoardTaskItem => Boolean(task));
+    const withId = tasks.filter((task) => Boolean(task.taskId?.trim()));
+    if (withId.length === 0) {
+      setExecuteHint("选中的任务都缺少 taskId，无法回写");
+      return;
+    }
+    if (withId.length < tasks.length) {
+      setExecuteHint(`已跳过 ${tasks.length - withId.length} 条无 taskId 的任务，将批量填写其余 ${withId.length} 条`);
+    }
+    await startPendingFillSession(kind, withId);
+  }, [pendingKeySetByKind, selectableByKey, selectedKeys, startPendingFillSession]);
+
+  const handleSelectAllPendingKind = useCallback((kind: BoardPendingKind) => {
+    const items = pendingItemsByKind.get(kind) ?? [];
+    if (items.length === 0) return;
+    setSelectedKeys((prev) => {
+      const next = new Set(prev);
+      const keys = items.map((task) => taskKey(task));
+      const allSelected = keys.every((key) => next.has(key));
+      if (allSelected) {
+        for (const key of keys) next.delete(key);
+      } else {
+        for (const key of keys) next.add(key);
+      }
+      return next;
+    });
+  }, [pendingItemsByKind]);
+
+  const needLogin = summary && !summary.authed && !summary.needsConfigGuide;
+  const needConfigGuide = Boolean(summary?.needsConfigGuide);
   const pendingTotal = summary?.pending.reduce((acc, group) => acc + group.count, 0) ?? 0;
+  const showPending = Boolean(summary?.capabilities.pending);
+  const middleColumnLabel = provider === "feishu-project" ? "节点" : "迭代";
+  const showDefects = Boolean(summary?.capabilities.defects);
+  const defectCount = summary?.defects?.length ?? 0;
 
   return (
     <div className="flex h-full min-h-0 w-full min-w-0 flex-col">
-      <div className="flex shrink-0 items-center justify-between border-b border-black/5 px-4 py-3">
+      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-black/5 px-4 py-3">
         <div className="flex min-w-0 items-center gap-2">
           <ListChecks className="h-4 w-4 shrink-0 text-accent" />
           <span className="truncate text-sm font-semibold text-ink-900">任务</span>
+          <div className="flex shrink-0 items-center rounded-full border border-black/8 bg-white p-0.5">
+            {([
+              { id: "tb" as const, label: "Teambition" },
+              { id: "feishu-project" as const, label: "飞书项目" },
+            ]).map((item) => {
+              const active = provider === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => switchProvider(item.id)}
+                  className={`rounded-full px-2 py-0.5 text-[10px] font-medium transition ${
+                    active
+                      ? "bg-accent/15 text-accent"
+                      : "text-ink-600 hover:bg-ink-900/[0.03]"
+                  }`}
+                >
+                  {item.label}
+                </button>
+              );
+            })}
+          </div>
           {summary?.authed && summary.success && (
             <span className="shrink-0 rounded-full bg-accent/10 px-2 py-0.5 text-[10px] font-medium text-accent">
-              执行 {summary.executing.length} · 今日 {summary.today.length} · 逾期 {summary.overdue.length} · 待填 {pendingTotal}
+              执行 {summary.executing.length}
+              {showDefects ? ` · 缺陷 ${defectCount}` : ""}
+              {showPending ? ` · 待填 ${pendingTotal}` : ""}
             </span>
           )}
         </div>
         <button
           type="button"
-          onClick={() => void load({ quiet: Boolean(summary) })}
+          onClick={() => void load({ force: true, quiet: Boolean(summary) })}
           disabled={loading}
           className="inline-flex shrink-0 items-center gap-1 rounded-full border border-black/8 bg-white px-2 py-1 text-[11px] font-medium text-ink-700 transition hover:bg-ink-900/[0.03] disabled:opacity-50"
         >
@@ -818,10 +1190,34 @@ export function TaskBoardPanel() {
       </div>
 
       <div className="min-h-0 w-full flex-1 overflow-y-auto px-4 py-4">
-        {loading && !summary ? (
+        {loading ? (
           <div className="flex h-full items-center justify-center text-xs text-muted">
             <Loader2 className="mr-2 h-4 w-4 animate-spin" />
             正在查询任务...
+          </div>
+        ) : needConfigGuide ? (
+          <div className="flex h-full flex-col items-center justify-center gap-2 text-center">
+            <Settings2 className="h-8 w-8 text-muted" />
+            <div className="text-xs font-medium text-ink-800">需要配置飞书项目 MCP</div>
+            <div className="max-w-[18rem] text-[11px] leading-5 text-muted">
+              {summary?.message || "飞书项目任务需先完成官方 MCP 授权，并在全局 mcpServers 中添加配置。"}
+            </div>
+            <div className="mt-1 flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={openFeishuConfig}
+                className="inline-flex items-center gap-1 rounded-full border border-accent/30 bg-accent/10 px-2.5 py-1 text-[11px] font-medium text-accent hover:bg-accent/15"
+              >
+                <ExternalLink className="h-3 w-3" /> 打开配置页
+              </button>
+              <button
+                type="button"
+                onClick={() => void load({ force: true })}
+                className="inline-flex items-center gap-1 rounded-full border border-black/8 bg-white px-2.5 py-1 text-[11px] font-medium text-ink-700 hover:bg-ink-900/[0.03]"
+              >
+                <RefreshCw className="h-3 w-3" /> 重新检测
+              </button>
+            </div>
           </div>
         ) : needLogin ? (
           <div className="flex h-full flex-col items-center justify-center gap-2 text-center">
@@ -832,7 +1228,7 @@ export function TaskBoardPanel() {
             </div>
             <button
               type="button"
-              onClick={() => void load()}
+              onClick={() => void load({ force: true })}
               className="mt-1 inline-flex items-center gap-1 rounded-full border border-black/8 bg-white px-2.5 py-1 text-[11px] font-medium text-ink-700 hover:bg-ink-900/[0.03]"
             >
               <RefreshCw className="h-3 w-3" /> 重新加载
@@ -847,7 +1243,7 @@ export function TaskBoardPanel() {
             </div>
             <button
               type="button"
-              onClick={() => void load()}
+              onClick={() => void load({ force: true })}
               className="mt-1 inline-flex items-center gap-1 rounded-full border border-black/8 bg-white px-2.5 py-1 text-[11px] font-medium text-ink-700 hover:bg-ink-900/[0.03]"
             >
               <RefreshCw className="h-3 w-3" /> 重试
@@ -925,12 +1321,14 @@ export function TaskBoardPanel() {
             ) : null}
 
             <ProjectWorkspaceMapSection
+              provider={provider}
               projects={projects}
-              maps={maps}
+              bindings={bindings}
               busyProjectId={busyProjectId}
               onAdd={(project) => void handleAddWorkspace(project)}
               onSetDefault={(mapId, projectId) => void handleSetDefault(mapId, projectId)}
               onUnbind={(mapId, projectId) => void handleUnbind(mapId, projectId)}
+              onLinkOtherProvider={(binding, project) => void handleLinkOtherProvider(binding, project)}
             />
 
             <section>
@@ -942,18 +1340,22 @@ export function TaskBoardPanel() {
                 </h3>
                 <button
                   type="button"
-                  disabled={executing || selectedKeys.size === 0}
-                  onClick={() => void handleExecuteSelected()}
+                  disabled={executing || selectedExecutingCount === 0}
+                  onClick={() => void handleExecuteSelected("executing")}
                   className="inline-flex shrink-0 items-center gap-1 rounded-full border border-accent/30 bg-accent/10 px-2.5 py-1 text-[11px] font-medium text-accent transition hover:bg-accent/15 disabled:opacity-50"
-                  title="按任务类型自动分流：需求走 v2 子集，Bug 走修复+日志+MCP 回写"
+                  title={provider === "feishu-project"
+                    ? "在绑定工作区启动飞书项目落地会话"
+                    : "TB 分流：类型名含缺陷/Bug 等走 Bug 子集，其余走需求子集（与飞书项目无关）"}
                 >
                   {executing ? <Loader2 className="h-3 w-3 animate-spin" /> : <Play className="h-3 w-3" />}
                   执行选中
-                  {selectedKeys.size > 0 ? ` (${selectedKeys.size})` : ""}
+                  {selectedExecutingCount > 0 ? ` (${selectedExecutingCount})` : ""}
                 </button>
               </div>
               <p className="mb-2 text-[11px] leading-5 text-muted">
-                勾选后执行：多工作区项目会先让你选仓库（默认优先）。需求走 v2 子集；Bug 走 v2 Bug 子集（`bug-logs/` 复盘 + 修复 + MCP 回写）。
+                {provider === "feishu-project"
+                  ? "勾选后执行：多工作区项目会先让你选仓库（默认优先）。落地走 v2 本地子集，回写使用飞书项目官方 MCP。"
+                  : "勾选后执行（仅 TB）：多工作区先选仓库。按 TB 任务类型名/标题启发式分流——含「缺陷/Bug/故障」等走 v2 Bug 子集（bug-logs/ + 修复 + 可 MCP 回写备注）；其余走 v2 需求子集。与飞书项目无关。"}
               </p>
               {workspacePick ? (
                 <div className="mb-2 rounded-lg border border-accent/20 bg-accent/5 px-3 py-2">
@@ -995,89 +1397,149 @@ export function TaskBoardPanel() {
                 selectedKeys={selectedKeys}
                 launchedKeys={launchedKeys}
                 onToggle={handleToggleTask}
+                middleColumnLabel={middleColumnLabel}
               />
             </section>
 
-            <section>
-              <h3 className="mb-1.5 flex items-center gap-1.5 text-[13px] font-semibold text-ink-900">
-                <CalendarClock className="h-3.5 w-3.5 text-accent" />
-                今日截止
-                <span className="text-[11px] font-normal text-muted">({summary.today.length})</span>
-              </h3>
-              <TaskTable items={summary.today} mapsByProjectId={mapsByProjectId} />
-            </section>
-
-            <section>
-              <h3 className="mb-1.5 flex items-center gap-1.5 text-[13px] font-semibold text-ink-900">
-                <TriangleAlert className="h-3.5 w-3.5 text-error" />
-                逾期未完成
-                <span className="text-[11px] font-normal text-muted">({summary.overdue.length})</span>
-              </h3>
-              <TaskTable items={summary.overdue} overdue mapsByProjectId={mapsByProjectId} />
-            </section>
-
-            {summary.pending.filter((g) => g.items.length > 0).map((group) => (
-              <section key={group.kind}>
+            {showDefects ? (
+              <section>
                 <div className="mb-1.5 flex items-center justify-between gap-2">
                   <h3 className="flex min-w-0 items-center gap-1.5 text-[13px] font-semibold text-ink-900">
-                    <CheckSquare className="h-3.5 w-3.5 shrink-0 text-muted" />
-                    <span className="truncate">{group.label}</span>
-                    <span className="text-[11px] font-normal text-muted">({group.items.length})</span>
+                    <TriangleAlert className="h-3.5 w-3.5 shrink-0 text-error" />
+                    <span className="truncate">缺陷</span>
+                    <span className="text-[11px] font-normal text-muted">({defectCount})</span>
                   </h3>
-                  {group.kind === "bug-remarks" ? (
-                    <button
-                      type="button"
-                      disabled={executing || selectedKeys.size === 0}
-                      onClick={() => void handleExecuteSelected()}
-                      className="inline-flex shrink-0 items-center gap-1 rounded-full border border-accent/30 bg-accent/10 px-2.5 py-1 text-[11px] font-medium text-accent transition hover:bg-accent/15 disabled:opacity-50"
-                    >
-                      {executing ? <Loader2 className="h-3 w-3 animate-spin" /> : <Play className="h-3 w-3" />}
-                      修复并回写
-                    </button>
-                  ) : null}
+                  <button
+                    type="button"
+                    disabled={executing || selectedDefectCount === 0}
+                    onClick={() => void handleExecuteSelected("defects")}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-full border border-accent/30 bg-accent/10 px-2.5 py-1 text-[11px] font-medium text-accent transition hover:bg-accent/15 disabled:opacity-50"
+                    title="走 v2 Bug 子集：修代码 + bug-logs/，不回写数据库"
+                  >
+                    {executing ? <Loader2 className="h-3 w-3 animate-spin" /> : <Play className="h-3 w-3" />}
+                    修复缺陷
+                    {selectedDefectCount > 0 ? ` (${selectedDefectCount})` : ""}
+                  </button>
                 </div>
-                {group.kind === "bug-remarks" ? (
-                  <p className="mb-2 text-[11px] leading-5 text-muted">
-                    待填 Bug 备注的任务可勾选执行：修代码、写本地复盘日志，并尝试 MCP 回写三字段。
-                  </p>
-                ) : null}
+                <p className="mb-2 text-[11px] leading-5 text-muted">
+                  勾选后执行：走 v2 Bug 子集，写入本地 `bug-logs/` 复盘日志；不回写 Teambition / 飞书库字段。
+                </p>
                 <TaskTable
-                  items={group.items}
+                  items={summary.defects}
                   mapsByProjectId={mapsByProjectId}
-                  selectable={group.kind === "bug-remarks"}
-                  selectedKeys={group.kind === "bug-remarks" ? selectedKeys : undefined}
-                  launchedKeys={group.kind === "bug-remarks" ? launchedKeys : undefined}
-                  onToggle={group.kind === "bug-remarks" ? handleToggleTask : undefined}
+                  selectable
+                  selectedKeys={selectedKeys}
+                  launchedKeys={launchedKeys}
+                  onToggle={handleToggleTask}
+                  middleColumnLabel={middleColumnLabel}
                 />
               </section>
-            ))}
+            ) : null}
 
-            <div className="grid w-full grid-cols-3 gap-2">
-              {summary.pending.map((group) => (
-                <div
-                  key={group.kind}
-                  className="rounded-xl border border-black/5 bg-white px-2.5 py-2"
-                >
-                  <div className="flex items-center gap-1 text-[10px] text-muted">
-                    {group.kind === "bug-remarks" ? (
-                      <TriangleAlert className="h-3 w-3" />
-                    ) : (
-                      <ClipboardList className="h-3 w-3" />
-                    )}
-                    <span className="truncate">{group.label}</span>
+            {showPending
+              ? summary.pending.filter((g: BoardPendingGroup) => g.items.length > 0).map((group) => {
+                const fillable = isPendingFillKind(group.kind);
+                const selectedPendingCount = selectedCountByPendingKind.get(group.kind) ?? 0;
+                return (
+                <section key={group.kind}>
+                  <div className="mb-1.5 flex items-center justify-between gap-2">
+                    <h3 className="flex min-w-0 items-center gap-1.5 text-[13px] font-semibold text-ink-900">
+                      <CheckSquare className="h-3.5 w-3.5 shrink-0 text-muted" />
+                      <span className="truncate">{group.label}</span>
+                      <span className="text-[11px] font-normal text-muted">({group.items.length})</span>
+                    </h3>
+                    {fillable ? (
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        {group.items.length > 1 ? (
+                          <button
+                            type="button"
+                            onClick={() => handleSelectAllPendingKind(group.kind)}
+                            className="inline-flex items-center gap-1 rounded-full border border-black/8 bg-white px-2.5 py-1 text-[11px] font-medium text-ink-700 transition hover:bg-ink-900/[0.03]"
+                            title="全选 / 取消全选本组"
+                          >
+                            全选
+                          </button>
+                        ) : null}
+                        <button
+                          type="button"
+                          disabled={executing || selectedPendingCount === 0}
+                          onClick={() => void handleFillPendingSelected(group.kind)}
+                          className="inline-flex items-center gap-1 rounded-full border border-accent/30 bg-accent/10 px-2.5 py-1 text-[11px] font-medium text-accent transition hover:bg-accent/15 disabled:opacity-50"
+                          title="多选时共用一套枚举，一次 MCP 批量回写"
+                        >
+                          {executing ? <Loader2 className="h-3 w-3 animate-spin" /> : <ClipboardList className="h-3 w-3" />}
+                          {selectedPendingCount > 1 ? `批量填写 (${selectedPendingCount})` : "填写"}
+                          {selectedPendingCount === 1 ? " (1)" : ""}
+                        </button>
+                        {group.kind === "bug-remarks" ? (
+                          <button
+                            type="button"
+                            disabled={executing || selectedBugPendingCount === 0}
+                            onClick={() => void handleExecuteSelected("bug-remarks")}
+                            className="inline-flex items-center gap-1 rounded-full border border-black/8 bg-white px-2.5 py-1 text-[11px] font-medium text-ink-700 transition hover:bg-ink-900/[0.03] disabled:opacity-50"
+                            title="修代码 + bug-logs/ + MCP 回写（需绑定工作区；仍按单条启动）"
+                          >
+                            {executing ? <Loader2 className="h-3 w-3 animate-spin" /> : <Play className="h-3 w-3" />}
+                            修复并回写
+                            {selectedBugPendingCount > 0 ? ` (${selectedBugPendingCount})` : ""}
+                          </button>
+                        ) : null}
+                      </div>
+                    ) : null}
                   </div>
-                  <div className="mt-0.5 text-xl font-semibold text-ink-900">
-                    {group.count}
-                    <span className="ml-0.5 text-[10px] font-normal text-muted">条</span>
+                  {fillable ? (
+                    <p className="mb-2 text-[11px] leading-5 text-muted">
+                      {group.kind === "bug-remarks"
+                        ? "可全选后点「批量填写」：同一套 Bug 备注枚举一次回写多条。值不同的任务请分开勾选。「修复并回写」仍走单条代码修复流。"
+                        : group.kind === "deadline-reasons"
+                          ? "可全选后点「批量填写」：同一套延期原因一次回写多条；值不同请分批勾选。"
+                          : group.kind === "task-types"
+                            ? "可全选后点「批量填写」：同一任务类型一次回写多条；值不同请分批勾选。"
+                            : "可全选后点「批量填写」：同一网页类型一次回写多条；值不同请分批勾选。"}
+                    </p>
+                  ) : null}
+                  <TaskTable
+                    items={group.items}
+                    mapsByProjectId={mapsByProjectId}
+                    selectable={fillable}
+                    selectedKeys={fillable ? selectedKeys : undefined}
+                    launchedKeys={fillable ? launchedKeys : undefined}
+                    onToggle={fillable ? handleToggleTask : undefined}
+                    middleColumnLabel={middleColumnLabel}
+                  />
+                </section>
+                );
+              })
+              : null}
+
+            {showPending ? (
+              <div className="grid w-full grid-cols-3 gap-2">
+                {summary.pending.map((group) => (
+                  <div
+                    key={group.kind}
+                    className="rounded-xl border border-black/5 bg-white px-2.5 py-2"
+                  >
+                    <div className="flex items-center gap-1 text-[10px] text-muted">
+                      {group.kind === "bug-remarks" ? (
+                        <TriangleAlert className="h-3 w-3" />
+                      ) : (
+                        <ClipboardList className="h-3 w-3" />
+                      )}
+                      <span className="truncate">{group.label}</span>
+                    </div>
+                    <div className="mt-0.5 text-xl font-semibold text-ink-900">
+                      {group.count}
+                      <span className="ml-0.5 text-[10px] font-normal text-muted">条</span>
+                    </div>
                   </div>
-                </div>
-              ))}
-              {summary.pending.length === 0 && (
-                <div className="col-span-3 rounded-xl border border-dashed border-black/10 bg-white/50 px-3 py-2 text-center text-[11px] text-muted">
-                  无待填项
-                </div>
-              )}
-            </div>
+                ))}
+                {summary.pending.length === 0 && (
+                  <div className="col-span-3 rounded-xl border border-dashed border-black/10 bg-white/50 px-3 py-2 text-center text-[11px] text-muted">
+                    无待填项
+                  </div>
+                )}
+              </div>
+            ) : null}
           </div>
         ) : null}
       </div>

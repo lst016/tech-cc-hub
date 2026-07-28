@@ -385,11 +385,15 @@ type EventPayloadMapping = {
         "annotations:update": import("./src/shared/annotation").Annotation | null;
         "annotations:remove": boolean;
         "teambtion-task:summary": import("./src/electron/libs/teambtion-task/ipc-handlers").TbTaskSummaryPayload;
+        "task-board:summary": import("./src/electron/libs/teambtion-task/task-board-types").BoardTaskSummary;
         "teambtion-task:project-map:list": import("./src/electron/libs/teambtion-task/project-workspace-map-store").ProjectWorkspaceMap[];
+        "task-board:project-bindings:list": import("./src/electron/libs/teambtion-task/project-workspace-map-store").ProjectBindingView[];
         "teambtion-task:project-map:upsert": import("./src/electron/libs/teambtion-task/project-workspace-map-store").ProjectWorkspaceMap;
         "teambtion-task:project-map:remove": boolean;
         "teambtion-task:project-map:set-default": import("./src/electron/libs/teambtion-task/project-workspace-map-store").ProjectWorkspaceMap | null;
         "teambtion-task:project-map:resolve": import("./src/electron/libs/teambtion-task/project-workspace-map-store").ProjectWorkspaceMap | null;
+        "task-board:project-ref:link": import("./src/electron/libs/teambtion-task/project-workspace-map-store").ProjectBindingView | null;
+        "task-board:project-ref:unlink": boolean;
 }
 
 type FeedbackSubmitResult = { success: boolean; issueUrl?: string; error?: string; fallback?: boolean; message?: string };
@@ -511,10 +515,14 @@ interface Window {
         annotationsUpdate: (id: string, body: string) => Promise<import("./src/shared/annotation").Annotation | null>;
         annotationsRemove: (id: string) => Promise<boolean>;
         getTeambtionTaskSummary: () => Promise<import("./src/electron/libs/teambtion-task/ipc-handlers").TbTaskSummaryPayload>;
-        listTeambtionProjectMaps: () => Promise<import("./src/electron/libs/teambtion-task/project-workspace-map-store").ProjectWorkspaceMap[]>;
+        getTaskBoardSummary: (input?: import("./src/electron/libs/teambtion-task/ipc-handlers").TaskBoardSummaryInput) => Promise<import("./src/electron/libs/teambtion-task/task-board-types").BoardTaskSummary>;
+        listTeambtionProjectMaps: (input?: import("./src/electron/libs/teambtion-task/ipc-handlers").TaskBoardMapListInput) => Promise<import("./src/electron/libs/teambtion-task/project-workspace-map-store").ProjectWorkspaceMap[]>;
+        listTaskBoardProjectBindings: () => Promise<import("./src/electron/libs/teambtion-task/project-workspace-map-store").ProjectBindingView[]>;
         upsertTeambtionProjectMap: (input: import("./src/electron/libs/teambtion-task/project-workspace-map-store").ProjectWorkspaceMapInput) => Promise<import("./src/electron/libs/teambtion-task/project-workspace-map-store").ProjectWorkspaceMap>;
         removeTeambtionProjectMap: (mapId: string) => Promise<boolean>;
         setDefaultTeambtionProjectMap: (mapId: string) => Promise<import("./src/electron/libs/teambtion-task/project-workspace-map-store").ProjectWorkspaceMap | null>;
         resolveTeambtionProjectWorkspace: (input: import("./src/electron/libs/teambtion-task/project-workspace-map-store").ResolveProjectWorkspaceInput) => Promise<import("./src/electron/libs/teambtion-task/project-workspace-map-store").ProjectWorkspaceMap | null>;
+        linkTaskBoardProjectRef: (input: import("./src/electron/libs/teambtion-task/project-workspace-map-store").LinkProjectRefInput) => Promise<import("./src/electron/libs/teambtion-task/project-workspace-map-store").ProjectBindingView | null>;
+        unlinkTaskBoardProjectRef: (input: { provider: import("./src/electron/libs/teambtion-task/task-board-types").TaskBoardProvider; projectId: string }) => Promise<boolean>;
     }
 }

@@ -3,13 +3,19 @@ import type { RequirementWorkflowTaskInput } from "./build-requirement-workflow-
 
 export type BugFixTaskInput = RequirementWorkflowTaskInput;
 
-/** 是否像 Bug / 缺陷任务（类型名或标题启发式） */
+/**
+ * TB「执行选中」时是否走 Bug 子集（与飞书项目无关）。
+ * 优先看 TB 任务类型名；类型不明时再看标题关键词。
+ * 注意：这不是备注里的 task_type（后台任务/网页任务…），而是 TB 工作项类型名启发式。
+ */
 export function isBugLikeTask(task: {
   taskTypeName?: string;
   taskContent?: string;
 }): boolean {
-  const haystack = `${task.taskTypeName || ""} ${task.taskContent || ""}`.toLowerCase();
-  return /bug|缺陷|故障|hotfix|线上问题|修复/.test(haystack);
+  const typeName = (task.taskTypeName || "").toLowerCase();
+  if (/bug|缺陷|故障/.test(typeName)) return true;
+  const title = (task.taskContent || "").toLowerCase();
+  return /bug|缺陷|故障|hotfix|线上问题/.test(title);
 }
 
 /**

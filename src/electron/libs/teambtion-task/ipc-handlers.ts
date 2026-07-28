@@ -1,63 +1,131 @@
 // src/electron/libs/teambtion-task/ipc-handlers.ts
 // -----------------------------------------------------------------------------
-// teambtion-task 面板的 IPC 接线。面板渲染进程通过 window.electron.invoke 调用
-// "teambtion-task:summary"，主进程聚合 _authed 工具查询后返回结构化任务汇总。
-// token 由 tb-mcp-client 通过 woo-auth-accessor 注入 SSE header，不进渲染进程。
+// 任务面板 IPC：Teambition + 飞书项目双数据源。
+// token / MCP 连接仅在主进程；渲染进程一次 IPC 拿汇总与映射。
 // -----------------------------------------------------------------------------
 
 import { ipcMainHandle } from "../../util.js";
-import { fetchTbTaskSummary, resetTbMcpClient, TbAuthError, type TbTaskSummary } from "./tb-mcp-client.js";
+import { fetchTbTaskSummary, resetTbMcpClient, TbAuthError } from "./tb-mcp-client.js";
+import { fetchFeishuProjectTaskSummary } from "./fp-mcp-client.js";
 import { onWooAuthCredentialsChanged } from "../woo/woo-auth-accessor.js";
 import {
   getProjectWorkspaceMapStore,
+  type LinkProjectRefInput,
+  type ProjectBindingView,
   type ProjectWorkspaceMap,
   type ProjectWorkspaceMapInput,
   type ResolveProjectWorkspaceInput,
 } from "./project-workspace-map-store.js";
+import {
+  TB_BOARD_CAPABILITIES,
+  type BoardTaskSummary,
+  type TaskBoardProvider,
+} from "./task-board-types.js";
 
-export type TbTaskSummaryPayload = {
+/** @deprecated 兼容旧调用方；新代码用 BoardTaskSummary */
+export type TbTaskSummaryPayload = Omit<BoardTaskSummary, "provider" | "capabilities" | "needsConfigGuide" | "configGuideUrl"> & {
   authed: boolean;
   success: boolean;
   message?: string;
-  executing: TbTaskSummary["executing"];
-  today: TbTaskSummary["today"];
-  overdue: TbTaskSummary["overdue"];
-  pending: TbTaskSummary["pending"];
+  executing: BoardTaskSummary["executing"];
+  today: BoardTaskSummary["today"];
+  overdue: BoardTaskSummary["overdue"];
+  defects: BoardTaskSummary["defects"];
+  pending: BoardTaskSummary["pending"];
 };
 
-export function registerTeambtionTaskIpcHandlers(): void {
-  ipcMainHandle("teambtion-task:summary", async (): Promise<TbTaskSummaryPayload> => {
-    try {
-      return await fetchTbTaskSummary();
-    } catch (error) {
-      if (error instanceof TbAuthError) {
-        return {
-          authed: false,
-          success: false,
-          message: error.message,
-          executing: [],
-          today: [],
-          overdue: [],
-          pending: [],
-        };
-      }
-      // 非 authed 类错误（网络、SSE 连接失败等），仍标记需要登录态但带原始 message。
-      const message = error instanceof Error ? error.message : String(error);
+export type TaskBoardSummaryInput = {
+  provider?: TaskBoardProvider;
+};
+
+export type TaskBoardMapListInput = {
+  provider?: TaskBoardProvider;
+};
+
+function toTbPayload(summary: BoardTaskSummary): TbTaskSummaryPayload {
+  return {
+    authed: summary.authed,
+    success: summary.success,
+    message: summary.message,
+    executing: summary.executing,
+    today: summary.today,
+    overdue: summary.overdue,
+    defects: summary.defects ?? [],
+    pending: summary.pending,
+  };
+}
+
+async function fetchBoardSummary(provider: TaskBoardProvider): Promise<BoardTaskSummary> {
+  if (provider === "feishu-project") {
+    return await fetchFeishuProjectTaskSummary();
+  }
+
+  try {
+    const summary = await fetchTbTaskSummary();
+    return {
+      provider: "tb",
+      capabilities: TB_BOARD_CAPABILITIES,
+      ...summary,
+      defects: [],
+    };
+  } catch (error) {
+    if (error instanceof TbAuthError) {
       return {
+        provider: "tb",
+        capabilities: TB_BOARD_CAPABILITIES,
         authed: false,
         success: false,
-        message,
+        message: error.message,
         executing: [],
         today: [],
         overdue: [],
+        defects: [],
         pending: [],
       };
     }
+    const message = error instanceof Error ? error.message : String(error);
+    return {
+      provider: "tb",
+      capabilities: TB_BOARD_CAPABILITIES,
+      authed: false,
+      success: false,
+      message,
+      executing: [],
+      today: [],
+      overdue: [],
+      defects: [],
+      pending: [],
+    };
+  }
+}
+
+export function registerTeambtionTaskIpcHandlers(): void {
+  // 兼容旧 API：仅 TB
+  ipcMainHandle("teambtion-task:summary", async (): Promise<TbTaskSummaryPayload> => {
+    return toTbPayload(await fetchBoardSummary("tb"));
   });
 
-  ipcMainHandle("teambtion-task:project-map:list", (): ProjectWorkspaceMap[] => {
-    return getProjectWorkspaceMapStore().list();
-  });
+  ipcMainHandle(
+    "task-board:summary",
+    async (_event: unknown, input?: TaskBoardSummaryInput): Promise<BoardTaskSummary> => {
+      const provider = input?.provider === "feishu-project" ? "feishu-project" : "tb";
+      return await fetchBoardSummary(provider);
+    },
+  );
+
+  ipcMainHandle(
+    "teambtion-task:project-map:list",
+    (_event: unknown, input?: TaskBoardMapListInput): ProjectWorkspaceMap[] => {
+      return getProjectWorkspaceMapStore().list(input?.provider);
+    },
+  );
+
+  ipcMainHandle(
+    "task-board:project-bindings:list",
+    (): ProjectBindingView[] => {
+      return getProjectWorkspaceMapStore().listBindings();
+    },
+  );
 
   ipcMainHandle(
     "teambtion-task:project-map:upsert",
@@ -87,7 +155,20 @@ export function registerTeambtionTaskIpcHandlers(): void {
     },
   );
 
-  // WOO 凭据变化时清掉缓存的 SSE 客户端，下次查询用最新 header 重连。
+  ipcMainHandle(
+    "task-board:project-ref:link",
+    (_event: unknown, input: LinkProjectRefInput): ProjectBindingView | null => {
+      return getProjectWorkspaceMapStore().linkRef(input);
+    },
+  );
+
+  ipcMainHandle(
+    "task-board:project-ref:unlink",
+    (_event: unknown, input: { provider: TaskBoardProvider; projectId: string }): boolean => {
+      return getProjectWorkspaceMapStore().removeRef(input.provider, input.projectId);
+    },
+  );
+
   onWooAuthCredentialsChanged(() => {
     resetTbMcpClient();
   });
