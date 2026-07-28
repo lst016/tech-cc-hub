@@ -6,7 +6,7 @@
 	"main": "dist-electron/electron/main.js",
 	"scripts": {
 		"rebuild": "npx electron-rebuild -f -w better-sqlite3",
-		"dev": "node scripts/dev-isolated.mjs",
+		"dev": "node scripts/dev.mjs",
 		"dev:isolated": "node scripts/dev-isolated.mjs",
 		"dev:react": "vite",
 		"dev:electron": "npm run prepare:workspace-plugins && npm run transpile:electron && node scripts/dev-electron.mjs",
