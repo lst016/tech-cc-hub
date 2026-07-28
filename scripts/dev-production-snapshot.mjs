@@ -1,0 +1,154 @@
+import Database from "better-sqlite3";
+import {
+  closeSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+const SQLITE_HEADER = Buffer.from("SQLite format 3\0", "utf8");
+const EPHEMERAL_DIRECTORIES = new Set([
+  "Cache",
+  "Code Cache",
+  "GPUCache",
+  "DawnGraphiteCache",
+  "DawnWebGPUCache",
+  "GrShaderCache",
+  "ShaderCache",
+  "Crashpad",
+  "Crash Reports",
+  "logs",
+  "Network",
+]);
+const EPHEMERAL_FILES = new Set(["SingletonCookie", "SingletonLock", "SingletonSocket"]);
+
+function resolveDirectory(value) {
+  return path.resolve(value);
+}
+
+function assertSafeSnapshotPaths(sourceDir, destinationDir) {
+  const source = resolveDirectory(sourceDir);
+  const destination = resolveDirectory(destinationDir);
+  const sourceRoot = path.parse(source).root;
+  const destinationRoot = path.parse(destination).root;
+  if (source === sourceRoot || destination === destinationRoot) {
+    throw new Error("开发资料快照不能以磁盘根目录作为源或目标。");
+  }
+  if (source === destination || destination.startsWith(`${source}${path.sep}`) || source.startsWith(`${destination}${path.sep}`)) {
+    throw new Error("开发资料快照的源目录与目标目录必须互不嵌套。");
+  }
+}
+
+function isSqliteDatabase(filePath) {
+  let descriptor;
+  try {
+    descriptor = openSync(filePath, "r");
+    const header = Buffer.alloc(SQLITE_HEADER.length);
+    const read = readSync(descriptor, header, 0, header.length, 0);
+    return read === SQLITE_HEADER.length && header.equals(SQLITE_HEADER);
+  } catch {
+    return false;
+  } finally {
+    if (descriptor !== undefined) closeSync(descriptor);
+  }
+}
+
+function shouldCopyProfilePath(sourceDir, sourcePath) {
+  const relativePath = path.relative(sourceDir, sourcePath);
+  if (!relativePath) return true;
+
+  const segments = relativePath.split(path.sep);
+  const name = segments.at(-1);
+  if (segments.some((segment) => EPHEMERAL_DIRECTORIES.has(segment))) return false;
+  if (EPHEMERAL_FILES.has(name) || /-(?:wal|shm)$/i.test(name)) return false;
+
+  try {
+    if (isSqliteDatabase(sourcePath)) return false;
+  } catch {
+    // An unreadable profile file is skipped by the copy operation below.
+  }
+  return true;
+}
+
+function listSqliteDatabases(directory) {
+  const databases = [];
+  const visit = (current) => {
+    for (const entry of readdirSync(current, { withFileTypes: true })) {
+      const entryPath = path.join(current, entry.name);
+      if (entry.isSymbolicLink()) continue;
+      if (entry.isDirectory()) {
+        if (!EPHEMERAL_DIRECTORIES.has(entry.name)) visit(entryPath);
+        continue;
+      }
+      if (entry.isFile() && !/-(?:wal|shm)$/i.test(entry.name) && isSqliteDatabase(entryPath)) {
+        databases.push(entryPath);
+      }
+    }
+  };
+  visit(directory);
+  return databases;
+}
+
+async function backupSqliteDatabase(sourcePath, destinationPath) {
+  mkdirSync(path.dirname(destinationPath), { recursive: true });
+  const database = new Database(sourcePath, { readonly: true, fileMustExist: true });
+  try {
+    await database.backup(destinationPath);
+  } finally {
+    database.close();
+  }
+}
+
+export function resolveProductionUserDataDir({
+  appDataDir = process.env.APPDATA || tmpdir(),
+  override = process.env.TECH_CC_HUB_PRODUCTION_USER_DATA_DIR,
+} = {}) {
+  return resolveDirectory(override?.trim() || path.join(appDataDir, "tech-cc-hub"));
+}
+
+/**
+ * Creates a read/write development profile from a consistent production-data
+ * snapshot. SQLite files use the online backup API so a running production app
+ * never shares database files with the development process.
+ */
+export async function snapshotProductionUserData({ sourceDir, destinationDir }) {
+  const source = resolveDirectory(sourceDir);
+  const destination = resolveDirectory(destinationDir);
+  assertSafeSnapshotPaths(source, destination);
+
+  if (!existsSync(source)) {
+    mkdirSync(destination, { recursive: true });
+    return { sourceExists: false, databaseCount: 0 };
+  }
+
+  const temporaryDestination = `${destination}.snapshot-${process.pid}-${Date.now()}`;
+  rmSync(temporaryDestination, { recursive: true, force: true });
+
+  try {
+    cpSync(source, temporaryDestination, {
+      recursive: true,
+      dereference: false,
+      filter: (sourcePath) => shouldCopyProfilePath(source, sourcePath),
+    });
+
+    const databases = listSqliteDatabases(source);
+    for (const databasePath of databases) {
+      const relativePath = path.relative(source, databasePath);
+      await backupSqliteDatabase(databasePath, path.join(temporaryDestination, relativePath));
+    }
+
+    rmSync(destination, { recursive: true, force: true });
+    renameSync(temporaryDestination, destination);
+    return { sourceExists: true, databaseCount: databases.length };
+  } catch (error) {
+    rmSync(temporaryDestination, { recursive: true, force: true });
+    throw error;
+  }
+}
