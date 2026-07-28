@@ -6,6 +6,7 @@ import { join } from "node:path";
 import {
   DEFAULT_WOO_AUTH_CONFIG,
   resolveWooAuthConfig,
+  resolveWooAuthStoreDirectory,
   WooAuthManager,
 } from "../../src/electron/libs/woo/woo-auth-manager.js";
 
@@ -76,6 +77,27 @@ test("Woo auth keeps controlled runtime config as an all-or-nothing override", (
     () => resolveWooAuthConfig({ env: { WOO_BASE_URL: "https://account.example.com" } }),
     /WOO_BASE_URL.*WOO_CLIENT_ID/,
   );
+});
+
+test("Woo auth can target a metadata project independently from its login client", () => {
+  const config = resolveWooAuthConfig({ env: {
+    WOO_METADATA_PROJECT_ID: "ligu-project",
+    WOO_METADATA_CLIENT_SECRET: "metadata-secret",
+  } });
+
+  assert.equal(config.projectId, DEFAULT_WOO_AUTH_CONFIG.projectId);
+  assert.equal(config.metadataProjectId, "ligu-project");
+  assert.equal(config.metadataClientSecret, "metadata-secret");
+});
+
+test("isolated dev instances can reuse the shared encrypted Woo account", () => {
+  assert.equal(
+    resolveWooAuthStoreDirectory("C:\\isolated-dev", {
+      TECH_CC_HUB_SHARED_WOO_AUTH_DIR: "C:\\shared-tech-cc-hub",
+    }),
+    "C:\\shared-tech-cc-hub",
+  );
+  assert.equal(resolveWooAuthStoreDirectory("C:\\isolated-dev", {}), "C:\\isolated-dev");
 });
 
 test("Woo startup registers auth IPC before loading the renderer and waits for restore", () => {
@@ -325,6 +347,189 @@ test("Woo restore keeps the encrypted session after a transient network failure"
     const recoveredState = await manager.restore();
     assert.equal(recoveredState.status, "authenticated");
     assert.equal(recoveredState.user?.realName, "Recovered Woo User");
+  } finally {
+    globalThis.fetch = originalFetch;
+    rmSync(userDataPath, { recursive: true, force: true });
+  }
+});
+
+test("Woo authenticated API requests reuse the encrypted user session", async () => {
+  const userDataPath = mkdtempSync(join(tmpdir(), "tech-cc-hub-woo-auth-"));
+  const originalFetch = globalThis.fetch;
+  await seedStoredSession(userDataPath);
+  const requestedUrls: string[] = [];
+
+  globalThis.fetch = async (input, init) => {
+    const url = String(input);
+    requestedUrls.push(url);
+    assert.equal(new Headers(init?.headers).get("authorization"), "Bearer access-token");
+    if (url.endsWith("/api/v1/account/current")) {
+      return jsonResponse({ universalUserId: "woo-user-id", realName: "Woo Test User" });
+    }
+    if (url.includes("/api/manage/metadata/entity/list")) {
+      assert.equal(new Headers(init?.headers).get("woo-projectid"), TEST_WOO_CONFIG.projectId);
+      assert.equal(new URL(url).searchParams.get("folderId"), "90071992547409932");
+      return jsonResponse([{ id: "90071992547409933", entityName: "activity_info", entityType: 1 }]);
+    }
+    return new Response(JSON.stringify({ code: 404, message: "not found" }), { status: 404 });
+  };
+
+  try {
+    const manager = new WooAuthManager(userDataPath, () => TEST_WOO_CONFIG);
+    const result = await manager.requestAuthenticated("/api/manage/metadata/entity/list", {
+      query: { folderId: "90071992547409932" },
+    });
+
+    assert.deepEqual(result, [{ id: "90071992547409933", entityName: "activity_info", entityType: 1 }]);
+    assert.equal(requestedUrls.length, 2);
+  } finally {
+    globalThis.fetch = originalFetch;
+    rmSync(userDataPath, { recursive: true, force: true });
+  }
+});
+
+test("Woo metadata requests exchange the current account into the selected project", async () => {
+  const userDataPath = mkdtempSync(join(tmpdir(), "tech-cc-hub-woo-auth-"));
+  const originalFetch = globalThis.fetch;
+  await seedStoredSession(userDataPath);
+  let authorizeRequests = 0;
+  let clientTokenRequests = 0;
+  let userTokenRequests = 0;
+  let metadataRequests = 0;
+
+  globalThis.fetch = async (input, init) => {
+    const url = String(input);
+    const headers = new Headers(init?.headers);
+    const authorization = headers.get("authorization");
+    if (url.endsWith("/api/v1/account/current")) {
+      assert.equal(authorization, "Bearer access-token");
+      return jsonResponse({ universalUserId: "woo-user-id", realName: "Woo Test User" });
+    }
+    if (url.endsWith("/api/v1/auth/authorize")) {
+      authorizeRequests += 1;
+      assert.equal(authorization, "Bearer access-token");
+      assert.deepEqual(JSON.parse(String(init?.body)), {
+        clientId: "ligu-project",
+        clientType: "project",
+      });
+      return jsonResponse({ ticket: "ligu-user-ticket" });
+    }
+    if (url.endsWith("/api/internal/sso/client/token")) {
+      clientTokenRequests += 1;
+      assert.equal(authorization, null);
+      assert.deepEqual(JSON.parse(String(init?.body)), {
+        clientId: "ligu-project",
+        clientSecret: "metadata-secret",
+        clientType: "project",
+      });
+      return jsonResponse({
+        accessToken: "ligu-client-access-token",
+        refreshToken: "ligu-client-refresh-token",
+        tokenType: "Bearer",
+      });
+    }
+    if (url.endsWith("/api/internal/sso/user/token")) {
+      userTokenRequests += 1;
+      assert.equal(authorization, "Bearer ligu-client-access-token");
+      assert.deepEqual(JSON.parse(String(init?.body)), { ticket: "ligu-user-ticket" });
+      return jsonResponse({
+        universalUserId: "woo-user-id",
+        accessToken: "ligu-user-access-token",
+        refreshToken: "ligu-user-refresh-token",
+        tokenType: "Bearer",
+      });
+    }
+    if (url.endsWith("/api/manage/metadata/repository/list")) {
+      metadataRequests += 1;
+      assert.equal(authorization, "Bearer ligu-user-access-token");
+      assert.equal(headers.get("woo-projectid"), "ligu-project");
+      return jsonResponse([]);
+    }
+    return new Response(JSON.stringify({ code: 404, message: "not found" }), { status: 404 });
+  };
+
+  try {
+    const manager = new WooAuthManager(userDataPath, () => ({
+      ...TEST_WOO_CONFIG,
+      metadataProjectId: "ligu-project",
+      metadataClientSecret: "metadata-secret",
+    }));
+    await manager.requestAuthenticated("/api/manage/metadata/repository/list");
+    await manager.requestAuthenticated("/api/manage/metadata/repository/list");
+
+    assert.equal(authorizeRequests, 1);
+    assert.equal(clientTokenRequests, 1);
+    assert.equal(userTokenRequests, 1);
+    assert.equal(metadataRequests, 2);
+  } finally {
+    globalThis.fetch = originalFetch;
+    rmSync(userDataPath, { recursive: true, force: true });
+  }
+});
+
+test("Woo authenticated API requests clear a session whose refresh token is rejected", async () => {
+  const userDataPath = mkdtempSync(join(tmpdir(), "tech-cc-hub-woo-auth-"));
+  const originalFetch = globalThis.fetch;
+  await seedStoredSession(userDataPath);
+  const storePath = join(userDataPath, STORED_SESSION_PATH);
+
+  globalThis.fetch = async (input) => {
+    const url = String(input);
+    if (url.endsWith("/api/v1/account/current")) {
+      return jsonResponse({ universalUserId: "woo-user-id", realName: "Woo Test User" });
+    }
+    if (url.includes("/api/manage/metadata/repository/list")) {
+      return new Response(JSON.stringify({ code: 10000, message: "access token expired" }), {
+        status: 401,
+        headers: { "content-type": "application/json" },
+      });
+    }
+    if (url.endsWith("/api/v1/auth/token/refresh")) {
+      return new Response(JSON.stringify({ code: 10001, message: "refresh token invalid" }), {
+        status: 401,
+        headers: { "content-type": "application/json" },
+      });
+    }
+    return new Response(JSON.stringify({ code: 404, message: "not found" }), { status: 404 });
+  };
+
+  try {
+    const manager = new WooAuthManager(userDataPath, () => TEST_WOO_CONFIG);
+    await assert.rejects(
+      manager.requestAuthenticated("/api/manage/metadata/repository/list"),
+      /Woo 登录凭据已失效/,
+    );
+    assert.equal(manager.getState().status, "anonymous");
+    assert.equal(manager.getState().hasStoredSession, false);
+    assert.equal(existsSync(storePath), false);
+  } finally {
+    globalThis.fetch = originalFetch;
+    rmSync(userDataPath, { recursive: true, force: true });
+  }
+});
+
+test("Woo authenticated API requests reject absolute and protocol-relative paths", async () => {
+  const userDataPath = mkdtempSync(join(tmpdir(), "tech-cc-hub-woo-auth-"));
+  const originalFetch = globalThis.fetch;
+  await seedStoredSession(userDataPath);
+
+  globalThis.fetch = async (input) => {
+    if (String(input).endsWith("/api/v1/account/current")) {
+      return jsonResponse({ universalUserId: "woo-user-id", realName: "Woo Test User" });
+    }
+    throw new Error("unexpected request");
+  };
+
+  try {
+    const manager = new WooAuthManager(userDataPath, () => TEST_WOO_CONFIG);
+    await assert.rejects(
+      manager.requestAuthenticated("https://evil.example/api"),
+      /单个 \/ 开头/,
+    );
+    await assert.rejects(
+      manager.requestAuthenticated("//evil.example/api"),
+      /单个 \/ 开头/,
+    );
   } finally {
     globalThis.fetch = originalFetch;
     rmSync(userDataPath, { recursive: true, force: true });

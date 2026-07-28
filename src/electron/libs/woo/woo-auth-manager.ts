@@ -1,5 +1,5 @@
 import { safeStorage } from "electron";
-import { existsSync, readFileSync, unlinkSync, writeFileSync } from "fs";
+import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "fs";
 import { join } from "path";
 import { loadGlobalRuntimeConfig } from "../config-store.js";
 
@@ -8,6 +8,15 @@ type WooRuntimeEnv = Record<string, unknown>;
 export type WooAuthConfig = {
   baseUrl: string;
   projectId: string;
+  metadataProjectId?: string;
+  metadataClientSecret?: string;
+};
+
+export type WooAuthenticatedRequestOptions = {
+  method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+  query?: Record<string, string | number | boolean | undefined>;
+  body?: unknown;
+  projectId?: string;
 };
 
 // Desktop OAuth clients cannot keep a client secret. These public deployment
@@ -16,6 +25,8 @@ export type WooAuthConfig = {
 export const DEFAULT_WOO_AUTH_CONFIG = Object.freeze({
   baseUrl: "https://iaccount.hwlnk.com",
   projectId: "4ca11f5f21214dd2970ab5ad4b984431",
+  // Ligu metadata is synchronized under a separate public Woo project domain.
+  metadataProjectId: "942177d5ad0a41cea83f53095818655b",
 });
 
 type WooTokenInfo = {
@@ -55,6 +66,7 @@ type StoredWooSession = {
 };
 
 const STORE_FILE_NAME = "woo-auth-session.bin";
+const SHARED_WOO_AUTH_DIR_ENV = "TECH_CC_HUB_SHARED_WOO_AUTH_DIR";
 const THIRD_PARTY_LOGIN_TIMEOUT_MS = 3 * 60 * 1000;
 const THIRD_PARTY_POLL_INTERVAL_MS = 1000;
 
@@ -95,6 +107,13 @@ class WooSessionInvalidError extends Error {
   }
 }
 
+export class WooAuthenticationRequiredError extends Error {
+  constructor() {
+    super("请先在 Tech CC Hub 登录 Woo 账号。");
+    this.name = "WooAuthenticationRequiredError";
+  }
+}
+
 function asRecord(value: unknown): Record<string, unknown> | null {
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
 }
@@ -103,17 +122,53 @@ export function resolveWooAuthConfig(runtime: unknown): WooAuthConfig {
   const env = asRecord(asRecord(runtime)?.env) as WooRuntimeEnv | null;
   const baseUrl = typeof env?.WOO_BASE_URL === "string" ? env.WOO_BASE_URL.trim().replace(/\/$/, "") : "";
   const projectId = typeof env?.WOO_CLIENT_ID === "string" ? env.WOO_CLIENT_ID.trim() : "";
+  const metadataProjectId = typeof env?.WOO_METADATA_PROJECT_ID === "string" ? env.WOO_METADATA_PROJECT_ID.trim() : "";
+  const metadataClientSecret = typeof env?.WOO_METADATA_CLIENT_SECRET === "string"
+    ? env.WOO_METADATA_CLIENT_SECRET.trim()
+    : "";
   if (!baseUrl && !projectId) {
-    return { ...DEFAULT_WOO_AUTH_CONFIG };
+    return {
+      ...DEFAULT_WOO_AUTH_CONFIG,
+      ...(metadataProjectId ? { metadataProjectId } : {}),
+      ...(metadataClientSecret ? { metadataClientSecret } : {}),
+    };
   }
   if (!baseUrl || !projectId) {
     throw new Error("Woo 登录尚未配置。请在受控运行时配置中设置 WOO_BASE_URL 与 WOO_CLIENT_ID。");
   }
-  return { baseUrl, projectId };
+  return {
+    baseUrl,
+    projectId,
+    ...(metadataProjectId ? { metadataProjectId } : {}),
+    ...(metadataClientSecret ? { metadataClientSecret } : {}),
+  };
+}
+
+export function resolveWooAuthStoreDirectory(
+  userDataPath: string,
+  env: NodeJS.ProcessEnv = process.env,
+): string {
+  return env[SHARED_WOO_AUTH_DIR_ENV]?.trim() || userDataPath;
 }
 
 function getRuntimeConfig(): WooAuthConfig {
-  return resolveWooAuthConfig(loadGlobalRuntimeConfig());
+  const runtime = loadGlobalRuntimeConfig();
+  const runtimeEnv = asRecord(runtime)?.env;
+  const processWooEnv = Object.fromEntries([
+    "WOO_BASE_URL",
+    "WOO_CLIENT_ID",
+    "WOO_METADATA_PROJECT_ID",
+    "WOO_METADATA_CLIENT_SECRET",
+  ].flatMap((key) => {
+    const value = process.env[key]?.trim();
+    return value ? [[key, value]] : [];
+  }));
+  return resolveWooAuthConfig({
+    env: {
+      ...(asRecord(runtimeEnv) ?? {}),
+      ...processWooEnv,
+    },
+  });
 }
 
 function unwrapResponse(payload: unknown): unknown {
@@ -186,16 +241,22 @@ export class WooAuthManager {
     loginMethods: null,
   };
   private restorePromise: Promise<WooAuthState> | null = null;
+  private refreshPromise: Promise<StoredWooSession> | null = null;
   private restoreAttempted = false;
   private credentialsVersion = 0;
   private refreshTimer: NodeJS.Timeout | null = null;
   private refreshInProgress: Promise<WooAuthCredentials | null> | null = null;
   private readonly listeners = new Set<WooAuthChangeListener>();
+  private readonly storeDirectory: string;
+  private readonly projectSessions = new Map<string, StoredWooSession>();
+  private readonly projectSessionPromises = new Map<string, Promise<StoredWooSession>>();
 
   constructor(
-    private readonly userDataPath: string,
+    userDataPath: string,
     private readonly resolveRuntimeConfig: () => WooAuthConfig = getRuntimeConfig,
-  ) {}
+  ) {
+    this.storeDirectory = resolveWooAuthStoreDirectory(userDataPath);
+  }
 
   getState(): WooAuthState {
     return this.state;
@@ -316,6 +377,79 @@ export class WooAuthManager {
     if (this.restorePromise) return await this.restorePromise;
     if (!this.restoreAttempted) return await this.restore();
     return this.state;
+  }
+
+  async requestAuthenticated(pathname: string, options: WooAuthenticatedRequestOptions = {}): Promise<unknown> {
+    let authState = await this.getRestoredState();
+    if (authState.status !== "authenticated" && authState.hasStoredSession) {
+      authState = await this.restore();
+    }
+    if (authState.status !== "authenticated") {
+      throw new WooAuthenticationRequiredError();
+    }
+
+    const config = this.resolveRuntimeConfig();
+    let session = this.readSession();
+    if (!session) {
+      this.markSessionInvalid();
+      throw new WooAuthenticationRequiredError();
+    }
+
+    const url = this.buildAuthenticatedUrl(config, pathname, options.query);
+    const explicitProjectId = options.projectId?.trim();
+    if (explicitProjectId && !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(explicitProjectId)) {
+      throw new Error("Woo projectId 格式无效。");
+    }
+    const targetProjectId = pathname.trim().startsWith("/api/manage/")
+      ? explicitProjectId || config.metadataProjectId || config.projectId
+      : undefined;
+    const usesProjectSso = Boolean(
+      targetProjectId
+      && targetProjectId !== config.projectId
+      && targetProjectId === config.metadataProjectId
+      && config.metadataClientSecret,
+    );
+    let activeRequestSession = usesProjectSso && targetProjectId
+      ? await this.getProjectSession(session, config, targetProjectId)
+      : session;
+    const execute = async (requestSession: StoredWooSession): Promise<unknown> => unwrapResponse(await this.request(url, {
+      method: options.method ?? "GET",
+      body: options.body,
+      token: requestSession.tokenInfo.accessToken,
+      headers: pathname.trim().startsWith("/api/manage/")
+        ? { "WOO-PROJECTID": targetProjectId ?? config.projectId }
+        : undefined,
+    }));
+
+    try {
+      return await execute(activeRequestSession);
+    } catch (error) {
+      if (!isExpiredAccessToken(error)) {
+        if (!usesProjectSso && isAuthenticationRejected(error)) this.markSessionInvalid();
+        throw error;
+      }
+
+      if (usesProjectSso && targetProjectId) {
+        this.projectSessions.delete(targetProjectId);
+        activeRequestSession = await this.getProjectSession(session, config, targetProjectId);
+        return await execute(activeRequestSession);
+      }
+
+      try {
+        session = await this.refreshPersistedSession(session, config);
+      } catch (refreshError) {
+        if (refreshError instanceof WooSessionInvalidError || isAuthenticationRejected(refreshError)) {
+          this.markSessionInvalid();
+        }
+        throw refreshError;
+      }
+      try {
+        return await execute(session);
+      } catch (retryError) {
+        if (isAuthenticationRejected(retryError)) this.markSessionInvalid();
+        throw retryError;
+      }
+    }
   }
 
   async getLoginMethods(): Promise<WooAuthState> {
@@ -458,6 +592,8 @@ export class WooAuthManager {
     this.clearStoredSession();
     this.stopRefreshTimer();
     this.credentialsVersion += 1;
+    this.projectSessions.clear();
+    this.projectSessionPromises.clear();
     this.state = {
       status: "anonymous",
       user: null,
@@ -478,6 +614,10 @@ export class WooAuthManager {
   private async completeLogin(payload: unknown): Promise<WooAuthState> {
     const record = asRecord(payload);
     const tokenInfo = normalizeTokenInfo(record?.tokenInfo ?? payload);
+    // A fresh primary login may belong to a different Woo user. Never reuse
+    // target-project sessions created by the previous account.
+    this.projectSessions.clear();
+    this.projectSessionPromises.clear();
     const state = await this.completeSession({ tokenInfo, challenges: normalizeChallenges(payload) });
     this.credentialsVersion += 1;
     this.startRefreshTimer();
@@ -495,7 +635,7 @@ export class WooAuthManager {
       });
     } catch (error) {
       if (!isExpiredAccessToken(error)) throw error;
-      activeSession = await this.refreshSession(activeSession, config);
+      activeSession = await this.refreshPersistedSession(activeSession, config);
       try {
         response = await this.request(`${config.baseUrl}/api/v1/account/current`, {
           token: activeSession.tokenInfo.accessToken,
@@ -559,14 +699,115 @@ export class WooAuthManager {
     };
   }
 
-  private async request(url: string, options: { method?: "POST"; body?: Record<string, string>; token?: string } = {}): Promise<unknown> {
-    const headers: Record<string, string> = { accept: "application/json" };
-    if (options.body) headers["content-type"] = "application/json";
+  private async refreshPersistedSession(session: StoredWooSession, config: WooAuthConfig): Promise<StoredWooSession> {
+    const latestStoredSession = this.readSession();
+    if (
+      latestStoredSession
+      && latestStoredSession.tokenInfo.accessToken !== session.tokenInfo.accessToken
+    ) {
+      return latestStoredSession;
+    }
+    if (this.refreshPromise) return await this.refreshPromise;
+
+    const refreshPromise = this.refreshSession(latestStoredSession ?? session, config)
+      .then((refreshedSession) => {
+        this.writeSession(refreshedSession);
+        return refreshedSession;
+      });
+    this.refreshPromise = refreshPromise;
+    try {
+      return await refreshPromise;
+    } finally {
+      if (this.refreshPromise === refreshPromise) this.refreshPromise = null;
+    }
+  }
+
+  private async getProjectSession(
+    userSession: StoredWooSession,
+    config: WooAuthConfig,
+    projectId: string,
+  ): Promise<StoredWooSession> {
+    const cached = this.projectSessions.get(projectId);
+    if (cached) return cached;
+    const pending = this.projectSessionPromises.get(projectId);
+    if (pending) return await pending;
+
+    const exchange = this.exchangeProjectSession(userSession, config, projectId)
+      .then((projectSession) => {
+        this.projectSessions.set(projectId, projectSession);
+        return projectSession;
+      })
+      .finally(() => {
+        this.projectSessionPromises.delete(projectId);
+      });
+    this.projectSessionPromises.set(projectId, exchange);
+    return await exchange;
+  }
+
+  private async exchangeProjectSession(
+    userSession: StoredWooSession,
+    config: WooAuthConfig,
+    projectId: string,
+  ): Promise<StoredWooSession> {
+    const clientSecret = config.metadataClientSecret?.trim();
+    if (!clientSecret || projectId !== config.metadataProjectId) {
+      throw new Error("Woo 元数据项目缺少受控 SSO client 配置。");
+    }
+
+    const authorization = asRecord(unwrapResponse(await this.request(`${config.baseUrl}/api/v1/auth/authorize`, {
+      method: "POST",
+      token: userSession.tokenInfo.accessToken,
+      body: { clientId: projectId, clientType: "project" },
+    })));
+    const ticket = typeof authorization?.ticket === "string" ? authorization.ticket.trim() : "";
+    if (!ticket) throw new Error("Woo 未返回项目授权票据。");
+
+    const clientSession = normalizeTokenInfo(unwrapResponse(await this.request(`${config.baseUrl}/api/internal/sso/client/token`, {
+      method: "POST",
+      body: { clientId: projectId, clientSecret, clientType: "project" },
+    })));
+    const projectUserSession = normalizeTokenInfo(unwrapResponse(await this.request(`${config.baseUrl}/api/internal/sso/user/token`, {
+      method: "POST",
+      token: clientSession.accessToken,
+      body: { ticket },
+    })));
+    return { tokenInfo: projectUserSession, challenges: [] };
+  }
+
+  private buildAuthenticatedUrl(
+    config: WooAuthConfig,
+    pathname: string,
+    query: WooAuthenticatedRequestOptions["query"],
+  ): string {
+    const normalizedPath = pathname.trim();
+    if (!normalizedPath.startsWith("/") || normalizedPath.startsWith("//")) {
+      throw new Error("Woo API path 必须是以单个 / 开头的站内路径。");
+    }
+
+    const baseUrl = new URL(`${config.baseUrl}/`);
+    const url = new URL(normalizedPath, baseUrl);
+    if (url.origin !== baseUrl.origin) {
+      throw new Error("Woo API 请求不能跨越已配置的 Woo 服务域名。");
+    }
+    for (const [key, value] of Object.entries(query ?? {})) {
+      if (value !== undefined) url.searchParams.set(key, String(value));
+    }
+    return url.toString();
+  }
+
+  private async request(url: string, options: {
+    method?: WooAuthenticatedRequestOptions["method"];
+    body?: unknown;
+    token?: string;
+    headers?: Record<string, string>;
+  } = {}): Promise<unknown> {
+    const headers: Record<string, string> = { accept: "application/json", ...options.headers };
+    if (options.body !== undefined) headers["content-type"] = "application/json";
     if (options.token) headers.authorization = `Bearer ${options.token}`;
     const response = await fetch(url, {
       method: options.method ?? "GET",
       headers,
-      body: options.body ? JSON.stringify(options.body) : undefined,
+      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
     });
     const payload = await response.json().catch(() => null);
     if (!response.ok) {
@@ -581,7 +822,7 @@ export class WooAuthManager {
   }
 
   private getStorePath(): string {
-    return join(this.userDataPath, STORE_FILE_NAME);
+    return join(this.storeDirectory, STORE_FILE_NAME);
   }
 
   private readSession(): StoredWooSession | null {
@@ -601,6 +842,7 @@ export class WooAuthManager {
     if (!safeStorage.isEncryptionAvailable()) {
       throw new Error("当前系统不支持安全存储，无法保存 Woo 登录会话。");
     }
+    mkdirSync(this.storeDirectory, { recursive: true });
     const encrypted = safeStorage.encryptString(JSON.stringify(session));
     writeFileSync(this.getStorePath(), encrypted.toString("base64"), "utf8");
   }
@@ -609,4 +851,31 @@ export class WooAuthManager {
     const path = this.getStorePath();
     if (existsSync(path)) unlinkSync(path);
   }
+
+  private markSessionInvalid(): void {
+    this.clearStoredSession();
+    this.projectSessions.clear();
+    this.projectSessionPromises.clear();
+    this.state = {
+      ...this.state,
+      status: "anonymous",
+      user: null,
+      hasStoredSession: false,
+      challenges: [],
+      error: "Woo 登录已失效，请重新登录。",
+    };
+  }
+}
+
+let defaultWooAuthManager: WooAuthManager | null = null;
+
+export function setDefaultWooAuthManager(manager: WooAuthManager | null): void {
+  defaultWooAuthManager = manager;
+}
+
+export function getDefaultWooAuthManager(): WooAuthManager {
+  if (!defaultWooAuthManager) {
+    throw new Error("Woo 登录尚未初始化。");
+  }
+  return defaultWooAuthManager;
 }

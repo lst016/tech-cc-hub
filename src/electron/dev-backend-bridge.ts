@@ -2,7 +2,12 @@ import { execFile } from "node:child_process";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { promisify } from "node:util";
 
-export const DEV_BACKEND_BRIDGE_PORT = 4317;
+function readPort(name: string, fallback: number): number {
+  const value = Number.parseInt(process.env[name]?.trim() ?? "", 10);
+  return Number.isInteger(value) && value > 0 && value <= 65_535 ? value : fallback;
+}
+
+export const DEV_BACKEND_BRIDGE_PORT = readPort("TECH_CC_HUB_DEV_BACKEND_BRIDGE_PORT", 4317);
 const execFileAsync = promisify(execFile);
 
 type JsonHandler = (...args: never[]) => unknown | Promise<unknown>;
@@ -206,7 +211,8 @@ export function startDevBackendBridge(options: DevBackendBridgeOptions): BridgeH
 
   server.on("error", (error: NodeJS.ErrnoException) => {
     if (closed) return;
-    if (error.code === "EADDRINUSE" && !killedPortOwner) {
+    const mayReplacePortOwner = process.env.TECH_CC_HUB_ISOLATED_DEV !== "1";
+    if (error.code === "EADDRINUSE" && !killedPortOwner && mayReplacePortOwner) {
       killedPortOwner = true;
       void (async () => {
         try {
@@ -228,7 +234,12 @@ export function startDevBackendBridge(options: DevBackendBridgeOptions): BridgeH
       return;
     }
     cleanup();
-    console.error("[dev-backend-bridge] Failed to start dev bridge:", error);
+    console.error(
+      process.env.TECH_CC_HUB_ISOLATED_DEV === "1" && error.code === "EADDRINUSE"
+        ? `[dev-backend-bridge] Isolated dev port ${port} is already in use; no process was terminated.`
+        : "[dev-backend-bridge] Failed to start dev bridge:",
+      error,
+    );
   });
 
   listen();

@@ -33,6 +33,13 @@
             ]
         },
         {
+            "from": "plugins/backend-dataset",
+            "to": "plugins/backend-dataset",
+            "filter": [
+                "**/*"
+            ]
+        },
+        {
             "from": "skills/techcc-visualize",
             "to": "skills/techcc-visualize",
             "filter": [

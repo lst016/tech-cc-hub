@@ -1,0 +1,10 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "outDir": "../../.tmp/shared-api-config-test"
+  },
+  "include": [
+    "./shared-api-config.test.ts",
+    "./config-store-credential-recovery.test.ts"
+  ]
+}

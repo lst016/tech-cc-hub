@@ -9,6 +9,7 @@ export type BuiltinMcpServerName =
   | "tech-cc-hub-idea"
   | "tech-cc-hub-plan"
   | "tech-cc-hub-knowledge"
+  | "tech-cc-hub-woo"
   | "tech-cc-hub-image"
   | "tech-cc-hub-task";
 
@@ -20,6 +21,7 @@ export type BuiltinMcpIconKey =
   | "timer"
   | "code"
   | "list"
+  | "database"
   | "image";
 
 export type BuiltinMcpCategory = "general" | "programming" | "planning";
@@ -60,6 +62,7 @@ export type BuiltinMcpServerDefinition = {
 
 export const DEFAULT_ENABLED_BUILTIN_MCP_SERVER_NAMES: readonly BuiltinMcpServerName[] = [
   "tech-cc-hub-browser",
+  "tech-cc-hub-woo",
   "tech-cc-hub-design",
   "tech-cc-hub-cron",
   "tech-cc-hub-plan",
@@ -67,15 +70,20 @@ export const DEFAULT_ENABLED_BUILTIN_MCP_SERVER_NAMES: readonly BuiltinMcpServer
   "tech-cc-hub-image",
 ];
 
-const BUILTIN_MCP_ENABLED_SERVERS_SCHEMA_VERSION = 2;
-const LEGACY_DEFAULT_ENABLED_BUILTIN_MCP_SERVER_NAMES: readonly BuiltinMcpServerName[] = [
+const BUILTIN_MCP_ENABLED_SERVERS_SCHEMA_VERSION = 3;
+const PREVIOUS_DEFAULT_ENABLED_BUILTIN_MCP_SERVER_NAMES: readonly BuiltinMcpServerName[] = DEFAULT_ENABLED_BUILTIN_MCP_SERVER_NAMES
+  .filter((name) => name !== "tech-cc-hub-woo");
+const VERSION_ONE_DEFAULT_ENABLED_BUILTIN_MCP_SERVER_NAMES: readonly BuiltinMcpServerName[] = [
   "tech-cc-hub-browser",
   "tech-cc-hub-admin",
   "tech-cc-hub-design",
   "tech-cc-hub-cron",
   "tech-cc-hub-plan",
   "tech-cc-hub-knowledge",
+  "tech-cc-hub-image",
 ];
+const LEGACY_DEFAULT_ENABLED_BUILTIN_MCP_SERVER_NAMES: readonly BuiltinMcpServerName[] = VERSION_ONE_DEFAULT_ENABLED_BUILTIN_MCP_SERVER_NAMES
+  .filter((name) => name !== "tech-cc-hub-image");
 const WINDOWS_ONLY_BUILTIN_MCP_TOOL_NAMES = new Set(["idea_restart", "idea_read_logs"]);
 
 export const BUILTIN_MCP_SERVERS: readonly BuiltinMcpServerDefinition[] = [
@@ -179,6 +187,44 @@ export const BUILTIN_MCP_SERVERS: readonly BuiltinMcpServerDefinition[] = [
           { name: "set_global_runtime_config", description: "Safely update global runtime config sections without exposing secret values." },
         ],
       },
+    ],
+  },
+  {
+    name: "tech-cc-hub-woo",
+    type: "builtin",
+    command: "builtin",
+    args: [],
+    envKeys: [],
+    enabled: true,
+    category: "programming",
+    iconKey: "database",
+    description: "Read Woo account and database metadata through the current Tech CC Hub Woo login session. Provides repository/folder discovery, table and view search, and field/index details without exposing tokens.",
+    iconClassName: "border-emerald-500/15 bg-emerald-50 text-emerald-700",
+    highlights: ["Woo account", "Metadata", "Read-only"],
+    toolGroups: [
+      {
+        title: "Woo account",
+        tools: [
+          { name: "woo_get_current_user", description: "Read the currently authenticated Woo user without returning credentials." },
+        ],
+      },
+      {
+        title: "Database metadata",
+        summary: "Read-only access to Woo repositories, database folders, tables, views, fields, and indexes.",
+        tools: [
+          { name: "woo_list_metadata_repositories", description: "List metadata repositories and folder trees." },
+          { name: "woo_list_metadata_entities", description: "List or filter tables and views in one metadata folder." },
+          { name: "woo_get_metadata_entity_detail", description: "Read fields and indexes for one table or view." },
+          { name: "woo_search_metadata", description: "Search table/view names and comments across Woo metadata sources." },
+          { name: "woo_configure_dataset", description: "Open the inline dataset configurator and return the user's confirmed dataset to the Agent." },
+        ],
+      },
+    ],
+    promptHints: [
+      "Woo metadata rule: when the user asks about database sources, schemas, tables, views, fields, primary keys, or indexes stored in Woo, use `woo_search_metadata` or the repository/list/detail tools before guessing from local code.",
+      "Woo account rule: Woo MCP reuses the Tech CC Hub Woo login. If a tool returns WOO_LOGIN_REQUIRED, ask the user to log in from the Woo account entry in the sidebar; never request or print access/refresh tokens.",
+      "Woo data boundary: Woo metadata tools expose database structure metadata only. They do not return business table rows; query the owning database/service for row data.",
+      "Woo dataset workflow: when the user asks to configure a dataset or generate an admin page from Woo data, call `woo_configure_dataset` and wait for the inline configurator to return a structured dataset in the next user message. Do not replace this interaction with a long questionnaire.",
     ],
   },
   {
@@ -573,12 +619,25 @@ function shouldMigrateLegacyDefaultEnabledServers(
   config: unknown,
   enabledNames: readonly BuiltinMcpServerName[],
 ): boolean {
-  if (getBuiltinMcpEnabledServersSchemaVersion(config) >= BUILTIN_MCP_ENABLED_SERVERS_SCHEMA_VERSION) {
+  const schemaVersion = getBuiltinMcpEnabledServersSchemaVersion(config);
+  if (schemaVersion >= BUILTIN_MCP_ENABLED_SERVERS_SCHEMA_VERSION) {
     return false;
   }
 
-  return enabledNames.length === LEGACY_DEFAULT_ENABLED_BUILTIN_MCP_SERVER_NAMES.length
-    && enabledNames.every((name) => LEGACY_DEFAULT_ENABLED_BUILTIN_MCP_SERVER_NAMES.includes(name));
+  const previousDefaults = schemaVersion >= 2
+    ? [
+        PREVIOUS_DEFAULT_ENABLED_BUILTIN_MCP_SERVER_NAMES,
+        VERSION_ONE_DEFAULT_ENABLED_BUILTIN_MCP_SERVER_NAMES,
+      ]
+    : [
+        PREVIOUS_DEFAULT_ENABLED_BUILTIN_MCP_SERVER_NAMES,
+        VERSION_ONE_DEFAULT_ENABLED_BUILTIN_MCP_SERVER_NAMES,
+        LEGACY_DEFAULT_ENABLED_BUILTIN_MCP_SERVER_NAMES,
+      ];
+  return previousDefaults.some((defaults) => (
+    enabledNames.length === defaults.length
+    && enabledNames.every((name) => defaults.includes(name))
+  ));
 }
 
 function getBuiltinMcpEnabledServersSchemaVersion(config: unknown): number {

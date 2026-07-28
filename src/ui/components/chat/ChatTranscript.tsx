@@ -1,6 +1,7 @@
 import { Suspense, useMemo, useState } from "react";
 import type { StreamMessage } from "../../types.js";
 import { keepLatestApiRetryPerTurn } from "../../utils/api-retry-messages.js";
+import { isProcessMessage } from "../../utils/chat-process-message.js";
 import { appendTurnFileChangeEntries, type TurnFileChangesEntry } from "../../utils/turn-file-changes.js";
 import { MessageCard } from "../EventCard.js";
 import {
@@ -17,37 +18,6 @@ function MarkdownLoadFallback() {
       <div className="h-3 w-8/12 rounded-full bg-ink-900/10" />
     </div>
   );
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function getMessageContentItems(message: StreamMessage): unknown[] {
-  const envelope = message as { message?: unknown };
-  if (!isRecord(envelope.message)) return [];
-  const content = envelope.message.content;
-  return Array.isArray(content) ? content : content ? [content] : [];
-}
-
-function isProcessMessage(message: StreamMessage): boolean {
-  if (!isRecord(message)) return false;
-  const contentItems = getMessageContentItems(message);
-  if (contentItems.length === 0) return false;
-
-  if (message.type === "assistant") {
-    return contentItems.every((item) => (
-      isRecord(item)
-      && item.type === "tool_use"
-      && item.name !== "AskUserQuestion"
-    ));
-  }
-
-  if (message.type === "user") {
-    return contentItems.every((item) => isRecord(item) && item.type === "tool_result");
-  }
-
-  return false;
 }
 
 type ChatTranscriptEntry =

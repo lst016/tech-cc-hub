@@ -80,8 +80,9 @@ import {
   findCodexOAuthDeepLink,
 } from "./libs/codex/codex-deep-link.js";
 import { findWooAuthDeepLink } from "./libs/woo/woo-deep-link.js";
-import { WooAuthManager } from "./libs/woo/woo-auth-manager.js";
+import { setDefaultWooAuthManager, WooAuthManager } from "./libs/woo/woo-auth-manager.js";
 import { configureWooAuthAccess } from "./libs/woo/woo-auth-accessor.js";
+import { registerBackendDatasetIpcHandlers } from "./libs/backend-dataset/backend-dataset-ipc.js";
 import { loadAgentRuleDocuments, saveUserAgentRuleDocument } from "./libs/agent-rule-docs.js";
 import { handleSkillManagerInvoke, registerSkillManagerHandlers } from "./libs/skill-manager/ipc-handlers.js";
 import { registerTeambtionTaskIpcHandlers } from "./libs/teambtion-task/ipc-handlers.js";
@@ -186,6 +187,7 @@ let workspacePluginManager: WorkspacePluginManager | null = null;
 let codexRuntimeLoginManager: CodexRuntimeLoginManager | null = null;
 let modelCatalogSyncScheduler: ModelCatalogSyncScheduler | null = null;
 let wooAuthManager: WooAuthManager | null = null;
+let backendDatasetService: ReturnType<typeof registerBackendDatasetIpcHandlers> | null = null;
 let pendingCodexOAuthDeepLinkActivation = false;
 let pendingWooAuthDeepLinkActivation = false;
 
@@ -2087,6 +2089,7 @@ async function scheduleDevAutostart(): Promise<void> {
 
 function killViteDevServer(): void {
     if (!isDev()) return;
+    if (process.env.TECH_CC_HUB_ISOLATED_DEV === "1") return;
     try {
         if (process.platform === 'win32') {
             execSync(`for /f "tokens=5" %a in ('netstat -ano ^| findstr :${DEV_PORT}') do taskkill /PID %a /F`, { stdio: 'ignore', shell: 'cmd.exe' });
@@ -2883,6 +2886,7 @@ app.on("ready", async () => {
         trafficLightPosition: { x: 15, y: 18 }
     });
     wooAuthManager = new WooAuthManager(app.getPath("userData"));
+    setDefaultWooAuthManager(wooAuthManager);
     // 注入 WOO 凭据访问点：runner 组装 woo-authed MCP 时读此凭据注入 SSE/HTTP header，
     // token 全程不进大模型上下文。manager 登录/刷新/登出时通过 listener 通知版本号变化。
     configureWooAuthAccess(
@@ -2896,6 +2900,7 @@ app.on("ready", async () => {
         }
     });
     registerWooAuthIpcHandlers();
+    backendDatasetService = registerBackendDatasetIpcHandlers(app.getPath("userData"));
     codexRuntimeLoginManager = new CodexRuntimeLoginManager({
         appPath: app.getAppPath(),
         isPackaged: app.isPackaged,
@@ -3699,6 +3704,32 @@ app.on("ready", async () => {
             }
             if (channel === "codegraph:status" || channel === "codegraph:sync") {
               return await handleCodeGraphUiInvoke(channel, args[0]);
+            }
+            if (channel.startsWith("backend-dataset:")) {
+              if (!backendDatasetService) throw new Error("后台数据集服务尚未初始化。");
+              const input = args[0] && typeof args[0] === "object" && !Array.isArray(args[0])
+                ? args[0] as Record<string, unknown>
+                : {};
+              const requiredId = (key: string): string => {
+                const value = typeof input[key] === "string" ? input[key].trim() : "";
+                if (!value) throw new Error(`后台数据集参数 ${key} 不能为空。`);
+                return value;
+              };
+              if (channel === "backend-dataset:overview") {
+                return await backendDatasetService.overview();
+              }
+              if (channel === "backend-dataset:list-repositories") {
+                return await backendDatasetService.listRepositories(requiredId("projectId"));
+              }
+              if (channel === "backend-dataset:list-entities") {
+                return await backendDatasetService.listEntities(requiredId("projectId"), requiredId("folderId"));
+              }
+              if (channel === "backend-dataset:entity-detail") {
+                return await backendDatasetService.getEntityDetail(requiredId("projectId"), requiredId("entityId"));
+              }
+              if (channel === "backend-dataset:save") {
+                return await backendDatasetService.saveDataset(input as Parameters<typeof backendDatasetService.saveDataset>[0]);
+              }
             }
             if (channel === "codex-oauth-runtime-start" || channel === "codex-oauth-runtime-cancel") {
               return { success: false, error: "Codex 账号连接仅支持 Electron 桌面端。" };

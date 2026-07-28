@@ -55,6 +55,7 @@ import { resolveEnabledBuiltinMcpServerNames } from "../shared/builtin-mcp-regis
 import { buildConversationTurns } from "./utils/conversation-turn-timeline";
 import { appendTurnFileChangeEntries, type TurnFileChangesEntry } from "./utils/turn-file-changes";
 import { buildWorkflowAgentSummaries } from "./utils/workflow-agent-transcripts";
+import { isProcessMessage } from "./utils/chat-process-message.js";
 import {
   ProcessGroupCard as SharedProcessGroupCard,
   ProcessHistoryDisclosure,
@@ -242,33 +243,6 @@ function formatReleaseDateForTooltip(value?: string): string | null {
     month: "2-digit",
     day: "2-digit",
   });
-}
-
-function getMessageContentItems(message: StreamMessage): unknown[] {
-  const envelope = message as { message?: unknown };
-  if (!isRecord(envelope.message)) return [];
-  const content = envelope.message.content;
-  return Array.isArray(content) ? content : content ? [content] : [];
-}
-
-function isProcessMessage(message: StreamMessage): boolean {
-  if (!isRecord(message)) return false;
-  const contentItems = getMessageContentItems(message);
-  if (contentItems.length === 0) return false;
-
-  if (message.type === "assistant") {
-    return contentItems.every((item) => (
-      isRecord(item) &&
-      item.type === "tool_use" &&
-      item.name !== "AskUserQuestion"
-    ));
-  }
-
-  if (message.type === "user") {
-    return contentItems.every((item) => isRecord(item) && item.type === "tool_result");
-  }
-
-  return false;
 }
 
 type StreamEventPayload = {

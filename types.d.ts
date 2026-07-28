@@ -303,6 +303,15 @@ type EventPayloadMapping = {
     getStaticData: StaticData;
     "clipboard:read-image": import("./src/electron/libs/clipboard-image").ClipboardImagePayload | null;
     "techcc-visualization-create-launch": import("./src/shared/techcc-visualization-protocol").TechccVisualizationLaunch;
+    "backend-dataset:overview": import("./src/shared/backend-config").BackendDatasetOverview;
+    "backend-dataset:test-connection": import("./src/shared/backend-config").BackendDatasetConnectionResult;
+    "backend-dataset:list-repositories": import("./src/electron/libs/mcp-tools/woo/client").WooMetadataRepository[];
+    "backend-dataset:list-entities": import("./src/electron/libs/mcp-tools/woo/client").WooMetadataEntity[];
+    "backend-dataset:entity-detail": {
+        entity: import("./src/electron/libs/mcp-tools/woo/client").WooMetadataEntityDetail;
+        fields: import("./src/shared/backend-config").BackendDatasetField[];
+    };
+    "backend-dataset:save": import("./src/shared/backend-config").BackendDataset;
     "generate-session-title": string;
     "get-recent-cwds": string[];
     "get-system-workspace": string;

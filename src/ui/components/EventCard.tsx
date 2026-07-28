@@ -44,6 +44,7 @@ import {
 import { GeneratedImageResultCard } from "./chat/GeneratedImageResultCard";
 import { EChartsCard } from "./chat/EChartsCard";
 import { VisualizationPreviewCard } from "./chat/VisualizationPreviewCard";
+import { BackendDatasetConfigCard } from "./chat/BackendDatasetConfigCard";
 import { LarkMessageShareDialog } from "./chat/LarkMessageShareDialog";
 import { getImageGenerationDisplayPromptFromSerialized } from "./prompt-input/image-generation-plugin";
 import { extractChartBlocks, stripChartBlocks } from "../utils/chart-blocks";
@@ -51,6 +52,7 @@ import {
   extractVisualizationDirectives,
   stripVisualizationDirectives,
 } from "../utils/visualization-directives";
+import { parseDatasetConfigLaunch, type BackendDataset } from "../../shared/backend-config";
 import {
   extractCodeReferencesPrompt,
   extractFileReferencesPrompt,
@@ -242,6 +244,26 @@ const appendTextToComposer = (text: string) => {
   const { prompt, setPrompt } = useAppStore.getState();
   setPrompt(prompt.trim() ? `${prompt.trim()}\n\n${trimmed}` : trimmed);
   window.dispatchEvent(new CustomEvent(PROMPT_FOCUS_EVENT));
+};
+
+const submitConfirmedDatasetToAgent = (dataset: BackendDataset, requestId: string) => {
+  appendTextToComposer([
+    "我已在内嵌配置器中确认数据集，请直接基于这份结构继续当前任务：",
+    `<techcc_dataset request_id="${requestId}">`,
+    JSON.stringify(dataset, null, 2),
+    "</techcc_dataset>",
+    "请保留当前项目已有架构和代码规范；如果是生成后台页面，先给出变更计划，再实现并验证。",
+  ].join("\n"));
+  window.setTimeout(() => {
+    window.dispatchEvent(new CustomEvent(PROMPT_SUBMIT_EVENT));
+  }, 0);
+};
+
+const submitCancelledDatasetToAgent = (requestId: string) => {
+  appendTextToComposer(`我取消了本次数据集配置（request_id: ${requestId}），请不要使用未确认的数据集。`);
+  window.setTimeout(() => {
+    window.dispatchEvent(new CustomEvent(PROMPT_SUBMIT_EVENT));
+  }, 0);
 };
 
 const appendMessageReferenceToComposer = (
@@ -2208,6 +2230,17 @@ const ToolResult = ({ messageContent }: { messageContent: ToolResultContent }) =
     );
   }
 
+  const datasetLaunch = parseDatasetConfigLaunch(previewContent);
+  if (datasetLaunch && !isError) {
+    return (
+      <BackendDatasetConfigCard
+        launch={datasetLaunch}
+        onConfirmed={(dataset: BackendDataset) => submitConfirmedDatasetToAgent(dataset, datasetLaunch.requestId)}
+        onCancelled={() => submitCancelledDatasetToAgent(datasetLaunch.requestId)}
+      />
+    );
+  }
+
   return (
     <div className="mt-3 rounded-[22px] border border-black/6 bg-[#f4f7fb] px-4 py-3">
       <div className="flex items-center gap-2">
@@ -2344,6 +2377,9 @@ const StructuredToolResultDetails = ({ result }: { result: unknown }) => {
 const ToolResultGroup = ({ contents, structuredResult }: { contents: ToolResultContent[]; structuredResult?: unknown }) => {
   const [expanded, setExpanded] = useState(false);
   const toolResults = useMemo(() => contents.filter(isToolResultContent), [contents]);
+  const datasetLaunch = useMemo(() => toolResults
+    .map((content) => parseDatasetConfigLaunch(getToolResultPreviewContent(content)))
+    .find((launch) => launch !== null) ?? null, [toolResults]);
 
   useEffect(() => {
     toolResults.forEach((content) => {
@@ -2352,6 +2388,16 @@ const ToolResultGroup = ({ contents, structuredResult }: { contents: ToolResultC
   }, [toolResults]);
 
   if (toolResults.length === 0) return null;
+
+  if (datasetLaunch && !toolResults.some((content) => content.is_error)) {
+    return (
+      <BackendDatasetConfigCard
+        launch={datasetLaunch}
+        onConfirmed={(dataset) => submitConfirmedDatasetToAgent(dataset, datasetLaunch.requestId)}
+        onCancelled={() => submitCancelledDatasetToAgent(datasetLaunch.requestId)}
+      />
+    );
+  }
 
   const hasError = toolResults.some((content) => content.is_error);
   const preview = compactPreview(
