@@ -130,6 +130,10 @@ const electronArgs = process.argv.slice(2);
 if (electronArgs.length === 0) {
     electronArgs.push(".");
 }
+const remoteDebuggingPort = env.TECH_CC_HUB_DEVTOOLS_PORT?.trim();
+if (remoteDebuggingPort && !electronArgs.some((arg) => arg.startsWith("--remote-debugging-port="))) {
+    electronArgs.push(`--remote-debugging-port=${remoteDebuggingPort}`);
+}
 
 const child = spawn(process.execPath, [electronCli, ...electronArgs], {
     cwd: repoRoot,

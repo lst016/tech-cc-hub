@@ -67,6 +67,7 @@ const sharedApiConfigDir = path.resolve(
     || path.join(process.env.APPDATA || tmpdir(), "tech-cc-hub"),
 );
 const productionUserDataDir = resolveProductionUserDataDir();
+const shouldRefreshProductionSnapshot = process.env.TECH_CC_HUB_DEV_SNAPSHOT_PRODUCTION_DATA !== "0";
 const ports = {
   renderer: readPort("TECH_CC_HUB_DEV_PORT", 4183),
   bridge: readPort("TECH_CC_HUB_DEV_BACKEND_BRIDGE_PORT", 4327),
@@ -84,10 +85,13 @@ try {
 mkdirSync(sessionDataDir, { recursive: true });
 mkdirSync(sharedApiConfigDir, { recursive: true });
 
-const snapshot = await snapshotProductionUserData({
-  sourceDir: productionUserDataDir,
-  destinationDir: userDataDir,
-});
+const snapshot = shouldRefreshProductionSnapshot
+  ? await snapshotProductionUserData({
+      sourceDir: productionUserDataDir,
+      destinationDir: userDataDir,
+    })
+  : null;
+if (!snapshot) mkdirSync(userDataDir, { recursive: true });
 
 const sharedLocalState = path.join(sharedApiConfigDir, "Local State");
 const isolatedLocalState = path.join(sessionDataDir, "Local State");
@@ -114,9 +118,11 @@ const env = {
 console.log(`[dev:isolated] instance: ${instanceName}`);
 console.log(`[dev:isolated] user data: ${userDataDir}`);
 console.log(
-  snapshot.sourceExists
-    ? `[dev:isolated] production-data snapshot: ${productionUserDataDir} (${snapshot.databaseCount} SQLite databases)`
-    : `[dev:isolated] production-data snapshot skipped: source not found at ${productionUserDataDir}`,
+  snapshot
+    ? snapshot.sourceExists
+      ? `[dev:isolated] production-data snapshot: ${productionUserDataDir} (${snapshot.databaseCount} SQLite databases)`
+      : `[dev:isolated] production-data snapshot skipped: source not found at ${productionUserDataDir}`
+    : `[dev:isolated] reusing existing production-data snapshot: ${userDataDir}`,
 );
 console.log(`[dev:isolated] shared AI config: ${sharedApiConfigDir}`);
 console.log(`[dev:isolated] shared Woo account: ${sharedApiConfigDir}`);
