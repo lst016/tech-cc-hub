@@ -1446,7 +1446,7 @@ function createFallbackElectron(): typeof window.electron & Record<string, unkno
       authed: false,
       success: false,
       needsConfigGuide: input?.provider === "feishu-project",
-      configGuideUrl: "https://project.feishu.cn/b/mcp?lang=zh-CN&open_in_browser=true",
+      configGuideUrl: "https://boke.feishu.cn/docx/ZESQdt8VgoaidPxkRJvcmW6fnig",
       message: input?.provider === "feishu-project"
         ? "浏览器预览态不支持飞书项目任务查询"
         : "浏览器预览态不支持 Teambition 任务查询",

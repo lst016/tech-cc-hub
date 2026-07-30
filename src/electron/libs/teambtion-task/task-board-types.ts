@@ -82,6 +82,6 @@ export type BoardTaskSummary = {
 };
 
 export const FEISHU_PROJECT_MCP_CONFIG_URL =
-  "https://project.feishu.cn/b/mcp?lang=zh-CN&open_in_browser=true";
+  "https://boke.feishu.cn/docx/ZESQdt8VgoaidPxkRJvcmW6fnig";
 
 export const FEISHU_PROJECT_MCP_ENDPOINT_DEFAULT = "https://project.feishu.cn/mcp_server/v1";

@@ -1458,7 +1458,7 @@ export function ActivityRail({
         className={`fixed bottom-0 right-0 ${sidebarHeaderOffsetClass} hidden min-w-[400px] border-l border-black/5 bg-[radial-gradient(circle_at_top,rgba(255,255,255,0.92),rgba(240,244,248,0.96)_36%,rgba(234,239,245,0.98))] pt-10 shadow-[inset_1px_0_0_rgba(255,255,255,0.72)] backdrop-blur-xl lg:flex lg:flex-col ${toolWorkspaceActive ? "overflow-hidden pb-0" : "overflow-y-auto pb-6"}`}
         style={{ width, minWidth: width }}
       >
-        {/* 任务页保活：首次打开后挂载，切到 Usage 等其它 tab 时隐藏不卸载 */}
+        {/* 任务页保活：首次打开后挂载；非 tasks tab 时 active=false 卸掉重 DOM，避免 Usage 流式刷新卡顿 */}
         {taskBoardMounted ? (
           <div
             className={
@@ -1467,7 +1467,7 @@ export function ActivityRail({
                 : "hidden"
             }
           >
-            <TaskBoardPanel />
+            <TaskBoardPanel active={selectedTab === "tasks"} />
           </div>
         ) : null}
         {selectedTab === "tasks" ? null : selectedTab === "usage" ? (
