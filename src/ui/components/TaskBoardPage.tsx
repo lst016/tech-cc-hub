@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
   CalendarClock,
@@ -536,7 +536,12 @@ function ProjectWorkspaceMapSection({
   );
 }
 
-export function TaskBoardPanel() {
+export const TaskBoardPanel = memo(function TaskBoardPanel({
+  active = true,
+}: {
+  /** 右侧栏未选中任务 tab 时为 false：不挂载重 DOM，避免 Usage 流式刷新拖垮输入 */
+  active?: boolean;
+}) {
   const setPendingStart = useAppStore((state) => state.setPendingStart);
   const setGlobalError = useAppStore((state) => state.setGlobalError);
   const [provider, setProvider] = useState<TaskBoardProvider>(() => readStoredProvider());
@@ -548,6 +553,7 @@ export function TaskBoardPanel() {
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
   const [launchedKeys, setLaunchedKeys] = useState<Set<string>>(new Set());
   const [executing, setExecuting] = useState(false);
+  const executeLockRef = useRef(false);
   const [executeHint, setExecuteHint] = useState<string | null>(null);
   const [pendingBind, setPendingBind] = useState<{
     project: ProjectRef;
@@ -874,6 +880,9 @@ export function TaskBoardPanel() {
     workspace: ProjectWorkspaceMap,
     selectedCount: number,
   ) => {
+    if (executeLockRef.current) return;
+    executeLockRef.current = true;
+
     const asTbBug = provider === "tb" && (
       isBugLikeTask(task) || Boolean(bugPendingItems.some((item) => taskKey(item) === taskKey(task)))
     );
@@ -953,6 +962,7 @@ export function TaskBoardPanel() {
       setExecuteHint(message);
       setGlobalError(message);
     } finally {
+      executeLockRef.current = false;
       setExecuting(false);
     }
   }, [bugPendingItems, defectItems, provider, setGlobalError, setPendingStart]);
@@ -962,6 +972,8 @@ export function TaskBoardPanel() {
     tasks: BoardTaskItem[],
   ) => {
     if (tasks.length === 0) return;
+    if (executeLockRef.current) return;
+    executeLockRef.current = true;
     setExecuting(true);
     setExecuteHint(null);
     setGlobalError(null);
@@ -1022,6 +1034,7 @@ export function TaskBoardPanel() {
       setExecuteHint(message);
       setGlobalError(message);
     } finally {
+      executeLockRef.current = false;
       setExecuting(false);
     }
   }, [mapsByProjectId, setGlobalError, setPendingStart]);
@@ -1142,6 +1155,9 @@ export function TaskBoardPanel() {
   const showDefects = Boolean(summary?.capabilities.defects);
   const defectCount = summary?.defects?.length ?? 0;
 
+  // 切到 Usage 等 tab 时不渲染重 DOM；状态仍保活，避免流式刷新卡死输入框
+  if (!active) return null;
+
   return (
     <div className="flex h-full min-h-0 w-full min-w-0 flex-col">
       <div className="flex shrink-0 items-center justify-between gap-2 border-b border-black/5 px-4 py-3">
@@ -1208,7 +1224,7 @@ export function TaskBoardPanel() {
                 onClick={openFeishuConfig}
                 className="inline-flex items-center gap-1 rounded-full border border-accent/30 bg-accent/10 px-2.5 py-1 text-[11px] font-medium text-accent hover:bg-accent/15"
               >
-                <ExternalLink className="h-3 w-3" /> 打开配置页
+                <ExternalLink className="h-3 w-3" /> 查看配置说明
               </button>
               <button
                 type="button"
@@ -1545,4 +1561,4 @@ export function TaskBoardPanel() {
       </div>
     </div>
   );
-}
+});

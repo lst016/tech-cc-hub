@@ -527,7 +527,7 @@ export async function fetchFeishuProjectTaskSummary(): Promise<BoardTaskSummary>
         needsConfigGuide: authHint,
         configGuideUrl: authHint ? FEISHU_PROJECT_MCP_CONFIG_URL : undefined,
         message: authHint
-          ? `飞书项目 MCP 鉴权失败：${failureMessages[0]}。请重新打开配置页完成授权。`
+          ? `飞书项目 MCP 鉴权失败：${failureMessages[0]}。请按配置说明完成授权。`
           : `飞书项目 MCP 查询失败：${failureMessages[0]}`,
       });
     }
