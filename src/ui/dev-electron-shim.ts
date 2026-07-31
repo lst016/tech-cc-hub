@@ -1456,6 +1456,21 @@ function createFallbackElectron(): typeof window.electron & Record<string, unkno
       defects: [],
       pending: [],
     }),
+    getTaskBoardTaskDetail: async (input) => {
+      const title = (input?.task?.taskContent || "").trim() || "（无标题任务）";
+      return {
+        provider: input?.provider === "feishu-project" ? "feishu-project" : "tb",
+        taskId: input?.task?.taskId || "",
+        title,
+        requirementBody: title,
+        thin: true,
+        fetched: false,
+        fields: {
+          viewUrl: input?.task?.viewUrl,
+          rawError: "浏览器预览态不支持拉取任务详情",
+        },
+      };
+    },
     listTeambtionProjectMaps: async () => [],
     listTaskBoardProjectBindings: async () => [],
     upsertTeambtionProjectMap: async () => {
@@ -1674,6 +1689,7 @@ async function createBridgeElectron(): Promise<(typeof window.electron & Record<
       annotationsRemove: async () => false,
       getTeambtionTaskSummary: async () => await invokeBridge("getTeambtionTaskSummary"),
       getTaskBoardSummary: async (input) => await invokeBridge("getTaskBoardSummary", input),
+      getTaskBoardTaskDetail: async (input) => await invokeBridge("getTaskBoardTaskDetail", input),
       listTeambtionProjectMaps: async (input) => await invokeBridge("listTeambtionProjectMaps", input),
       listTaskBoardProjectBindings: async () => await invokeBridge("listTaskBoardProjectBindings"),
       upsertTeambtionProjectMap: async (input) => await invokeBridge("upsertTeambtionProjectMap", input),

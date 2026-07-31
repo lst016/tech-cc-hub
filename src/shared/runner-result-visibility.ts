@@ -28,6 +28,18 @@ export function hasAssistantTextActivity(message: RunnerMessageLike): boolean {
   });
 }
 
+export function extractAssistantPlainText(message: RunnerMessageLike): string {
+  return getAssistantContent(message)
+    .map((item) => {
+      if (typeof item === "string") return item.trim();
+      if (!item || typeof item !== "object" || !("type" in item) || item.type !== "text") return "";
+      const text = "text" in item ? item.text : undefined;
+      return typeof text === "string" ? text.trim() : "";
+    })
+    .filter(Boolean)
+    .join("\n");
+}
+
 function hasAssistantToolUseActivity(message: RunnerMessageLike): boolean {
   return getAssistantContent(message).some((item) => (
     item !== null && typeof item === "object" && "type" in item && item.type === "tool_use"

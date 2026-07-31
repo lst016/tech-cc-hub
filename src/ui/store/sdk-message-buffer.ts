@@ -15,17 +15,42 @@ function getHeartbeatToolUseId(message: StreamMessage): string | undefined {
   return typeof toolUseId === "string" && toolUseId ? toolUseId : undefined;
 }
 
+function getMessageHistoryId(message: StreamMessage): string | undefined {
+  const historyId = message.historyId;
+  return typeof historyId === "string" && historyId ? historyId : undefined;
+}
+
 /**
  * Keeps at most the latest pure heartbeat for each tool call. Retry-bearing
  * progress messages are deliberately never folded because each retry attempt
  * is meaningful history.
+ *
+ * Also drops incoming messages whose historyId already exists. This closes the
+ * race where session.history lands first and a batched stream.user_prompt with
+ * the same historyId is appended again (task-board "第 1/2 轮" duplicates).
  */
 export function appendStoreMessages(
   current: readonly StreamMessage[],
   incoming: readonly StreamMessage[],
 ): StreamMessage[] {
-  if (!incoming.some(isPureToolProgressHeartbeat)) {
-    return current.concat(incoming);
+  const knownHistoryIds = new Set<string>();
+  for (const message of current) {
+    const historyId = getMessageHistoryId(message);
+    if (historyId) knownHistoryIds.add(historyId);
+  }
+
+  const dedupedIncoming: StreamMessage[] = [];
+  for (const message of incoming) {
+    const historyId = getMessageHistoryId(message);
+    if (historyId && knownHistoryIds.has(historyId)) {
+      continue;
+    }
+    if (historyId) knownHistoryIds.add(historyId);
+    dedupedIncoming.push(message);
+  }
+
+  if (!dedupedIncoming.some(isPureToolProgressHeartbeat)) {
+    return current.concat(dedupedIncoming);
   }
 
   const latestCurrentHeartbeatIndex = new Map<string, number>();
@@ -43,7 +68,7 @@ export function appendStoreMessages(
     if (toolUseId) heartbeatIndexByToolUseId.set(toolUseId, index);
   }
 
-  for (const message of incoming) {
+  for (const message of dedupedIncoming) {
     const toolUseId = getHeartbeatToolUseId(message);
     const existingIndex = toolUseId ? heartbeatIndexByToolUseId.get(toolUseId) : undefined;
     if (toolUseId && existingIndex !== undefined) {

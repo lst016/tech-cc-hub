@@ -16,6 +16,7 @@ import {
   type BoardTaskItem,
   type BoardTaskSummary,
 } from "./task-board-types.js";
+import { buildRequirementDetailResult, type BoardTaskRequirementDetail } from "./task-requirement-detail.js";
 
 const REQUEST_TIMEOUT_MS = Number.parseInt(process.env.FEISHU_PROJECT_MCP_TIMEOUT_MS ?? "60000", 10) || 60_000;
 
@@ -257,11 +258,13 @@ function mapWorkItem(raw: unknown): BoardTaskItem | null {
   if (!record) return null;
 
   const workItemInfo = asRecord(record.work_item_info) ?? asRecord(record.workItemInfo);
+  // list_todo 里节点子任务会挂 sub_task_info；父工作项仍在 work_item_info
+  const subTaskInfo = asRecord(record.sub_task_info) ?? asRecord(record.subTaskInfo);
   const schedule = asRecord(record.schedule);
   const nodeInfo = asRecord(record.node_info) ?? asRecord(record.nodeInfo);
   const stateInfo = asRecord(record.state_info) ?? asRecord(record.stateInfo);
 
-  const taskId = pickText(record, [
+  const parentWorkItemId = pickText(record, [
     "taskId",
     "work_item_id",
     "workItemId",
@@ -283,7 +286,20 @@ function mapWorkItem(raw: unknown): BoardTaskItem | null {
   const nodeName = nodeInfo
     ? pickText(nodeInfo, ["node_name", "nodeName", "name"])
     : undefined;
-  const taskContent = workItemName || nodeName;
+
+  const subTaskId = subTaskInfo
+    ? pickText(subTaskInfo, ["id", "sub_task_id", "subTaskId", "work_item_id", "workItemId"])
+    : undefined;
+  const subTaskName = subTaskInfo
+    ? pickText(subTaskInfo, ["name", "title", "sub_task_name", "subTaskName"])
+    : undefined;
+  const isSubTask = Boolean(subTaskId || subTaskName);
+
+  // 子任务行：用子任务自身 id/名称，避免被父需求 id 去重吞掉
+  const taskId = isSubTask ? (subTaskId || parentWorkItemId) : parentWorkItemId;
+  const taskContent = isSubTask
+    ? (subTaskName || workItemName || nodeName)
+    : (workItemName || nodeName);
   if (!taskId && !taskContent) return null;
 
   const projectId = pickText(record, [
@@ -317,7 +333,7 @@ function mapWorkItem(raw: unknown): BoardTaskItem | null {
     "start_time",
     "startTime",
   ]) || (schedule ? pickText(schedule, ["start_time", "startTime", "start_date", "startDate"]) : undefined);
-  const rawTypeKey = pickText(record, [
+  const parentTypeKey = pickText(record, [
     "taskTypeName",
     "work_item_type",
     "workItemType",
@@ -326,6 +342,7 @@ function mapWorkItem(raw: unknown): BoardTaskItem | null {
   ]) || (workItemInfo
     ? pickText(workItemInfo, ["work_item_type_key", "workItemTypeKey", "type"])
     : undefined);
+  const rawTypeKey = isSubTask ? "sub_task" : parentTypeKey;
   const taskTypeName = mapFeishuWorkItemTypeLabel(rawTypeKey);
   const viewUrl = pickText(record, [
     "viewUrl",
@@ -355,6 +372,11 @@ function mapWorkItem(raw: unknown): BoardTaskItem | null {
       : undefined)
     || undefined;
 
+  // 子任务：节点列展示父工作项名，便于区分同名子任务
+  const sprintName = isSubTask
+    ? (nodeName || (workItemName && workItemName !== taskContent ? workItemName : undefined))
+    : nodeName;
+
   return {
     taskId,
     taskContent,
@@ -365,7 +387,7 @@ function mapWorkItem(raw: unknown): BoardTaskItem | null {
     taskStatusName: resolvedStatus || undefined,
     taskTypeName,
     sourceTypeKey: rawTypeKey,
-    sprintName: nodeName,
+    sprintName,
     viewUrl,
     executorName,
     isDone: false,
@@ -381,7 +403,8 @@ function mapFeishuWorkItemTypeLabel(typeKey?: string): string | undefined {
     case "bug":
       return "缺陷";
     case "task":
-      return "任务";
+    case "sub_task":
+      return "子任务";
     default:
       // 自定义类型 key 很长时不直接展示原始 hash
       return /^[a-f0-9]{16,}$/i.test(typeKey) ? "工作项" : typeKey;
@@ -406,7 +429,20 @@ function mapItems(payload: unknown): BoardTaskItem[] {
   for (const raw of extractItems(payload)) {
     const item = mapWorkItem(raw);
     if (!item) continue;
-    const key = item.taskId?.trim() || `content:${item.taskContent || ""}`;
+    const record = asRecord(raw);
+    const nodeInfo = record
+      ? (asRecord(record.node_info) ?? asRecord(record.nodeInfo))
+      : null;
+    const nodeStateKey = nodeInfo
+      ? pickText(nodeInfo, ["node_state_key", "nodeStateKey", "node_key", "nodeKey"])
+      : undefined;
+    // 同一父工作项可对应多个节点待办 / 多个子任务，不能只用 work_item_id 去重
+    const key = [
+      item.taskId?.trim() || `content:${item.taskContent || ""}`,
+      item.sourceTypeKey || "",
+      item.sprintName || "",
+      nodeStateKey || "",
+    ].join("|");
     if (seen.has(key)) continue;
     seen.add(key);
     items.push(item);
@@ -441,6 +477,195 @@ async function listTodoAction(action: "todo" | "overdue" | "this_week"): Promise
     action,
   });
   return mapItems(payload);
+}
+
+function collectTextValues(value: unknown, depth = 0): string[] {
+  if (depth > 4 || value == null) return [];
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    return trimmed ? [trimmed] : [];
+  }
+  if (typeof value === "number" || typeof value === "boolean") {
+    return [String(value)];
+  }
+  if (Array.isArray(value)) {
+    return value.flatMap((item) => collectTextValues(item, depth + 1));
+  }
+  if (typeof value === "object") {
+    const record = value as Record<string, unknown>;
+    const preferredKeys = [
+      "text",
+      "value",
+      "label",
+      "name",
+      "content",
+      "description",
+      "desc",
+      "field_value",
+      "fieldValue",
+    ];
+    const preferred: string[] = [];
+    for (const key of preferredKeys) {
+      if (key in record) preferred.push(...collectTextValues(record[key], depth + 1));
+    }
+    if (preferred.length > 0) return preferred;
+    return Object.values(record).flatMap((item) => collectTextValues(item, depth + 1));
+  }
+  return [];
+}
+
+function extractFeishuDescription(brief: Record<string, unknown>): string | undefined {
+  const direct = pickText(brief, [
+    "description",
+    "desc",
+    "detail",
+    "content",
+    "需求描述",
+    "描述",
+  ]);
+  if (direct) return direct;
+
+  const fields = brief.fields ?? brief.field_values ?? brief.fieldValues ?? brief.data;
+  if (!fields) return undefined;
+
+  if (Array.isArray(fields)) {
+    for (const item of fields) {
+      const record = asRecord(item);
+      if (!record) continue;
+      const key = pickText(record, ["field_key", "fieldKey", "key", "name", "label"])?.toLowerCase() || "";
+      if (/desc|description|detail|需求|描述|说明|content|正文/.test(key)) {
+        const texts = collectTextValues(record.field_value ?? record.fieldValue ?? record.value ?? record);
+        if (texts.length > 0) return texts.join("\n");
+      }
+    }
+  } else {
+    const record = asRecord(fields);
+    if (record) {
+      for (const [key, value] of Object.entries(record)) {
+        if (/desc|description|detail|需求|描述|说明|content|正文/i.test(key)) {
+          const texts = collectTextValues(value);
+          if (texts.length > 0) return texts.join("\n");
+        }
+      }
+    }
+  }
+  return undefined;
+}
+
+function formatCommentsPreview(payload: unknown): string | undefined {
+  const items = extractItems(payload);
+  if (items.length === 0) {
+    const record = asRecord(payload);
+    const nested = record
+      ? extractItems(record.comments ?? record.list ?? record.data ?? record.items)
+      : [];
+    if (nested.length === 0) return undefined;
+    return formatCommentLines(nested.slice(0, 5));
+  }
+  return formatCommentLines(items.slice(0, 5));
+}
+
+function formatCommentLines(items: unknown[]): string | undefined {
+  const lines: string[] = [];
+  for (const item of items) {
+    const record = asRecord(item);
+    if (!record) continue;
+    const author = pickText(record, ["user_name", "userName", "name", "author", "operator"]) || "未知";
+    const content = collectTextValues(
+      record.content ?? record.comment ?? record.text ?? record.message,
+    ).join(" ").trim();
+    if (!content) continue;
+    lines.push(`- ${author}: ${content.slice(0, 240)}${content.length > 240 ? "…" : ""}`);
+  }
+  return lines.length > 0 ? lines.join("\n") : undefined;
+}
+
+/**
+ * 拉取飞书工作项概况 + 近期评论，用于执行前注入需求正文。
+ * 失败不抛错，返回 thin 详情以便 UI 走补充框。
+ */
+export async function fetchFeishuTaskRequirementDetail(input: {
+  taskId: string;
+  title?: string;
+  projectId?: string;
+  sourceTypeKey?: string;
+  viewUrl?: string;
+}): Promise<BoardTaskRequirementDetail> {
+  const taskId = input.taskId.trim();
+  const fallbackTitle = (input.title || "").trim() || "（无标题任务）";
+  const projectKey = (input.projectId || "").trim();
+
+  if (!resolveFeishuProjectMcpConfig()) {
+    return buildRequirementDetailResult({
+      provider: "feishu-project",
+      taskId,
+      title: fallbackTitle,
+      fetched: false,
+      fields: {
+        viewUrl: input.viewUrl,
+        rawError: "未配置飞书项目 MCP",
+      },
+      requirementBody: fallbackTitle,
+    });
+  }
+
+  try {
+    const briefArgs: Record<string, unknown> = {
+      work_item_id: taskId,
+      fields: ["_all"],
+    };
+    if (projectKey) briefArgs.project_key = projectKey;
+    if (input.viewUrl?.trim()) briefArgs.url = input.viewUrl.trim();
+
+    const [briefPayload, commentsPayload] = await Promise.all([
+      callTool("get_workitem_brief", briefArgs),
+      callTool("list_workitem_comments", {
+        work_item_id: taskId,
+        ...(projectKey ? { project_key: projectKey } : {}),
+        page_size: 5,
+      }).catch(() => null),
+    ]);
+
+    const briefRoot = asRecord(briefPayload) ?? {};
+    const workItem = asRecord(briefRoot.work_item_info)
+      ?? asRecord(briefRoot.workItemInfo)
+      ?? asRecord(briefRoot.data)
+      ?? briefRoot;
+    const mapped = mapWorkItem(briefRoot) ?? mapWorkItem(workItem);
+    const title = mapped?.taskContent
+      || pickText(workItem, ["work_item_name", "workItemName", "name", "title"])
+      || fallbackTitle;
+    const description = extractFeishuDescription(briefRoot) || extractFeishuDescription(workItem);
+    const commentsPreview = commentsPayload ? formatCommentsPreview(commentsPayload) : undefined;
+    const viewUrl = mapped?.viewUrl || input.viewUrl;
+
+    return buildRequirementDetailResult({
+      provider: "feishu-project",
+      taskId,
+      title,
+      fetched: true,
+      fields: {
+        description,
+        commentsPreview,
+        viewUrl,
+      },
+    });
+  } catch (error) {
+    resetFeishuProjectMcpClient();
+    const message = error instanceof Error ? error.message : String(error);
+    console.warn("[feishu-project] requirement detail failed:", message);
+    return buildRequirementDetailResult({
+      provider: "feishu-project",
+      taskId,
+      title: fallbackTitle,
+      fetched: false,
+      fields: {
+        viewUrl: input.viewUrl,
+        rawError: message,
+      },
+      requirementBody: fallbackTitle,
+    });
+  }
 }
 
 function emptySummary(partial: Partial<BoardTaskSummary>): BoardTaskSummary {

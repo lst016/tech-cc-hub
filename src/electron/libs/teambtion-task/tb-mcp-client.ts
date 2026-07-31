@@ -13,6 +13,7 @@ import { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js";
 
 import { getWooAuthCredentials } from "../woo/woo-auth-accessor.js";
 import { WOO_AUTH_HEADER_ACCESS_TOKEN, WOO_AUTH_HEADER_UNIVERSAL_USER_ID } from "../woo/woo-auth-accessor.js";
+import { buildRequirementDetailResult, type BoardTaskRequirementDetail } from "./task-requirement-detail.js";
 
 // 默认连 Teambtion 测试环境；本地调试可用 TB_MCP_SSE_URL=http://127.0.0.1:8081/sse 覆盖。
 const TB_MCP_SSE_URL_DEFAULT = "http://tbtest.pocketcity.com/sse";
@@ -213,6 +214,127 @@ export class TbAuthError extends Error {
   constructor(message: string) {
     super(message);
     this.name = "TbAuthError";
+  }
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : null;
+}
+
+function pickString(record: Record<string, unknown> | null, keys: string[]): string | undefined {
+  if (!record) return undefined;
+  for (const key of keys) {
+    const value = record[key];
+    if (typeof value === "string" && value.trim()) return value.trim();
+  }
+  return undefined;
+}
+
+/**
+ * 登录态拉取单任务详情（get_task_info_authed），用于执行前注入需求正文。
+ * MCP 未部署新工具或失败时，返回 thin 详情（仅标题），不抛错阻断执行。
+ */
+export async function fetchTbTaskRequirementDetail(input: {
+  taskId: string;
+  title?: string;
+  viewUrl?: string;
+}): Promise<BoardTaskRequirementDetail> {
+  const taskId = input.taskId.trim();
+  const fallbackTitle = (input.title || "").trim() || "（无标题任务）";
+
+  if (!getWooAuthCredentials()) {
+    return buildRequirementDetailResult({
+      provider: "tb",
+      taskId,
+      title: fallbackTitle,
+      fetched: false,
+      fields: {
+        viewUrl: input.viewUrl,
+        rawError: "未登录 WOO，无法拉取任务详情",
+      },
+      requirementBody: fallbackTitle,
+    });
+  }
+
+  try {
+    const payload = await callAuthedTool("get_task_info_authed", { taskId });
+    const root = asRecord(payload);
+    if (!root) {
+      return buildRequirementDetailResult({
+        provider: "tb",
+        taskId,
+        title: fallbackTitle,
+        fetched: false,
+        fields: { viewUrl: input.viewUrl, rawError: "详情响应为空" },
+        requirementBody: fallbackTitle,
+      });
+    }
+
+    if (root.authed === false) {
+      return buildRequirementDetailResult({
+        provider: "tb",
+        taskId,
+        title: fallbackTitle,
+        fetched: false,
+        fields: {
+          viewUrl: input.viewUrl,
+          rawError: pickString(root, ["message"]) || "登录态无效",
+        },
+        requirementBody: fallbackTitle,
+      });
+    }
+
+    if (root.found === false) {
+      return buildRequirementDetailResult({
+        provider: "tb",
+        taskId,
+        title: fallbackTitle,
+        fetched: false,
+        fields: {
+          viewUrl: input.viewUrl,
+          rawError: pickString(root, ["message"]) || "任务不存在",
+        },
+        requirementBody: fallbackTitle,
+      });
+    }
+
+    const task = asRecord(root.task) ?? root;
+    const title = pickString(task, ["taskContent", "title", "name"]) || fallbackTitle;
+    const note = pickString(task, ["note"]);
+    const remark = pickString(task, ["remark"]);
+    const risk = pickString(task, ["risk"]);
+    const taskReqPerson = pickString(task, ["taskReqPerson"]);
+    const viewUrl = pickString(task, ["recordShareUrl", "viewUrl"]) || input.viewUrl;
+
+    return buildRequirementDetailResult({
+      provider: "tb",
+      taskId,
+      title,
+      fetched: true,
+      fields: {
+        note,
+        remark,
+        risk,
+        taskReqPerson,
+        viewUrl,
+      },
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.warn("[teambtion-task] get_task_info_authed failed:", message);
+    return buildRequirementDetailResult({
+      provider: "tb",
+      taskId,
+      title: fallbackTitle,
+      fetched: false,
+      fields: {
+        viewUrl: input.viewUrl,
+        rawError: message,
+      },
+      requirementBody: fallbackTitle,
+    });
   }
 }
 

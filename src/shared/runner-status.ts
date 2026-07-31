@@ -112,6 +112,16 @@ export function shouldBypassProviderResumeAfterEmptySuccess(
   return false;
 }
 
+/**
+ * 助手本轮已明确停在「等人确认/补充」时，禁止未完成 plan 自动续跑，
+ * 否则会把「Continue executing…」当成用户续聊，越过 Phase 3–4 确认门。
+ */
+export function isAssistantAwaitingUserInput(text: string): boolean {
+  const normalized = text.replace(/\s+/g, " ").trim();
+  if (!normalized) return false;
+  return /请(?:您|你)?确认|请补充|需要(?:您|你)确认|等我确认|等待确认|确认后再|停下来等|关键问题|回复后继续|确认后继续|请先确认|补充上述|补充以上|请回答|before (?:I |we )?(?:proceed|continue|modify|write|start)|please confirm|awaiting (?:your )?confirmation|waiting for (?:your )?(?:confirm(?:ation)?|input|reply|decision)|need your (?:confirmation|input|decision)|do not (?:proceed|continue|start) until|after (?:you )?confirm/i.test(normalized);
+}
+
 export function shouldAutoContinueUnfinishedPlan(
   message: { type?: unknown; subtype?: unknown; result?: unknown; terminal_reason?: unknown },
   options: {
@@ -120,13 +130,21 @@ export function shouldAutoContinueUnfinishedPlan(
     hasUnfinishedPlan: boolean;
     retryCount: number;
     maxRetries: number;
+    /** 本轮助手正文（含 result / 最近 assistant text），用于识别「等人确认」 */
+    lastAssistantText?: string;
   },
 ): boolean {
+  const awaitingText = [
+    typeof message.result === "string" ? message.result : "",
+    options.lastAssistantText ?? "",
+  ].filter(Boolean).join("\n");
+
   return !options.backgroundActive
     && options.hasUnfinishedPlan
     && options.retryCount < options.maxRetries
     && isSuccessfulRunnerResult(message)
-    && !isEmptySuccessfulRunnerResult(message, options.hasAssistantTextActivity);
+    && !isEmptySuccessfulRunnerResult(message, options.hasAssistantTextActivity)
+    && !isAssistantAwaitingUserInput(awaitingText);
 }
 
 export function shouldSuppressRunnerErrorAfterSuccessfulResult(hasEmittedSuccessfulResult: boolean): boolean {

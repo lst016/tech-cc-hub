@@ -54,6 +54,8 @@ import {
   buildPendingFillSessionTitleHint,
   isPendingFillKind,
 } from "./task-board/build-pending-fill-prompt";
+import { injectRequirementBody } from "./task-board/inject-requirement-body";
+import type { BoardTaskRequirementDetail } from "../../electron/libs/teambtion-task/task-requirement-detail";
 
 type ProjectRef = {
   projectId: string;
@@ -555,6 +557,14 @@ export const TaskBoardPanel = memo(function TaskBoardPanel({
   const [executing, setExecuting] = useState(false);
   const executeLockRef = useRef(false);
   const [executeHint, setExecuteHint] = useState<string | null>(null);
+  const [requirementSupplement, setRequirementSupplement] = useState<{
+    title: string;
+    draft: string;
+    fetched: boolean;
+    thin: boolean;
+    error?: string;
+  } | null>(null);
+  const requirementSupplementResolverRef = useRef<((value: string | null) => void) | null>(null);
   const [pendingBind, setPendingBind] = useState<{
     project: ProjectRef;
     cwd: string;
@@ -875,6 +885,69 @@ export const TaskBoardPanel = memo(function TaskBoardPanel({
     void window.electron.invoke("shell:openExternal", url);
   }, [summary?.configGuideUrl]);
 
+  const resolveRequirementBody = useCallback(async (task: BoardTaskItem): Promise<string> => {
+    const title = (task.taskContent || "").trim() || "（无标题任务）";
+    let detail: BoardTaskRequirementDetail;
+    try {
+      detail = await window.electron.getTaskBoardTaskDetail({
+        provider,
+        task,
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      detail = {
+        provider,
+        taskId: task.taskId || "",
+        title,
+        requirementBody: title,
+        thin: true,
+        fetched: false,
+        fields: { viewUrl: task.viewUrl, rawError: message },
+      };
+    }
+
+    const baseBody = (detail.requirementBody || title).trim() || title;
+    if (!detail.thin && detail.fetched) {
+      return baseBody;
+    }
+
+    return await new Promise<string>((resolve) => {
+      if (requirementSupplementResolverRef.current) {
+        requirementSupplementResolverRef.current(null);
+      }
+      requirementSupplementResolverRef.current = (value) => {
+        requirementSupplementResolverRef.current = null;
+        setRequirementSupplement(null);
+        // 弹框里直接编辑完整需求正文；取消则沿用已拉到的内容
+        resolve((value ?? baseBody).trim() || baseBody);
+      };
+      setRequirementSupplement({
+        title: detail.title || title,
+        draft: baseBody,
+        fetched: detail.fetched,
+        thin: detail.thin,
+        error: detail.fields.rawError,
+      });
+    });
+  }, [provider]);
+
+  const handleConfirmRequirementSupplement = useCallback(() => {
+    const draft = requirementSupplement?.draft ?? "";
+    requirementSupplementResolverRef.current?.(draft);
+  }, [requirementSupplement]);
+
+  const handleSkipRequirementSupplement = useCallback(() => {
+    requirementSupplementResolverRef.current?.(null);
+  }, []);
+
+  useEffect(() => {
+    if (active) return;
+    // 切走任务 tab 时取消等待中的补充框，避免执行锁挂死
+    if (requirementSupplementResolverRef.current) {
+      requirementSupplementResolverRef.current(null);
+    }
+  }, [active]);
+
   const startTaskSession = useCallback(async (
     task: BoardTaskItem,
     workspace: ProjectWorkspaceMap,
@@ -916,6 +989,10 @@ export const TaskBoardPanel = memo(function TaskBoardPanel({
     }
 
     try {
+      setExecuteHint("正在拉取任务需求详情…");
+      const requirementBody = await resolveRequirementBody(task);
+      prompt = injectRequirementBody(prompt, requirementBody);
+
       setPendingStart(true);
       let title = titleHint;
       try {
@@ -965,7 +1042,7 @@ export const TaskBoardPanel = memo(function TaskBoardPanel({
       executeLockRef.current = false;
       setExecuting(false);
     }
-  }, [bugPendingItems, defectItems, provider, setGlobalError, setPendingStart]);
+  }, [bugPendingItems, defectItems, provider, resolveRequirementBody, setGlobalError, setPendingStart]);
 
   const startPendingFillSession = useCallback(async (
     kind: BoardPendingKind,
@@ -1042,6 +1119,9 @@ export const TaskBoardPanel = memo(function TaskBoardPanel({
   const handleExecuteSelected = useCallback(async (
     scope: "executing" | "defects" | "bug-remarks" = "executing",
   ) => {
+    // 入口即锁：避免生成标题 await 前连点两次 session.start
+    if (executeLockRef.current || executing) return;
+
     const scopeKeySet = scope === "defects"
       ? defectKeySet
       : scope === "bug-remarks"
@@ -1082,6 +1162,7 @@ export const TaskBoardPanel = memo(function TaskBoardPanel({
         || workspacePick.taskKey !== keys[0]
         || workspacePick.projectId !== projectId
       ) {
+        // 仅弹出工作区选择，不占执行锁，便于用户改选后再点执行
         setWorkspacePick({
           taskKey: keys[0],
           projectId,
@@ -1101,6 +1182,7 @@ export const TaskBoardPanel = memo(function TaskBoardPanel({
   }, [
     bugPendingKeySet,
     defectKeySet,
+    executing,
     executingKeySet,
     mapsByProjectId,
     provider,
@@ -1159,7 +1241,54 @@ export const TaskBoardPanel = memo(function TaskBoardPanel({
   if (!active) return null;
 
   return (
-    <div className="flex h-full min-h-0 w-full min-w-0 flex-col">
+    <div className="relative flex h-full min-h-0 w-full min-w-0 flex-col">
+      {requirementSupplement ? (
+        <div className="absolute inset-0 z-20 flex items-center justify-center bg-ink-900/25 p-4 backdrop-blur-[1px]">
+          <div className="flex max-h-full w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-black/8 bg-white shadow-lg">
+            <div className="shrink-0 border-b border-black/5 px-4 py-3">
+              <div className="text-[13px] font-semibold text-ink-900">补充需求信息</div>
+              <p className="mt-1 text-[11px] leading-5 text-muted">
+                {requirementSupplement.fetched
+                  ? "已拉取到的需求正文偏少，请补充验收标准、接口/表字段、文档链接等后再执行。"
+                  : "未能自动拉取完整需求，请粘贴任务描述或飞书文档要点后再执行。"}
+              </p>
+              <div className="mt-1 truncate text-[11px] text-ink-600" title={requirementSupplement.title}>
+                {requirementSupplement.title}
+              </div>
+              {requirementSupplement.error ? (
+                <div className="mt-1 text-[11px] text-error">{requirementSupplement.error}</div>
+              ) : null}
+            </div>
+            <div className="min-h-0 flex-1 overflow-auto px-4 py-3">
+              <textarea
+                value={requirementSupplement.draft}
+                onChange={(event) => setRequirementSupplement((current) => (
+                  current ? { ...current, draft: event.target.value } : current
+                ))}
+                rows={12}
+                className="w-full resize-y rounded-xl border border-black/8 bg-ink-900/[0.02] px-3 py-2 text-[12px] leading-5 text-ink-800 outline-none focus:border-accent/40"
+                placeholder="粘贴需求描述、验收标准、相关文档链接…"
+              />
+            </div>
+            <div className="flex shrink-0 items-center justify-end gap-2 border-t border-black/5 px-4 py-3">
+              <button
+                type="button"
+                onClick={handleSkipRequirementSupplement}
+                className="rounded-full border border-black/8 bg-white px-3 py-1.5 text-[11px] font-medium text-ink-700 hover:bg-ink-900/[0.03]"
+              >
+                跳过，仅用当前内容
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmRequirementSupplement}
+                className="rounded-full border border-accent/30 bg-accent/10 px-3 py-1.5 text-[11px] font-medium text-accent hover:bg-accent/15"
+              >
+                确认并执行
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
       <div className="flex shrink-0 items-center justify-between gap-2 border-b border-black/5 px-4 py-3">
         <div className="flex min-w-0 items-center gap-2">
           <ListChecks className="h-4 w-4 shrink-0 text-accent" />

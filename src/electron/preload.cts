@@ -277,6 +277,8 @@ electron.contextBridge.exposeInMainWorld("electron", {
         ipcInvoke("teambtion-task:summary"),
     getTaskBoardSummary: (input) =>
         ipcInvoke("task-board:summary", input),
+    getTaskBoardTaskDetail: (input) =>
+        ipcInvoke("task-board:task-detail", input),
     listTeambtionProjectMaps: (input) =>
         ipcInvoke("teambtion-task:project-map:list", input),
     listTaskBoardProjectBindings: () =>

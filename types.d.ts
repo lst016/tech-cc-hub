@@ -386,6 +386,7 @@ type EventPayloadMapping = {
         "annotations:remove": boolean;
         "teambtion-task:summary": import("./src/electron/libs/teambtion-task/ipc-handlers").TbTaskSummaryPayload;
         "task-board:summary": import("./src/electron/libs/teambtion-task/task-board-types").BoardTaskSummary;
+        "task-board:task-detail": import("./src/electron/libs/teambtion-task/task-requirement-detail").BoardTaskRequirementDetail;
         "teambtion-task:project-map:list": import("./src/electron/libs/teambtion-task/project-workspace-map-store").ProjectWorkspaceMap[];
         "task-board:project-bindings:list": import("./src/electron/libs/teambtion-task/project-workspace-map-store").ProjectBindingView[];
         "teambtion-task:project-map:upsert": import("./src/electron/libs/teambtion-task/project-workspace-map-store").ProjectWorkspaceMap;
@@ -516,6 +517,7 @@ interface Window {
         annotationsRemove: (id: string) => Promise<boolean>;
         getTeambtionTaskSummary: () => Promise<import("./src/electron/libs/teambtion-task/ipc-handlers").TbTaskSummaryPayload>;
         getTaskBoardSummary: (input?: import("./src/electron/libs/teambtion-task/ipc-handlers").TaskBoardSummaryInput) => Promise<import("./src/electron/libs/teambtion-task/task-board-types").BoardTaskSummary>;
+        getTaskBoardTaskDetail: (input: import("./src/electron/libs/teambtion-task/ipc-handlers").TaskBoardTaskDetailInput) => Promise<import("./src/electron/libs/teambtion-task/task-requirement-detail").BoardTaskRequirementDetail>;
         listTeambtionProjectMaps: (input?: import("./src/electron/libs/teambtion-task/ipc-handlers").TaskBoardMapListInput) => Promise<import("./src/electron/libs/teambtion-task/project-workspace-map-store").ProjectWorkspaceMap[]>;
         listTaskBoardProjectBindings: () => Promise<import("./src/electron/libs/teambtion-task/project-workspace-map-store").ProjectBindingView[]>;
         upsertTeambtionProjectMap: (input: import("./src/electron/libs/teambtion-task/project-workspace-map-store").ProjectWorkspaceMapInput) => Promise<import("./src/electron/libs/teambtion-task/project-workspace-map-store").ProjectWorkspaceMap>;

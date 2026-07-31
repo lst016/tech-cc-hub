@@ -36,8 +36,10 @@ export function buildFeishuProjectWorkflowPrompt(input: {
     "- **跳过** Phase 5–7 中批量新建工作项、IM 汇报等与本任务无关的步骤",
     "- 状态/字段回写优先使用已配置的**飞书项目官方 MCP**（`FeishuProjectMcp` / `update_field`、`add_comment`、`transition_state`、`transition_node`）；不可用时给出草稿并说明未回写",
     "- **不要**调用 Teambition / teambtion-task 的 `_authed` 回写工具",
-    "- **必须执行**：需求理解 → 项目代码分析 → 功能清单（在对话中向我确认）→ Phase 8–12（项目定位、`ai-change-logs/` 归档、改代码、自测）",
+    "- **必须执行**：Phase 1 需求理解 → **Phase 2 项目代码分析（含 docs/）** → Phase 3–4 功能清单（对话确认）→ Phase 8–12（项目定位、`ai-change-logs/` 归档、改代码、自测）",
+    "- **Phase 2 不可跳过**：先读 skill `project-docs-generator`；若 `backend_root/docs/` 不存在，必须生成完整 9 章项目文档后再做文件级影响评估；已存在则复用，勿假装已生成",
     "- Phase 9 修改日志不可跳过；落在 `backend_root/ai-change-logs/`",
+    "- 若本机已安装 `workflow-doc-to-code-v2`，优先读取并遵循其 SKILL.md",
     "",
     "## 飞书项目工作项",
     `- work_item_id: ${taskId}`,
@@ -54,9 +56,10 @@ export function buildFeishuProjectWorkflowPrompt(input: {
     nodeName ? `${title}（当前节点：${nodeName}）` : title,
     "",
     "## 期望你的第一步",
-    "1. 确认工作区与技术栈（产出精简 project_info）",
-    "2. 给出功能清单 + 文件级影响评估",
-    "3. 停下来等我确认后再改代码",
+    "1. 确认工作区与技术栈（产出含 workspace_root / backend_root 的 project_info）",
+    "2. 检查 `backend_root/docs/`：缺失则按 `project-docs-generator` 生成 9 章文档；已有则说明复用路径",
+    "3. 给出功能清单 + 基于 docs/ 与代码的文件级影响评估",
+    "4. 停下来等我确认后再改代码",
   ].join("\n");
 }
 

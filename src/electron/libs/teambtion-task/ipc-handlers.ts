@@ -5,8 +5,8 @@
 // -----------------------------------------------------------------------------
 
 import { ipcMainHandle } from "../../util.js";
-import { fetchTbTaskSummary, resetTbMcpClient, TbAuthError } from "./tb-mcp-client.js";
-import { fetchFeishuProjectTaskSummary } from "./fp-mcp-client.js";
+import { fetchTbTaskSummary, fetchTbTaskRequirementDetail, resetTbMcpClient, TbAuthError } from "./tb-mcp-client.js";
+import { fetchFeishuProjectTaskSummary, fetchFeishuTaskRequirementDetail } from "./fp-mcp-client.js";
 import { onWooAuthCredentialsChanged } from "../woo/woo-auth-accessor.js";
 import {
   getProjectWorkspaceMapStore,
@@ -18,9 +18,14 @@ import {
 } from "./project-workspace-map-store.js";
 import {
   TB_BOARD_CAPABILITIES,
+  type BoardTaskItem,
   type BoardTaskSummary,
   type TaskBoardProvider,
 } from "./task-board-types.js";
+import {
+  buildRequirementDetailResult,
+  type BoardTaskRequirementDetail,
+} from "./task-requirement-detail.js";
 
 /** @deprecated 兼容旧调用方；新代码用 BoardTaskSummary */
 export type TbTaskSummaryPayload = Omit<BoardTaskSummary, "provider" | "capabilities" | "needsConfigGuide" | "configGuideUrl"> & {
@@ -36,6 +41,11 @@ export type TbTaskSummaryPayload = Omit<BoardTaskSummary, "provider" | "capabili
 
 export type TaskBoardSummaryInput = {
   provider?: TaskBoardProvider;
+};
+
+export type TaskBoardTaskDetailInput = {
+  provider?: TaskBoardProvider;
+  task: BoardTaskItem;
 };
 
 export type TaskBoardMapListInput = {
@@ -99,6 +109,43 @@ async function fetchBoardSummary(provider: TaskBoardProvider): Promise<BoardTask
   }
 }
 
+async function fetchBoardTaskDetail(input: TaskBoardTaskDetailInput): Promise<BoardTaskRequirementDetail> {
+  const provider = input.provider === "feishu-project" ? "feishu-project" : "tb";
+  const task = input.task;
+  const taskId = (task.taskId || "").trim();
+  const title = (task.taskContent || "").trim() || "（无标题任务）";
+
+  if (!taskId) {
+    return buildRequirementDetailResult({
+      provider,
+      taskId: "",
+      title,
+      fetched: false,
+      fields: {
+        viewUrl: task.viewUrl,
+        rawError: "缺少 taskId，无法拉取详情",
+      },
+      requirementBody: title,
+    });
+  }
+
+  if (provider === "feishu-project") {
+    return await fetchFeishuTaskRequirementDetail({
+      taskId,
+      title,
+      projectId: task.projectId,
+      sourceTypeKey: task.sourceTypeKey,
+      viewUrl: task.viewUrl,
+    });
+  }
+
+  return await fetchTbTaskRequirementDetail({
+    taskId,
+    title,
+    viewUrl: task.viewUrl,
+  });
+}
+
 export function registerTeambtionTaskIpcHandlers(): void {
   // 兼容旧 API：仅 TB
   ipcMainHandle("teambtion-task:summary", async (): Promise<TbTaskSummaryPayload> => {
@@ -110,6 +157,13 @@ export function registerTeambtionTaskIpcHandlers(): void {
     async (_event: unknown, input?: TaskBoardSummaryInput): Promise<BoardTaskSummary> => {
       const provider = input?.provider === "feishu-project" ? "feishu-project" : "tb";
       return await fetchBoardSummary(provider);
+    },
+  );
+
+  ipcMainHandle(
+    "task-board:task-detail",
+    async (_event: unknown, input: TaskBoardTaskDetailInput): Promise<BoardTaskRequirementDetail> => {
+      return await fetchBoardTaskDetail(input ?? { task: {} });
     },
   );
 
