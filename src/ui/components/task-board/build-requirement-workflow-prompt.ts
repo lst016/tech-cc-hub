@@ -29,9 +29,10 @@ export function buildRequirementWorkflowPrompt(input: {
     "- 不要切换到其他仓库目录；`project_info.workspace_root` / `backend_root` 均基于此目录解析",
     "- **跳过** Phase 5–7（需求人确认、批量创建飞书项目工作项、IM 汇报）",
     "- **跳过** Phase 13–14 中依赖飞书项目的状态回写；完成后在本会话直接汇报结果与风险",
-    "- **必须执行**：需求理解 → 项目代码分析 → 功能清单（在对话中向我确认）→ Phase 8–12（项目定位、`ai-change-logs/` 归档、改代码、自测）",
+    "- **必须执行**：Phase 1 需求理解 → **Phase 2 项目代码分析（含 docs/）** → Phase 3–4 功能清单（对话确认）→ Phase 8–12（项目定位、`ai-change-logs/` 归档、改代码、自测）",
+    "- **Phase 2 不可跳过**：先读 skill `project-docs-generator`；若 `backend_root/docs/` 不存在，必须生成完整 9 章项目文档后再做文件级影响评估；已存在则复用，勿假装已生成",
     "- Phase 9 修改日志不可跳过；落在 `backend_root/ai-change-logs/`",
-    "- 若本机已安装该 skill，优先读取并遵循其 SKILL.md；若未安装，按上述阶段自行落地，不要阻塞等待飞书",
+    "- 若本机已安装 `workflow-doc-to-code-v2`，优先读取并遵循其 SKILL.md；若未安装，按上述阶段自行落地，不要阻塞等待飞书",
     "",
     "## Teambition 任务",
     `- taskId: ${task.taskId || "—"}`,
@@ -46,9 +47,10 @@ export function buildRequirementWorkflowPrompt(input: {
     title,
     "",
     "## 期望你的第一步",
-    "1. 确认工作区与技术栈（产出精简 project_info）",
-    "2. 给出功能清单 + 文件级影响评估",
-    "3. 停下来等我确认后再改代码",
+    "1. 确认工作区与技术栈（产出含 workspace_root / backend_root 的 project_info）",
+    "2. 检查 `backend_root/docs/`：缺失则按 `project-docs-generator` 生成 9 章文档；已有则说明复用路径",
+    "3. 给出功能清单 + 基于 docs/ 与代码的文件级影响评估",
+    "4. 停下来等我确认后再改代码",
   ];
   return lines.join("\n");
 }

@@ -510,13 +510,13 @@ export const BUILTIN_MCP_SERVERS: readonly BuiltinMcpServerDefinition[] = [
     envKeys: [],
     enabled: false,
     iconKey: "list",
-    description: "Teambtion 任务面板开关。启用后在右侧栏显示「任务」页，用于查看今日截止、逾期与待填项；当前版本不向 Agent 暴露工具。",
+    description: "任务面板开关。启用后在右侧栏显示「任务」页，支持 Teambition 与飞书项目双数据源；当前版本不向 Agent 暴露工具。",
     iconClassName: "border-orange-500/15 bg-orange-50 text-orange-700",
-    highlights: ["任务栏", "今日截止", "WOO 登录"],
+    highlights: ["任务栏", "双数据源", "工作区映射"],
     toolGroups: [
       {
         title: "任务面板",
-        summary: "仅控制右侧「任务」栏显隐；数据由主进程连接 Teambtion MCP 拉取，不向 Agent 暴露工具。",
+        summary: "仅控制右侧「任务」栏显隐；数据由主进程连接 Teambition / 飞书项目 MCP 拉取，不向 Agent 暴露工具。",
         tools: [],
       },
     ],

@@ -114,6 +114,28 @@ test("an empty success never enters unfinished-plan auto continuation", () => {
     ),
     false,
   );
+  assert.equal(
+    shouldAutoContinueUnfinishedPlan(
+      {
+        type: "result",
+        subtype: "success",
+        terminal_reason: "completed",
+        result: "请确认以上关键问题后再继续 Phase 8-12",
+      },
+      common,
+    ),
+    false,
+  );
+  assert.equal(
+    shouldAutoContinueUnfinishedPlan(
+      { type: "result", subtype: "success", terminal_reason: "completed", result: "plan updated" },
+      {
+        ...common,
+        lastAssistantText: "Please confirm the scope before I proceed to code changes.",
+      },
+    ),
+    false,
+  );
 });
 
 test("the latest empty success breaks provider resume until a later terminal result", () => {

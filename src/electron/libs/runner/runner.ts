@@ -29,6 +29,7 @@ import {
   shouldSuppressRunnerErrorAfterSuccessfulResult,
 } from "../../../shared/runner-status.js";
 import {
+  extractAssistantPlainText,
   getVisibleTerminalResultText,
   hasAssistantTextActivity,
   updateAwaitingVisiblePostToolResponse,
@@ -742,7 +743,7 @@ const PLAN_OUTPUT_FORMAT_SCHEMA = {
 
 const MAX_UNFINISHED_PLAN_AUTO_RETRIES = 3;
 const UNFINISHED_PLAN_CONTINUATION_PROMPT =
-  "The current task plan still has unfinished steps. Continue executing the remaining work now, run the required verification, and update the plan before returning a final result. Do not ask the user to say continue unless a concrete decision or missing input is required.";
+  "The current task plan still has unfinished steps. Continue executing only if you are not currently waiting for the user's confirmation, decision, or missing requirement details. If your previous message asked the user to confirm or provide input, stop now and wait — do not assume they said continue.";
 
 function buildVisibleAssistantMessage(sessionId: string, text: string, model?: string): SDKMessage {
   return {
@@ -833,6 +834,7 @@ export async function runClaude(options: RunnerOptions): Promise<RunnerHandle> {
   let foregroundTurnPending = true;
   let activeBackgroundTerminalReason: string | undefined;
   let observedAssistantTextActivity = false;
+  let lastAssistantPlainText = "";
   let awaitingVisiblePostToolResponse = false;
   let unfinishedPlanAutoRetries = 0;
   let figmaRestAuthFailureSeen = false;
@@ -882,6 +884,7 @@ export async function runClaude(options: RunnerOptions): Promise<RunnerHandle> {
     foregroundTurnPending = true;
     backgroundLifecycle.beginTurn();
     observedAssistantTextActivity = false;
+    lastAssistantPlainText = "";
     awaitingVisiblePostToolResponse = false;
     unfinishedPlanAutoRetries = 0;
     figmaSvgAssetSeen = false;
@@ -1702,6 +1705,8 @@ export async function runClaude(options: RunnerOptions): Promise<RunnerHandle> {
         const completeBackgroundAfterMessage = backgroundLevelTransition.completed;
         if (hasAssistantTextActivity(message)) {
           observedAssistantTextActivity = true;
+          const plain = extractAssistantPlainText(message);
+          if (plain) lastAssistantPlainText = plain;
         }
         awaitingVisiblePostToolResponse = updateAwaitingVisiblePostToolResponse(
           awaitingVisiblePostToolResponse,
@@ -1807,9 +1812,11 @@ export async function runClaude(options: RunnerOptions): Promise<RunnerHandle> {
             hasUnfinishedPlan,
             retryCount: unfinishedPlanAutoRetries,
             maxRetries: MAX_UNFINISHED_PLAN_AUTO_RETRIES,
+            lastAssistantText: lastAssistantPlainText,
           })) {
             unfinishedPlanAutoRetries += 1;
             observedAssistantTextActivity = false;
+            lastAssistantPlainText = "";
             console.warn("[runner][unfinished-plan-auto-retry]", {
               sessionId: session.id,
               retry: unfinishedPlanAutoRetries,

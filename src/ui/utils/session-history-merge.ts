@@ -24,10 +24,26 @@ function getMessageStableKey(message: StreamMessage): string {
 export function mergeMessages(olderMessages: StreamMessage[], newerMessages: StreamMessage[]): StreamMessage[] {
   const merged: StreamMessage[] = [];
   const seen = new Set<string>();
+  const userPromptTextsWithHistoryId = new Set<string>();
+
+  for (const message of [...olderMessages, ...newerMessages]) {
+    if (message.type === "user_prompt" && message.historyId && typeof message.prompt === "string") {
+      userPromptTextsWithHistoryId.add(message.prompt);
+    }
+  }
 
   for (const message of [...olderMessages, ...newerMessages]) {
     const key = getMessageStableKey(message);
     if (seen.has(key)) {
+      continue;
+    }
+    // 直播 stream.user_prompt 偶发缺 historyId 时，避免与已入库同文案再拼出第二条
+    if (
+      message.type === "user_prompt"
+      && !message.historyId
+      && typeof message.prompt === "string"
+      && userPromptTextsWithHistoryId.has(message.prompt)
+    ) {
       continue;
     }
     seen.add(key);
