@@ -153,6 +153,10 @@ function clearDesktopUnreadBadge(): void {
 }
 
 function refreshDesktopUnreadBadge(): void {
+  if (process.platform === "darwin") {
+    app.dock?.setBadge(formatUnreadBadgeCount(unreadDesktopNotificationCount));
+    return;
+  }
   if (process.platform !== "win32") return;
   for (const window of BrowserWindow.getAllWindows()) {
     applyDesktopUnreadBadgeToWindow(window);

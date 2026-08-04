@@ -99,11 +99,12 @@ test("desktop unread badge is a valid 16px RGBA PNG", () => {
   assert.ok(imageData.some((value, index) => index % 65 !== 0 && value === 255));
 });
 
-test("desktop notification lifecycle increments the taskbar badge and clears it on focus", () => {
+test("desktop notification lifecycle updates platform unread badges and clears them on focus", () => {
   const source = readFileSync("src/electron/libs/desktop-notifications.ts", "utf8");
 
   assert.match(source, /rememberDedupeKey\(intent\.dedupeKey\);\s*incrementDesktopUnreadBadge\(\);/s);
   assert.match(source, /window\.on\("focus", clearDesktopUnreadBadge\)/);
+  assert.match(source, /process\.platform === "darwin"[\s\S]*?app\.dock\?\.setBadge\(formatUnreadBadgeCount\(unreadDesktopNotificationCount\)\);/);
   assert.match(source, /window\.setOverlayIcon\(/);
 });
 
