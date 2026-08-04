@@ -69,6 +69,49 @@ Passed. Visual-verdict score: 95/100. The remaining routing differences are a sl
 
 final result: passed
 
+---
+
+# Design QA: OpenConnector independent column scrolling
+
+## Comparison target
+
+- Source visual truth: `C:/Users/LUSHEN~1/AppData/Local/Temp/codex-clipboard-d772b8f1-6431-48cf-8719-9d37920cad86.png`.
+- Updated implementation capture: `D:/tool/tech-cc-hub/.tmp/connector-scroll-after.png`.
+- Full-view comparison evidence: the source and implementation were opened together in one comparison input after the desktop render was captured.
+- Focused evidence: the provider-list scrollbar is visible inside the left column in the implementation capture; runtime measurements confirm it is the only scrolling ancestor affected by the test scroll.
+
+## Viewport and state
+
+- Source pixels: 1360 x 1024; supplied desktop crop, density not declared.
+- Implementation screenshot: 2038 x 1079 physical pixels from a 1630 x 863 CSS-pixel Electron viewport at approximately 1.25 device scale.
+- State: authenticated OpenConnector catalog with 1244 providers, 12 connected services, 1232 available services, one attention item, and a provider detail visible.
+- Normalization: compared the connector-center content region rather than the outer settings sidebar because the source is cropped to that region. Provider selection differs, but the master/detail and scroll state are equivalent for this check.
+
+## Required fidelity surfaces
+
+- Fonts and typography: passed; no typography styles changed and headings, counts, labels, and card text remain unclipped.
+- Spacing and layout rhythm: passed; the header and filter block stay fixed while the provider list uses the remaining height. The empty settings footer no longer reserves space.
+- Colors and visual tokens: passed; existing neutral panels, orange accent, borders, radii, and semantic states are unchanged.
+- Image quality and asset fidelity: passed; provider logos continue to use the upstream assets and no placeholders or handcrafted graphics were introduced.
+- Copy and content: passed; the corrected OpenConnector branding remains visible and catalog counts match the source state.
+
+## Findings and comparison history
+
+- Earlier P1: the settings content section owned `overflow-y-auto` while the connector page forced `min-height: 720px`, so the entire settings page scrolled before the provider list could own scrolling.
+- Fix: disable outer overflow for the connector page, replace the forced minimum height with `h-full min-h-0`, keep both master and detail columns as independent `overflow-y-auto overscroll-contain` regions, reserve scrollbar gutters, and omit the empty footer.
+- Post-fix evidence: body, settings section, and connector root all remained at `scrollTop = 0`; the provider list moved to `scrollTop = 720`. Its measured viewport was 590px high against 94,560px of content containing 1,244 provider cards.
+- No actionable P0, P1, or P2 findings remain for the requested scroll behavior.
+
+## Interaction checks
+
+- Left provider-list scroll: passed.
+- Global/body scroll isolation: passed.
+- Settings-section scroll isolation: passed.
+- Right detail independent overflow: passed by computed layout; current selected detail did not require scrolling.
+- Production build and targeted ESLint: passed.
+
+final result: passed
+
 # Design QA — Workspace action menu
 
 ## Scope and evidence

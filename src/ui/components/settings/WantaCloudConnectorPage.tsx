@@ -229,7 +229,7 @@ export function WantaCloudConnectorPage() {
 
   if (!authenticated) {
     return (
-      <div className="flex min-h-[720px] flex-1 items-center justify-center rounded-2xl border border-[#E5E6EB] bg-[#F7F8FA] p-8">
+      <div className="flex h-full min-h-0 flex-1 items-center justify-center rounded-2xl border border-[#E5E6EB] bg-[#F7F8FA] p-8">
         <div className="w-full max-w-2xl rounded-2xl border border-[#E5E6EB] bg-white p-8 text-center shadow-sm">
           <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-[#FFF2E8] text-[#D4743F]"><LogIn className="h-7 w-7" /></div>
           <h2 className="mt-5 text-xl font-semibold text-[#1D2129]">登录 OpenConnector</h2>
@@ -245,7 +245,7 @@ export function WantaCloudConnectorPage() {
   }
 
   return (
-    <div className="flex min-h-[720px] flex-1 flex-col overflow-hidden rounded-2xl border border-[#E5E6EB] bg-white shadow-sm">
+    <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-[#E5E6EB] bg-white shadow-sm">
       <header className="flex shrink-0 items-center justify-between gap-4 border-b border-[#E5E6EB] bg-[#F8F9FB] px-5 py-3.5">
         <div className="min-w-0">
           <h1 className="truncate text-base font-semibold text-[#1D2129]">连接器中心</h1>
@@ -299,7 +299,7 @@ export function WantaCloudConnectorPage() {
               </div>
               <p className="text-xs text-[#86909C]">{providers.length} 个平台 · {catalog?.apps.length ?? 0} 个已连接账号</p>
             </div>
-            <div className="min-h-0 flex-1 overflow-y-auto p-3">
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3 [scrollbar-gutter:stable]">
               {catalogBusy && !catalog ? <LoadingState label="正在读取 OpenConnector 目录…" compact /> : null}
               {!catalogBusy && providers.length === 0 ? <div className="py-20 text-center text-sm text-[#86909C]">没有匹配的平台</div> : null}
               <div className="grid gap-2">
@@ -320,7 +320,7 @@ export function WantaCloudConnectorPage() {
             </div>
           </aside>
 
-          <main className="min-h-0 overflow-y-auto p-5">
+          <main className="min-h-0 overflow-y-auto overscroll-contain p-5 [scrollbar-gutter:stable]">
             {error ? <ErrorNotice message={error} /> : null}
             {selectedProvider ? (
               <ProviderDetailPane

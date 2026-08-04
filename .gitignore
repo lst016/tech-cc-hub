@@ -12,6 +12,7 @@ dist
 dist-react
 dist-electron
 dist-test
+/dist-rebuild-*/
 /resources/openconnector/
 *.local
 *.db

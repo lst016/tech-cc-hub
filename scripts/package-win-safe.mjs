@@ -310,15 +310,21 @@ function createStableOutputs() {
       outputs.push(stableExe);
     }
 
+    // Preserve the installer before creating the much larger unpacked archive,
+    // so a later archive failure cannot leave us without a portable artifact.
+    const portableZip = path.join(distDir, `tech-cc-hub-win-x64-${stamp}.zip`);
+    if (existsSync(stableExe)) {
+      rmSync(portableZip, { force: true });
+      if (makeZipFromFile(stableExe, portableZip)) {
+        outputs.push(portableZip);
+      }
+    }
+
     const unpackedZip = path.join(distDir, `tech-cc-hub-win-unpacked-${stamp}.zip`);
     if (hasUnpackedArtifact()) {
       rmSync(unpackedZip, { force: true });
       if (makeZipFromDir(unpackedPath, unpackedZip)) {
         outputs.push(unpackedZip);
-      }
-      const portableZip = path.join(distDir, `tech-cc-hub-win-x64-${stamp}.zip`);
-      if (exePath && makeZipFromFile(exePath, portableZip)) {
-        outputs.push(portableZip);
       }
     }
   }
