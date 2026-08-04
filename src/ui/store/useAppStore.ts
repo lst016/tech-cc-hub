@@ -1068,7 +1068,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       }
 
       case "session.status": {
-        const { sessionId, status, title, cwd, model, configProfileId, executionMode, reasoningMode, permissionMode, slashCommands } = event.payload;
+        const { sessionId, status, title, cwd, model, configProfileId, executionMode, reasoningMode, permissionMode, slashCommands, activate } = event.payload;
         const isNewSession = !state.sessions[sessionId];
         set((state) => {
           const existing = state.sessions[sessionId] ?? createSession(sessionId);
@@ -1101,12 +1101,12 @@ export const useAppStore = create<AppState>((set, get) => ({
           };
         });
 
-        if (state.pendingStart) {
+        if (state.pendingStart && activate !== false) {
           get().setActiveSessionId(sessionId);
           set({ pendingStart: false, showStartModal: false });
         }
 
-        if (isNewSession) {
+        if (isNewSession && activate !== false) {
           get().setActiveSessionId(sessionId);
         }
 

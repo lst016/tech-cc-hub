@@ -11,7 +11,8 @@ export type BuiltinMcpServerName =
   | "tech-cc-hub-knowledge"
   | "tech-cc-hub-woo"
   | "tech-cc-hub-image"
-  | "tech-cc-hub-task";
+  | "tech-cc-hub-task"
+  | "tech-cc-hub-dbmanage";
 
 export type BuiltinMcpIconKey =
   | "activity"
@@ -499,6 +500,42 @@ export const BUILTIN_MCP_SERVERS: readonly BuiltinMcpServerDefinition[] = [
       "Image generation cost rule: 未获得明确生成/编辑意图时，不主动产生付费图片请求；默认生成 1 张，单次最多 4 张。429 不自动重试。",
       "Image generation output rule: 生成成功后在最终回答中简短说明结果（模型、尺寸、张数、本地路径），不复制 base64。工具结果已落盘，路径会自动渲染为图片卡片。",
       "Image generation unconfigured rule: 工具返回 NOT_CONFIGURED 时，提示用户到 设置 → 模型路由 → 生图模型 配置一个支持 OpenAI Images 兼容接口的模型；返回 UNSUPPORTED_PROVIDER 时说明 Codex OAuth 不能替代标准 Image API Key。",
+    ],
+  },
+  {
+    name: "tech-cc-hub-dbmanage",
+    category: "planning",
+    type: "builtin",
+    command: "builtin",
+    args: [],
+    envKeys: [],
+    enabled: false,
+    iconKey: "activity",
+    description: "DBM StarRocks 游戏数据查询。复用 BrowserView 登录态执行受控只读 SQL，并在不暴露 token 的前提下检查会话保活。",
+    iconClassName: "border-cyan-500/15 bg-cyan-50 text-cyan-700",
+    highlights: ["StarRocks", "只读查询", "BrowserView 登录态"],
+    workflow: [
+      { label: "检查", description: "DBM 登录态" },
+      { label: "校验", description: "只读 SQL" },
+      { label: "执行", description: "submit/poll" },
+      { label: "脱敏", description: "安全结果" },
+    ],
+    toolGroups: [
+      {
+        title: "DBM 游戏数据查询",
+        summary: "使用当前 DBM SQL Lab 的登录态；不输出 token，自动过滤凭据列并掩码常见 PII。",
+        tools: [
+          { name: "dbm_session_status", description: "校验当前 DBM SQL Lab 登录态，不返回 token。" },
+          { name: "dbm_query", description: "执行一条已确认表/字段口径的 SELECT/WITH SQL；仅支持单条只读查询。" },
+          { name: "dbm_session_keepalive", description: "访问 DBM 鉴权端点以验证当前 BrowserView 登录态，不自动登录或刷新页面。" },
+        ],
+      },
+    ],
+    promptHints: [
+      "DBM data rule: 用户需要游戏数据查询时，先使用 mcp__tech-cc-hub-dbmanage__dbm_session_status 确认当前 DBM SQL Lab 登录态。未登录时提示用户在 BrowserView 登录；不要索取、回显或存储 token。",
+      "DBM SQL rule: 只有表、字段和业务口径已在数据字典或由用户明确指定时，才调用 mcp__tech-cc-hub-dbmanage__dbm_query。物理表必须带库名；只允许单条 SELECT/WITH，不允许 DDL/DML。",
+      "DBM privacy rule: 不要请求、展示或导出 token/password/secret 等凭据列；工具会自动掩码常见手机号、邮箱和证件字段。",
+      "DBM keepalive rule: 长流程中如需确认会话仍有效，可调用 mcp__tech-cc-hub-dbmanage__dbm_session_keepalive；它不会自动登录或刷新页面。",
     ],
   },
   {

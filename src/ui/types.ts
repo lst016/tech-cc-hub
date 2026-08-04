@@ -244,7 +244,7 @@ export type ChannelRuntimeConfig = {
   items: Partial<Record<ChannelProviderId, ChannelConnectionConfig>>;
 };
 
-export type SettingsPageId = "profiles" | "channels" | "plugins" | "mcp" | "global-json" | "skills" | "agent-rules" | "system-maintenance" | "about";
+export type SettingsPageId = "profiles" | "connectors" | "channels" | "plugins" | "mcp" | "global-json" | "skills" | "agent-rules" | "system-maintenance" | "about";
 
 export type RuntimeOverrides = {
   model?: string;
@@ -368,7 +368,7 @@ export type ServerEvent =
   | { type: "model.catalog.updated"; payload: { addedModels: Array<{ profileId: string; profileName: string; modelName: string; model: ApiModelConfigProfile }>; syncedAt: number } }
   | { type: "stream.user_prompt"; payload: { sessionId: string; prompt: string; attachments?: PromptAttachment[]; capturedAt?: number; historyId?: string } }
   | { type: "session.append.result"; payload: { sessionId: string; requestId: string; success: boolean; error?: string } }
-  | { type: "session.status"; payload: { sessionId: string; status: SessionStatus; title?: string; cwd?: string; model?: string; configProfileId?: string; executionMode?: SessionExecutionMode; reasoningMode?: RuntimeReasoningMode; permissionMode?: RuntimePermissionMode; error?: string; slashCommands?: string[]; backgroundActive?: boolean; terminalReason?: string } }
+  | { type: "session.status"; payload: { sessionId: string; status: SessionStatus; title?: string; cwd?: string; model?: string; configProfileId?: string; executionMode?: SessionExecutionMode; reasoningMode?: RuntimeReasoningMode; permissionMode?: RuntimePermissionMode; error?: string; slashCommands?: string[]; backgroundActive?: boolean; terminalReason?: string; activate?: boolean } }
   | { type: "btw.thread.created"; payload: { threadId: string; parentSessionId: string; title: string; status: SessionStatus; cwd?: string; model?: string; configProfileId?: string; reasoningMode?: RuntimeReasoningMode; permissionMode?: RuntimePermissionMode; createdAt: number; updatedAt: number } }
   | { type: "btw.thread.status"; payload: { threadId: string; status: SessionStatus; title?: string; model?: string; configProfileId?: string; reasoningMode?: RuntimeReasoningMode; permissionMode?: RuntimePermissionMode; error?: string; updatedAt: number; backgroundActive?: boolean; terminalReason?: string } }
   | { type: "btw.stream.message"; payload: { threadId: string; message: StreamMessage } }

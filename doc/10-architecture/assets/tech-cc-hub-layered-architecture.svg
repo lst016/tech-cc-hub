@@ -1,0 +1,347 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1180" viewBox="0 0 1920 1180" role="img" aria-labelledby="title desc">
+  <title id="title">tech-cc-hub 分层技术架构</title>
+  <desc id="desc">展示 tech-cc-hub 的接入层、应用工作台层、领域与执行层、基础设施层，以及 P0 到 P4 的演进路线。</desc>
+  <defs>
+    <linearGradient id="pageBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FBFCFF"/>
+      <stop offset="1" stop-color="#F3F5FA"/>
+    </linearGradient>
+    <linearGradient id="headerAccent" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#4C4676"/>
+      <stop offset="1" stop-color="#2E294F"/>
+    </linearGradient>
+    <linearGradient id="roadmapBg" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#FFF7E5"/>
+      <stop offset="1" stop-color="#F6F1FF"/>
+    </linearGradient>
+    <filter id="shadow" x="-15%" y="-15%" width="130%" height="140%">
+      <feDropShadow dx="0" dy="6" stdDeviation="8" flood-color="#202036" flood-opacity="0.10"/>
+    </filter>
+    <filter id="softShadow" x="-10%" y="-10%" width="120%" height="130%">
+      <feDropShadow dx="0" dy="3" stdDeviation="4" flood-color="#202036" flood-opacity="0.08"/>
+    </filter>
+    <style>
+      .font { font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", Arial, sans-serif; }
+      .title { font-size: 38px; font-weight: 700; fill: #25243A; letter-spacing: 1px; }
+      .subtitle { font-size: 17px; font-weight: 400; fill: #6A6A7B; }
+      .badge { font-size: 13px; font-weight: 700; fill: #4A456D; letter-spacing: .5px; }
+      .layer-name { font-size: 23px; font-weight: 700; fill: #29283A; }
+      .layer-note { font-size: 15px; font-weight: 400; fill: #6A6A7B; }
+      .layer-index { font-size: 13px; font-weight: 700; fill: #858397; letter-spacing: 1.4px; }
+      .card-title-light { font-size: 18px; font-weight: 700; fill: #FFFFFF; }
+      .card-title-dark { font-size: 18px; font-weight: 700; fill: #302E39; }
+      .card-note-light { font-size: 12px; font-weight: 400; fill: #DCD9EF; }
+      .chip { font-size: 14px; font-weight: 500; fill: #3B3946; }
+      .chip-small { font-size: 13px; font-weight: 500; fill: #3B3946; }
+      .base-title { font-size: 18px; font-weight: 700; fill: #153D37; }
+      .base-note { font-size: 12px; font-weight: 500; fill: #30645C; }
+      .road-stage { font-size: 14px; font-weight: 800; fill: #FFFFFF; }
+      .road-title { font-size: 15px; font-weight: 700; fill: #343143; }
+      .road-note { font-size: 12px; font-weight: 500; fill: #696678; }
+      .footer { font-size: 12px; font-weight: 500; fill: #88869A; }
+    </style>
+  </defs>
+
+  <rect width="1920" height="1180" fill="url(#pageBg)"/>
+  <rect x="34" y="28" width="1852" height="1124" rx="28" fill="#FFFFFF" stroke="#E8E9F0"/>
+
+  <!-- Header -->
+  <g class="font">
+    <rect x="72" y="64" width="12" height="70" rx="6" fill="url(#headerAccent)"/>
+    <text x="110" y="96" class="title">TECH-CC-HUB · 分层技术架构</text>
+    <text x="110" y="127" class="subtitle">Woo 统一身份｜飞书主交互｜内部系统协同｜内部后台与官网接入</text>
+
+    <g transform="translate(1270 70)">
+      <rect width="142" height="34" rx="17" fill="#F0EEFA"/>
+      <text x="71" y="22" text-anchor="middle" class="badge">WOO IDENTITY</text>
+    </g>
+    <g transform="translate(1426 70)">
+      <rect width="174" height="34" rx="17" fill="#EEF7F5"/>
+      <text x="87" y="22" text-anchor="middle" class="badge">LARK-CENTERED</text>
+    </g>
+    <g transform="translate(1614 70)">
+      <rect width="218" height="34" rx="17" fill="#FFF5DF"/>
+      <text x="109" y="22" text-anchor="middle" class="badge">ADMIN + WEBSITE</text>
+    </g>
+    <text x="1832" y="128" text-anchor="end" class="footer">工作树 v0.1.63 · 2026-07-23</text>
+  </g>
+
+  <!-- Layer labels and guide -->
+  <line x1="224" y1="160" x2="224" y2="1000" stroke="#E1E2EA" stroke-width="2"/>
+
+  <!-- Access layer -->
+  <g class="font">
+    <text x="104" y="200" class="layer-index">LAYER 01</text>
+    <text x="104" y="237" class="layer-name">接入层</text>
+    <text x="104" y="265" class="layer-note">用户 · 渠道 · 触发</text>
+
+    <rect x="256" y="160" width="1576" height="150" rx="18" fill="#332E57" filter="url(#shadow)"/>
+    <rect x="280" y="174" width="1528" height="38" rx="11" fill="#564F88"/>
+    <text x="306" y="199" class="card-title-light" style="font-size:16px">Woo 核心账号体系</text>
+    <text x="1784" y="199" text-anchor="end" class="card-note-light">UniversalUserId · Login · Token · Profile · Authorization</text>
+
+    <rect x="280" y="222" width="356" height="68" rx="12" fill="#433D6B"/>
+    <text x="458" y="249" text-anchor="middle" class="card-title-light">飞书主交互</text>
+    <text x="458" y="272" text-anchor="middle" class="card-note-light">群聊 · 单聊 · 任务 · 卡片 · 审批 · 日历</text>
+
+    <rect x="652" y="222" width="356" height="68" rx="12" fill="#433D6B"/>
+    <text x="830" y="249" text-anchor="middle" class="card-title-light">内部系统交互</text>
+    <text x="830" y="272" text-anchor="middle" class="card-note-light">知识 · 数据 · 流程 · 协作</text>
+
+    <rect x="1024" y="222" width="356" height="68" rx="12" fill="#433D6B"/>
+    <text x="1202" y="249" text-anchor="middle" class="card-title-light">内部后台 / 官网接入</text>
+    <text x="1202" y="272" text-anchor="middle" class="card-note-light">管理后台 API · 官网 Webhook · 表单</text>
+
+    <rect x="1396" y="222" width="412" height="68" rx="12" fill="#433D6B"/>
+    <text x="1602" y="249" text-anchor="middle" class="card-title-light">桌面 Agent 工作台</text>
+    <text x="1602" y="272" text-anchor="middle" class="card-note-light">Electron · React · Trace · Tool Workbench</text>
+  </g>
+
+  <!-- Application layer -->
+  <g class="font">
+    <text x="104" y="353" class="layer-index">LAYER 02</text>
+    <text x="104" y="390" class="layer-name">应用工作台层</text>
+    <text x="104" y="418" class="layer-note">用户交互与工作台</text>
+
+    <g transform="translate(256 324)" filter="url(#softShadow)">
+      <rect width="246" height="190" rx="16" fill="#E8B552"/>
+      <text x="123" y="31" text-anchor="middle" class="card-title-dark">会话工作台</text>
+      <rect x="16" y="47" width="214" height="34" rx="9" fill="#FFFFFF"/>
+      <text x="123" y="69" text-anchor="middle" class="chip">Chat / Session</text>
+      <rect x="16" y="91" width="214" height="34" rx="9" fill="#FFFFFF"/>
+      <text x="123" y="113" text-anchor="middle" class="chip">BTW / Workflow</text>
+      <rect x="16" y="135" width="214" height="34" rx="9" fill="#FFFFFF"/>
+      <text x="123" y="157" text-anchor="middle" class="chip">Activity Rail</text>
+    </g>
+
+    <g transform="translate(518 324)" filter="url(#softShadow)">
+      <rect width="246" height="190" rx="16" fill="#E8B552"/>
+      <text x="123" y="31" text-anchor="middle" class="card-title-dark">飞书交互中心</text>
+      <rect x="16" y="47" width="214" height="34" rx="9" fill="#FFFFFF"/>
+      <text x="123" y="69" text-anchor="middle" class="chip">飞书群 / 单聊</text>
+      <rect x="16" y="91" width="214" height="34" rx="9" fill="#FFFFFF"/>
+      <text x="123" y="113" text-anchor="middle" class="chip">飞书任务 / 审批</text>
+      <rect x="16" y="135" width="214" height="34" rx="9" fill="#FFFFFF"/>
+      <text x="123" y="157" text-anchor="middle" class="chip">卡片 / 文档 / 日历</text>
+    </g>
+
+    <g transform="translate(780 324)" filter="url(#softShadow)">
+      <rect width="246" height="190" rx="16" fill="#E8B552"/>
+      <text x="123" y="31" text-anchor="middle" class="card-title-dark">内部系统协同</text>
+      <rect x="16" y="47" width="214" height="34" rx="9" fill="#FFFFFF"/>
+      <text x="123" y="69" text-anchor="middle" class="chip">Knowledge / Search</text>
+      <rect x="16" y="91" width="214" height="34" rx="9" fill="#FFFFFF"/>
+      <text x="123" y="113" text-anchor="middle" class="chip">Data / Workflow</text>
+      <rect x="16" y="135" width="214" height="34" rx="9" fill="#FFFFFF"/>
+      <text x="123" y="157" text-anchor="middle" class="chip">System Writeback</text>
+    </g>
+
+    <g transform="translate(1042 324)" filter="url(#softShadow)">
+      <rect width="246" height="190" rx="16" fill="#E8B552"/>
+      <text x="123" y="31" text-anchor="middle" class="card-title-dark">内部后台与官网</text>
+      <rect x="16" y="47" width="214" height="34" rx="9" fill="#FFFFFF"/>
+      <text x="123" y="69" text-anchor="middle" class="chip">内部后台 API</text>
+      <rect x="16" y="91" width="214" height="34" rx="9" fill="#FFFFFF"/>
+      <text x="123" y="113" text-anchor="middle" class="chip">官网 Webhook / 表单</text>
+      <rect x="16" y="135" width="214" height="34" rx="9" fill="#FFFFFF"/>
+      <text x="123" y="157" text-anchor="middle" class="chip">Connector / Writeback</text>
+    </g>
+
+    <g transform="translate(1304 324)" filter="url(#softShadow)">
+      <rect width="246" height="190" rx="16" fill="#E8B552"/>
+      <text x="123" y="31" text-anchor="middle" class="card-title-dark">开发与资产</text>
+      <rect x="16" y="47" width="214" height="34" rx="9" fill="#FFFFFF"/>
+      <text x="123" y="69" text-anchor="middle" class="chip">Browser / Design</text>
+      <rect x="16" y="91" width="214" height="34" rx="9" fill="#FFFFFF"/>
+      <text x="123" y="113" text-anchor="middle" class="chip">Git / Terminal</text>
+      <rect x="16" y="135" width="214" height="34" rx="9" fill="#FFFFFF"/>
+      <text x="123" y="157" text-anchor="middle" class="chip">Preview / Artifacts</text>
+    </g>
+
+    <g transform="translate(1566 324)" filter="url(#softShadow)">
+      <rect width="266" height="190" rx="16" fill="#E8B552"/>
+      <text x="133" y="31" text-anchor="middle" class="card-title-dark">运营与配置</text>
+      <rect x="16" y="47" width="234" height="34" rx="9" fill="#FFFFFF"/>
+      <text x="133" y="69" text-anchor="middle" class="chip">Trace / Usage</text>
+      <rect x="16" y="91" width="234" height="34" rx="9" fill="#FFFFFF"/>
+      <text x="133" y="113" text-anchor="middle" class="chip">Models / MCP / Skills</text>
+      <rect x="16" y="135" width="234" height="34" rx="9" fill="#FFFFFF"/>
+      <text x="133" y="157" text-anchor="middle" class="chip">Plugin Settings</text>
+    </g>
+  </g>
+
+  <!-- Domain and execution layer -->
+  <g class="font">
+    <text x="104" y="573" class="layer-index">LAYER 03</text>
+    <text x="104" y="610" class="layer-name">领域与执行层</text>
+    <text x="104" y="638" class="layer-note">编排 · 运行 · 权限</text>
+
+    <g transform="translate(256 544)" filter="url(#softShadow)">
+      <rect width="246" height="184" rx="16" fill="#3A355E"/>
+      <text x="123" y="32" text-anchor="middle" class="card-title-light">Woo 账号领域</text>
+      <rect x="16" y="50" width="214" height="42" rx="10" fill="#FFFFFF"/>
+      <text x="123" y="76" text-anchor="middle" class="chip">WooAuthManager</text>
+      <rect x="16" y="106" width="214" height="54" rx="10" fill="#FFFFFF"/>
+      <text x="123" y="129" text-anchor="middle" class="chip-small">UniversalUserId · Token</text>
+      <text x="123" y="148" text-anchor="middle" class="chip-small">Login · Refresh · Profile</text>
+    </g>
+
+    <g transform="translate(518 544)" filter="url(#softShadow)">
+      <rect width="246" height="184" rx="16" fill="#3A355E"/>
+      <text x="123" y="32" text-anchor="middle" class="card-title-light">会话与任务编排</text>
+      <rect x="16" y="50" width="214" height="42" rx="10" fill="#FFFFFF"/>
+      <text x="123" y="76" text-anchor="middle" class="chip">SessionStore · TaskExecutor</text>
+      <rect x="16" y="106" width="214" height="54" rx="10" fill="#FFFFFF"/>
+      <text x="123" y="129" text-anchor="middle" class="chip-small">WorkflowRun · CronService</text>
+      <text x="123" y="148" text-anchor="middle" class="chip-small">Resume · Route · Writeback</text>
+    </g>
+
+    <g transform="translate(780 544)" filter="url(#softShadow)">
+      <rect width="246" height="184" rx="16" fill="#3A355E"/>
+      <text x="123" y="32" text-anchor="middle" class="card-title-light">飞书交互领域</text>
+      <rect x="16" y="50" width="214" height="42" rx="10" fill="#FFFFFF"/>
+      <text x="123" y="76" text-anchor="middle" class="chip">Lark Channel Bridge</text>
+      <rect x="16" y="106" width="214" height="54" rx="10" fill="#FFFFFF"/>
+      <text x="123" y="129" text-anchor="middle" class="chip-small">群聊 · 单聊 · 任务 · 路由</text>
+      <text x="123" y="148" text-anchor="middle" class="chip-small">卡片 · 审批 · 日历 · 回写</text>
+    </g>
+
+    <g transform="translate(1042 544)" filter="url(#softShadow)">
+      <rect width="246" height="184" rx="16" fill="#3A355E"/>
+      <text x="123" y="32" text-anchor="middle" class="card-title-light">内部系统接入域</text>
+      <rect x="16" y="50" width="214" height="42" rx="10" fill="#FFFFFF"/>
+      <text x="123" y="76" text-anchor="middle" class="chip">Connector Registry</text>
+      <rect x="16" y="106" width="214" height="54" rx="10" fill="#FFFFFF"/>
+      <text x="123" y="129" text-anchor="middle" class="chip-small">内部后台 Adapter</text>
+      <text x="123" y="148" text-anchor="middle" class="chip-small">官网 API · Webhook · 表单</text>
+    </g>
+
+    <g transform="translate(1304 544)" filter="url(#softShadow)">
+      <rect width="246" height="184" rx="16" fill="#3A355E"/>
+      <text x="123" y="32" text-anchor="middle" class="card-title-light">Agent 执行</text>
+      <rect x="16" y="50" width="214" height="42" rx="10" fill="#FFFFFF"/>
+      <text x="123" y="76" text-anchor="middle" class="chip">Runner</text>
+      <rect x="16" y="106" width="214" height="54" rx="10" fill="#FFFFFF"/>
+      <text x="123" y="129" text-anchor="middle" class="chip-small">Streaming · Watchdog</text>
+      <text x="123" y="148" text-anchor="middle" class="chip-small">Policy · Hooks · Permission</text>
+    </g>
+
+    <g transform="translate(1566 544)" filter="url(#softShadow)">
+      <rect width="266" height="184" rx="16" fill="#3A355E"/>
+      <text x="133" y="32" text-anchor="middle" class="card-title-light">能力平台</text>
+      <rect x="16" y="50" width="234" height="42" rx="10" fill="#FFFFFF"/>
+      <text x="133" y="76" text-anchor="middle" class="chip">Tool + Plugin Registry</text>
+      <rect x="16" y="106" width="234" height="54" rx="10" fill="#FFFFFF"/>
+      <text x="133" y="129" text-anchor="middle" class="chip-small">MCP · Skills · Connector</text>
+      <text x="133" y="148" text-anchor="middle" class="chip-small">Capability · Consent · Surface</text>
+    </g>
+  </g>
+
+  <!-- Infrastructure layer -->
+  <g class="font">
+    <text x="104" y="789" class="layer-index">LAYER 04</text>
+    <text x="104" y="826" class="layer-name">基础设施层</text>
+    <text x="104" y="854" class="layer-note">平台 · 模型 · 数据</text>
+
+    <g transform="translate(256 758)" filter="url(#softShadow)">
+      <rect width="378" height="242" rx="17" fill="#68B3A4"/>
+      <text x="189" y="35" text-anchor="middle" class="base-title">Electron 桌面平台</text>
+      <text x="189" y="57" text-anchor="middle" class="base-note">进程边界与系统能力</text>
+      <rect x="18" y="76" width="342" height="39" rx="9" fill="#FFFFFF"/>
+      <text x="189" y="101" text-anchor="middle" class="chip">Electron Main · Composition Root</text>
+      <rect x="18" y="125" width="342" height="39" rx="9" fill="#FFFFFF"/>
+      <text x="189" y="150" text-anchor="middle" class="chip">Preload · Context Bridge · IPC</text>
+      <rect x="18" y="174" width="342" height="39" rx="9" fill="#FFFFFF"/>
+      <text x="189" y="199" text-anchor="middle" class="chip">BrowserWorkbenchManager</text>
+    </g>
+
+    <g transform="translate(650 758)" filter="url(#softShadow)">
+      <rect width="378" height="242" rx="17" fill="#68B3A4"/>
+      <text x="189" y="35" text-anchor="middle" class="base-title">Agent 与模型适配</text>
+      <text x="189" y="57" text-anchor="middle" class="base-note">统一会话与模型协议转换</text>
+      <rect x="18" y="76" width="342" height="39" rx="9" fill="#FFFFFF"/>
+      <text x="189" y="101" text-anchor="middle" class="chip">Claude Agent SDK</text>
+      <rect x="18" y="125" width="342" height="39" rx="9" fill="#FFFFFF"/>
+      <text x="189" y="150" text-anchor="middle" class="chip">Claude · Codex OAuth / Responses</text>
+      <rect x="18" y="174" width="342" height="39" rx="9" fill="#FFFFFF"/>
+      <text x="189" y="199" text-anchor="middle" class="chip">Anthropic-compatible Proxy</text>
+    </g>
+
+    <g transform="translate(1044 758)" filter="url(#softShadow)">
+      <rect width="378" height="242" rx="17" fill="#68B3A4"/>
+      <text x="189" y="35" text-anchor="middle" class="base-title">本地数据与产物</text>
+      <text x="189" y="57" text-anchor="middle" class="base-note">Local-first 事实与可审阅资产</text>
+      <rect x="18" y="76" width="342" height="39" rx="9" fill="#FFFFFF"/>
+      <text x="189" y="101" text-anchor="middle" class="chip">SQLite · Sessions / Tasks / Cron</text>
+      <rect x="18" y="125" width="342" height="39" rx="9" fill="#FFFFFF"/>
+      <text x="189" y="150" text-anchor="middle" class="chip">Workspace · .tech · Git · Artifacts</text>
+      <rect x="18" y="174" width="342" height="39" rx="9" fill="#FFFFFF"/>
+      <text x="189" y="199" text-anchor="middle" class="chip">JSON Config · OAuth · SafeStorage</text>
+    </g>
+
+    <g transform="translate(1438 758)" filter="url(#softShadow)">
+      <rect width="394" height="242" rx="17" fill="#68B3A4"/>
+      <text x="197" y="35" text-anchor="middle" class="base-title">工程交付与更新</text>
+      <text x="197" y="57" text-anchor="middle" class="base-note">构建、测试、打包与桌面升级</text>
+      <rect x="18" y="76" width="358" height="39" rx="9" fill="#FFFFFF"/>
+      <text x="197" y="101" text-anchor="middle" class="chip">TypeScript · Vite · React 19</text>
+      <rect x="18" y="125" width="358" height="39" rx="9" fill="#FFFFFF"/>
+      <text x="197" y="150" text-anchor="middle" class="chip">electron-builder · Native Rebuild</text>
+      <rect x="18" y="174" width="358" height="39" rx="9" fill="#FFFFFF"/>
+      <text x="197" y="199" text-anchor="middle" class="chip">Tests · electron-updater · Release</text>
+    </g>
+  </g>
+
+  <!-- Roadmap -->
+  <g class="font">
+    <rect x="72" y="1030" width="1760" height="96" rx="18" fill="url(#roadmapBg)" stroke="#E7DEC8"/>
+    <text x="102" y="1060" class="layer-index">EVOLUTION ROADMAP</text>
+    <text x="102" y="1095" class="layer-name" style="font-size:22px">后续演进</text>
+
+    <g transform="translate(294 1045)">
+      <circle cx="24" cy="24" r="24" fill="#D97757"/>
+      <text x="24" y="29" text-anchor="middle" class="road-stage">P0</text>
+      <text x="60" y="19" class="road-title">Woo 账号基座</text>
+      <text x="60" y="40" class="road-note">Identity / Session / Permission</text>
+    </g>
+    <line x1="568" y1="1069" x2="612" y2="1069" stroke="#D8CFBD" stroke-width="3"/>
+
+    <g transform="translate(632 1045)">
+      <circle cx="24" cy="24" r="24" fill="#B28A3B"/>
+      <text x="24" y="29" text-anchor="middle" class="road-stage">P1</text>
+      <text x="60" y="19" class="road-title">飞书生态打通</text>
+      <text x="60" y="40" class="road-note">群聊 / 任务 / 卡片 / 审批 / 文档</text>
+    </g>
+    <line x1="924" y1="1069" x2="968" y2="1069" stroke="#D8CFBD" stroke-width="3"/>
+
+    <g transform="translate(988 1045)">
+      <circle cx="24" cy="24" r="24" fill="#5B70B9"/>
+      <text x="24" y="29" text-anchor="middle" class="road-stage">P2</text>
+      <text x="60" y="19" class="road-title">内部系统协同</text>
+      <text x="60" y="40" class="road-note">Knowledge / Data / Workflow</text>
+    </g>
+    <line x1="1278" y1="1069" x2="1322" y2="1069" stroke="#D8CFBD" stroke-width="3"/>
+
+    <g transform="translate(1342 1045)">
+      <circle cx="24" cy="24" r="24" fill="#368D80"/>
+      <text x="24" y="29" text-anchor="middle" class="road-stage">P3</text>
+      <text x="60" y="19" class="road-title">后台与官网接入</text>
+      <text x="60" y="40" class="road-note">后台 API / 官网 / 回写</text>
+    </g>
+
+    <g transform="translate(1622 1045)">
+      <circle cx="24" cy="24" r="24" fill="#6D4E8E"/>
+      <text x="24" y="29" text-anchor="middle" class="road-stage">P4</text>
+      <text x="60" y="19" class="road-title">平台化治理</text>
+      <text x="60" y="40" class="road-note">Audit / SLO / Runtime / Plugin</text>
+    </g>
+  </g>
+
+  <g class="font">
+    <circle cx="76" cy="1144" r="5" fill="#68B3A4"/>
+    <text x="90" y="1148" class="footer">实色模块：核心能力分层，包含持续强化项</text>
+    <circle cx="335" cy="1144" r="5" fill="#D97757"/>
+    <text x="349" y="1148" class="footer">P0–P4：面向后续演讲与产品演进的主叙事</text>
+    <text x="1832" y="1148" text-anchor="end" class="footer">依据 src/electron、src/ui、shared 与构建配置整理</text>
+  </g>
+</svg>

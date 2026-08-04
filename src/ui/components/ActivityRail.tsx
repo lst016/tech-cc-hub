@@ -1351,10 +1351,12 @@ export function ActivityRail({
   const deferredSession = useDeferredValue(session);
   const modelSession = useMemo(
     () => {
-      if (!shouldBuildActivityRailModel(selectedTab, suspended) || !deferredSession) return undefined;
+      // Do not let useDeferredValue retain a just-closed session while the Usage tab is visible.
+      // The retained stream can be large enough to block the renderer before the deferred value settles.
+      if (!shouldBuildActivityRailModel(selectedTab, suspended, Boolean(session)) || !deferredSession) return undefined;
       return limitActivityRailSessionMessages(deferredSession);
     },
-    [deferredSession, selectedTab, suspended],
+    [deferredSession, selectedTab, session, suspended],
   );
   const model = useMemo(
     () => {
@@ -1471,7 +1473,14 @@ export function ActivityRail({
           </div>
         ) : null}
         {selectedTab === "tasks" ? null : selectedTab === "usage" ? (
-          model ? (
+          !session ? (
+            <div className="flex min-h-0 flex-1 items-center justify-center px-6 text-center" data-testid="usage-empty-state">
+              <div className="max-w-xs space-y-2">
+                <p className="text-sm font-medium text-ink-900">暂无会话用量</p>
+                <p className="text-xs leading-6 text-ink-500">开始或选择一个会话后，这里会显示模型、上下文和执行用量。</p>
+              </div>
+            </div>
+          ) : model ? (
             <div className="space-y-4 px-4 pt-4">
               <ContextUsagePanel
                 model={model}

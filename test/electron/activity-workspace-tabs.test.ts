@@ -180,6 +180,7 @@ describe("activity workspace tabs", () => {
     }
     assert.equal(shouldBuildActivityRailModel("usage", false), true);
     assert.equal(shouldBuildActivityRailModel("usage", true), false);
+    assert.equal(shouldBuildActivityRailModel("usage", false, false), false);
   });
 
   it("gates ActivityRail model work and usage-only derived state", () => {
@@ -192,7 +193,7 @@ describe("activity workspace tabs", () => {
     assert.doesNotMatch(railSource, /const needsModel =/);
     assert.match(
       railSource,
-      /const modelSession = useMemo\([\s\S]{0,260}!shouldBuildActivityRailModel\(selectedTab, suspended\)[\s\S]{0,260}limitActivityRailSessionMessages\(deferredSession\)/,
+      /const modelSession = useMemo\([\s\S]{0,380}!shouldBuildActivityRailModel\(selectedTab, suspended, Boolean\(session\)\)[\s\S]{0,260}limitActivityRailSessionMessages\(deferredSession\)/,
     );
     assert.match(
       railSource,
@@ -220,7 +221,8 @@ describe("activity workspace tabs", () => {
     );
     assert.match(railSource, /selectedTab === "usage" && model && showContextModal/);
     assert.match(railSource, /selectedTab === "usage" && model && selectedItem/);
-    assert.match(railSource, /selectedTab === "usage" \? \(\s*model \? \(/);
+    assert.match(railSource, /!session \? \([\s\S]{0,320}data-testid="usage-empty-state"/);
+    assert.match(railSource, /selectedTab === "usage" \? \(\s*!session \? \(/);
     assert.match(railSource, /\) : model \? \(\s*<div className="space-y-4 px-4 pt-4">/);
   });
 
@@ -231,10 +233,7 @@ describe("activity workspace tabs", () => {
     assert.match(appSource, /<ActivityRail[\s\S]{0,500}suspended=\{workspaceView === "browser"\}/);
     assert.match(railSource, /suspended = false,/);
     assert.match(railSource, /suspended\?: boolean;/);
-    assert.match(
-      railSource,
-      /const modelSession = useMemo\([\s\S]{0,320}\[deferredSession, selectedTab, suspended\]/,
-    );
+    assert.match(railSource, /\[deferredSession, selectedTab, session, suspended\]/);
     assert.match(
       railSource,
       /const model = useMemo\([\s\S]{0,320}\[modelSession\]/,

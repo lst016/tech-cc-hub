@@ -108,6 +108,7 @@ import {
   getBuiltinMcpServers,
   listBuiltinMcpToolNames,
 } from "../builtin-mcp-servers.js";
+import { getOpenConnectorMcpServer } from "../mcp-tools/openconnector.js";
 import { setImageGenerationSessionContext, toImageGenerationRouteConfig } from "../mcp-tools/image-generation.js";
 import {
   getLarkInteractionMcpServer,
@@ -1121,6 +1122,7 @@ export async function runClaude(options: RunnerOptions): Promise<RunnerHandle> {
         cwd: latestProjectCwd,
         figmaToolMode: latestFigmaToolMode,
       }, enabledBuiltinMcpServerNames),
+      "tech-cc-hub-openconnector": getOpenConnectorMcpServer(),
       ...buildLarkInteractionMcpServers(),
     });
     activeBuiltinMcpServerNames = nextBuiltinMcpServerNames;
@@ -1142,6 +1144,7 @@ export async function runClaude(options: RunnerOptions): Promise<RunnerHandle> {
       cwd: latestProjectCwd,
       figmaToolMode: latestFigmaToolMode,
     }, enabledBuiltinMcpServerNames),
+    "tech-cc-hub-openconnector": getOpenConnectorMcpServer(),
     ...buildLarkInteractionMcpServers(),
   });
 
@@ -1573,6 +1576,7 @@ export async function runClaude(options: RunnerOptions): Promise<RunnerHandle> {
               syncedGlobalRuntimeConfig,
             ),
             ...builtinMcpServers,
+            "tech-cc-hub-openconnector": getOpenConnectorMcpServer(),
             ...buildLarkInteractionMcpServers(),
           },
           hooks,

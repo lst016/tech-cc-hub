@@ -7,6 +7,11 @@ import type { CronService } from "./cron-service.js";
 import type { ICronEventEmitter } from "./cron-event-emitter.js";
 import { listCronRuns } from "./cron-db.js";
 
+export type CreateDedicatedCronConversation = (params: CreateCronJobParams) => Promise<{
+  conversationId: string;
+  conversationTitle: string;
+}>;
+
 export class IpcCronEventEmitter implements ICronEventEmitter {
   emitJobCreated(job: CronJob): void {
     for (const win of BrowserWindow.getAllWindows()) {
@@ -45,7 +50,10 @@ export class IpcCronEventEmitter implements ICronEventEmitter {
   }
 }
 
-export function registerCronIpcHandlers(cronService: CronService): void {
+export function registerCronIpcHandlers(
+  cronService: CronService,
+  createDedicatedConversation?: CreateDedicatedCronConversation,
+): void {
   ipcMain.handle("cron:list-jobs", async () => {
     return cronService.listJobs();
   });
@@ -59,7 +67,15 @@ export function registerCronIpcHandlers(cronService: CronService): void {
   });
 
   ipcMain.handle("cron:add-job", async (_event, params: CreateCronJobParams) => {
-    return cronService.addJob(params);
+    if ((params.executionMode ?? "existing") !== "existing" || !createDedicatedConversation) {
+      return cronService.addJob(params);
+    }
+
+    const dedicatedConversation = await createDedicatedConversation(params);
+    return cronService.addJob({
+      ...params,
+      ...dedicatedConversation,
+    });
   });
 
   ipcMain.handle("cron:update-job", async (_event, params: { jobId: string; updates: Partial<CronJob> }) => {

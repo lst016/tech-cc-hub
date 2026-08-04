@@ -5,7 +5,7 @@ doc_type: "overview"
 layer: "root"
 status: "active"
 version: "2.0.0"
-last_updated: "2026-05-01"
+last_updated: "2026-07-23"
 owners:
   - "tech-cc-hub Core"
 audience:
@@ -53,12 +53,16 @@ tags:
 
 | 文档 | 说明 |
 |------|------|
+| [当前代码技术架构全景与演进路线](10-architecture/17-当前代码技术架构全景与演进路线.md) | **当前实现事实来源**：Electron 全景、关键链路、数据、部署与后续路线 |
+| [Open Connector Electron 本地运行时接入方案](10-architecture/18-Open-Connector-Electron-本地运行时接入方案.md) | **提案**：自托管 runtime、Electron 生命周期与 MCP 接入路线 |
 | [10-系统上下文图](10-architecture/10-系统上下文图.md) | C1 系统边界 |
 | [11-系统容器图](10-architecture/11-系统容器图.md) | C2 容器层级 |
 | [12-控制平面组件图](10-architecture/12-控制平面组件图.md) | C3 控制平面 |
 | [13-执行平面组件图](10-architecture/13-执行平面组件图.md) | C3 执行平面 |
 | [14-数据与智能平面组件图](10-architecture/14-数据与智能平面组件图.md) | C3 数据平面 |
 | [15-核心流程图](10-architecture/15-核心流程图.md) | 核心流程 |
+
+> `10`-`15` 保留早期 CLAW 概念架构；理解当前代码时以“当前代码技术架构全景与演进路线”为准。
 
 ---
 

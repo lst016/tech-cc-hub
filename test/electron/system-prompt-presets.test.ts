@@ -6,6 +6,7 @@ import {
   buildBrowserWorkbenchPromptAppend,
   buildClaudeCodeCompatFeaturePromptAppend,
   buildClaudeCode2139FeaturePromptAppend,
+  buildConnectorPromptAppend,
   buildDesignParityPromptAppend,
   buildEChartsPromptAppend,
   buildFeishuDocumentFetchPromptAppend,
@@ -65,6 +66,18 @@ test("tool optimization prompt keeps tool calls sparse, batched, and bounded", (
   assert.match(prompt, /MCP calls are direct tool calls/);
   assert.match(prompt, /never.*MCP tool.*Bash/i);
   assert.match(prompt, /ToolSearch once/);
+});
+
+test("connector prompt teaches the OpenConnector inventory, inspect, and action flow", () => {
+  const prompt = buildConnectorPromptAppend();
+
+  assert.match(prompt, /openconnector_list_apps/);
+  assert.match(prompt, /openconnector_search_actions/);
+  assert.match(prompt, /always call openconnector_inspect_actions/);
+  assert.match(prompt, /before the first openconnector_call_action/);
+  assert.match(prompt, /exact connectionName or alias/);
+  assert.match(prompt, /authorization_required/);
+  assert.match(prompt, /require the user's explicit confirmation/);
 });
 
 test("Claude Code compatibility prompt includes Agent Teams guidance", () => {
@@ -143,6 +156,27 @@ test("design parity prompt decomposes large Figma files into child component loo
   assert.doesNotMatch(prompt, /design_lint_visual_parity/);
   assert.match(prompt, /visual\/function split rule/);
   assert.match(prompt, /maxDifferenceRatio <= 0\.10/);
+});
+
+test("design parity prompt teaches the official Figma metadata-first context workflow", () => {
+  const prompt = buildDesignParityPromptAppend();
+
+  assert.match(prompt, /get_metadata/);
+  assert.match(prompt, /get_design_context/);
+  assert.match(prompt, /get_screenshot/);
+  assert.match(prompt, /0:1/);
+  assert.match(prompt, /omit `nodeId`/);
+  assert.match(prompt, /clientFrameworks/);
+  assert.match(prompt, /clientLanguages/);
+  assert.match(prompt, /figma-design-to-code/);
+  assert.match(prompt, /skillNames/);
+  assert.match(prompt, /parallel\/batched/i);
+
+  const metadataStep = prompt.indexOf("get_metadata");
+  const designContextStep = prompt.indexOf("get_design_context");
+  const screenshotStep = prompt.indexOf("get_screenshot");
+  assert.ok(metadataStep >= 0 && metadataStep < designContextStep);
+  assert.ok(designContextStep < screenshotStep);
 });
 
 test("global runtime systemPromptExt is appended when configured", () => {

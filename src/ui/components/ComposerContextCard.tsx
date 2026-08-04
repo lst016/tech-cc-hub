@@ -34,7 +34,7 @@ export function ComposerContextCard({
 
   return (
     <div
-      className={`inline-flex h-9 max-w-[340px] items-center gap-1.5 rounded-full border px-2.5 text-xs font-semibold shadow-[0_8px_18px_rgba(15,18,24,0.06)] ${toneClass}`}
+      className={`inline-flex h-9 min-w-0 max-w-[min(340px,100%)] items-center gap-1.5 rounded-full border px-2.5 text-xs font-semibold shadow-[0_8px_18px_rgba(15,18,24,0.06)] ${toneClass}`}
       title={[title, meta, detail].filter(Boolean).join("\n")}
     >
       <span className={`grid h-5 w-5 shrink-0 place-items-center rounded-full text-[11px] font-bold text-white ${badgeClass}`}>

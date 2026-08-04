@@ -7,6 +7,12 @@
             "schemes": [
                 "tech-cc-hub"
             ]
+        },
+        {
+            "name": "OpenConnector cloud sign-in callback",
+            "schemes": [
+                "oomol"
+            ]
         }
     ],
     "files": [
@@ -24,6 +30,13 @@
     ],
     "extraResources": [
         "dist-electron/preload.cjs",
+        {
+            "from": "resources/openconnector",
+            "to": "openconnector",
+            "filter": [
+                "**/*"
+            ]
+        },
         {
             "from": "plugins/codex-canvas",
             "to": "plugins/codex-canvas",

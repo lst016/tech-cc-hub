@@ -12,6 +12,7 @@ dist
 dist-react
 dist-electron
 dist-test
+/resources/openconnector/
 *.local
 *.db
 
@@ -36,3 +37,13 @@ dist-test
 doc/00-research/AionUi/
 .tech/
 .qoder/
+
+# Generated knowledge graph output
+/graphify-out/
+
+# Downloaded Lark IM resources
+/lark-im-resources/
+
+# Python caches
+__pycache__/
+*.py[cod]

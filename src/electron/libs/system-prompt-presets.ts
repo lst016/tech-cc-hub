@@ -54,6 +54,18 @@ export function buildToolCallOptimizationPromptAppend(): string {
   ].join("\n");
 }
 
+// Adapted from Wanta's electron/agent/system-prompt.ts Link workflow.
+export function buildConnectorPromptAppend(): string {
+  return [
+    "Connected-app inventory: when the user asks which providers, connectors, apps, or accounts are connected, call openconnector_list_apps. Do not use action search as an inventory or health check.",
+    "Connector action flow: use openconnector_search_actions only when the exact service/action is unknown, then always call openconnector_inspect_actions before the first openconnector_call_action for that action in the session.",
+    "Schema fidelity comes before plausible guessing. Build action params from the inspected inputSchema using its exact field names, types, required fields, and constraints.",
+    "When the user selects a specific account, pass the exact connectionName or alias returned by openconnector_list_apps. Never guess an account name or silently switch accounts.",
+    "Structured connector outcomes are authoritative: authorization_required means the selected provider must be reconnected; other errors describe action or runtime failures and do not prove the account is disconnected.",
+    "Connector safety: read-only discovery and inspection may run directly. Writing, sending, creating, deleting, authorizing, paying, or unknown-risk actions require the user's explicit confirmation before openconnector_call_action.",
+  ].join("\n");
+}
+
 export function buildEChartsPromptAppend(): string {
   return [
     "聊天图表规则：当趋势、对比、占比或分布用图表更清楚时，可在回答正文中输出独立的 `:::echarts` 块。",
@@ -182,6 +194,12 @@ export function buildTechCCHubSystemPromptSources(): PromptLedgerSource[] {
       label: "tech-cc-hub 工具调用预设",
       sourceKind: "system",
       text: buildToolCallOptimizationPromptAppend(),
+    },
+    {
+      id: "tech-cc-hub-connector-preset",
+      label: "tech-cc-hub OpenConnector preset",
+      sourceKind: "system",
+      text: buildConnectorPromptAppend(),
     },
     {
       id: "tech-cc-hub-echarts-preset",

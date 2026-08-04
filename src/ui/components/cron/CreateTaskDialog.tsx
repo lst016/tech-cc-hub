@@ -355,7 +355,7 @@ const CreateTaskDialog: React.FC<CreateTaskDialogProps> = ({
                 <Field label="执行方式" htmlFor="cron-execution-mode">
                   <div id="cron-execution-mode" className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="执行方式">
                     {([
-                      { value: "existing" as const, label: "沿用会话", description: "保留上下文" },
+                      { value: "existing" as const, label: "沿用会话", description: "创建独立副本，并复用可用上下文" },
                       { value: "new_conversation" as const, label: "新建会话", description: "每次独立" },
                     ]).map((option) => (
                       <label key={option.value} className="cursor-pointer">
@@ -484,7 +484,7 @@ const CreateTaskDialog: React.FC<CreateTaskDialogProps> = ({
                   <p className="mb-0 mt-2 text-sm font-semibold leading-5 text-ink-800">{planSummary}</p>
                   <p className="mb-0 mt-1 flex items-center gap-1.5 text-[11px] text-ink-500">
                     <ChevronRight className="h-3 w-3" aria-hidden="true" />
-                    {locationSummary} · {executionMode === "existing" ? "沿用会话" : "新建会话"}
+                    {locationSummary} · {executionMode === "existing" ? "创建副本后沿用" : "新建会话"}
                   </p>
                 </div>
               </FormSection>

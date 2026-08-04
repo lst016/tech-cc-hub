@@ -13,6 +13,7 @@ import type {
   SettingsPageId,
 } from "../types";
 import { AiInterfaceSettingsPage } from "./settings/AiInterfaceSettingsPage";
+import { WantaCloudConnectorPage } from "./settings/WantaCloudConnectorPage";
 import { AgentRulesSettingsPage } from "./settings/AgentRulesSettingsPage";
 import {
   ChannelsSettingsPage,
@@ -113,6 +114,14 @@ const SETTINGS_PAGES: SettingsPageDefinition[] = [
     title: "AI接口",
     description: "维护 API 网关、密钥、模型池，并定义默认主模型和角色模型的分工方式。",
     summary: "网关、密钥、模型池",
+  },
+  {
+    id: "connectors",
+    label: "连接器",
+    eyebrow: "CONNECTORS",
+    title: "连接器",
+    description: "使用 OpenConnector 云端服务，统一管理平台授权、账号和 Agent 动作。",
+    summary: "OpenConnector",
   },
   {
     id: "channels",
@@ -491,6 +500,9 @@ export function SettingsModal({
       onChange={updateProfiles}
     />
   );
+  if (activePageId === "connectors") {
+    content = <WantaCloudConnectorPage />;
+  }
   if (activePageId === "global-json") {
     content = (
       <GlobalJsonSettingsPage
@@ -535,7 +547,7 @@ export function SettingsModal({
     content = <AboutPage onStartMaintenanceSession={onStartMaintenanceSession} onClose={onClose} />;
   }
 
-  const footer = activePageId === "about" || activePageId === "skills" || activePageId === "plugins" || activePageId === "mcp"
+  const footer = activePageId === "about" || activePageId === "skills" || activePageId === "plugins" || activePageId === "mcp" || activePageId === "connectors"
     ? null
     : (
       <div className="flex gap-3">

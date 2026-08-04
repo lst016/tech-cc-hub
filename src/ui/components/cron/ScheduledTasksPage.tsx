@@ -232,7 +232,7 @@ const ScheduledTasksPage: React.FC<ScheduledTasksPageProps> = ({ onBack }) => {
 
   return (
     <div className="box-border min-h-full w-full overflow-y-auto" data-testid="scheduled-tasks-page">
-      <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-6 px-5 py-6 sm:px-8 sm:py-8">
+      <div className="flex w-full flex-col gap-6 px-5 py-6 sm:px-8 sm:py-8">
         <header className="flex flex-col gap-5">
           {onBack && (
             <button
@@ -554,7 +554,7 @@ const CronTaskCard: React.FC<{
 }) => {
   const manualOnly = isManualJob(job);
   const conversation = job.metadata.conversationId ? conversationMap.get(job.metadata.conversationId) : undefined;
-  const executionModeLabel = job.target.executionMode === "new_conversation" ? "每次新建会话" : "沿用现有会话";
+  const executionModeLabel = job.target.executionMode === "new_conversation" ? "每次新建会话" : "创建副本后沿用";
   const workspaceLabel = job.metadata.conversationId === "__system__"
     ? "系统工作区"
     : conversation?.title || job.metadata.conversationTitle || executionModeLabel;

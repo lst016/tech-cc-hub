@@ -9,6 +9,7 @@ import {
     ipcMain,
     Menu,
     nativeImage,
+    safeStorage,
     shell,
     systemPreferences,
     desktopCapturer,
@@ -45,6 +46,7 @@ import {
   saveGlobalRuntimeConfig,
 } from "./libs/config-store.js";
 import { setBrowserToolHost } from "./libs/mcp-tools/browser.js";
+import { setDbmanageBrowserHost } from "./libs/mcp-tools/dbmanage.js";
 import { setDesignToolHost } from "./libs/mcp-tools/design.js";
 import { configureDesktopNotifications, focusDesktopWindow } from "./libs/desktop-notifications.js";
 import { appAutoUpdater, type AppUpdateStatus } from "./libs/auto-updater/auto-updater.js";
@@ -108,6 +110,7 @@ import {
 import { CronService } from "./libs/cron/cron-service.js";
 import { CronRepository } from "./libs/cron/cron-repository.js";
 import { CronJobExecutor, CronBusyGuard } from "./libs/cron/cron-executor.js";
+import { createDedicatedCronTaskSession } from "./libs/cron/cron-task-session.js";
 import { setCronService } from "./libs/mcp-tools/cron.js";
 import type { ClientEvent, PromptAttachment, ServerEvent } from "./types.js";
 import { BrowserWorkbenchManager, type BrowserWorkbenchBounds, type BrowserWorkbenchEvent, type BrowserWorkbenchNetworkLogInput, type BrowserWorkbenchRecordedAction, type BrowserWorkbenchState } from "./browser-manager.js";
@@ -145,6 +148,25 @@ import { normalizePluginVersion, summarizePluginUpdate, type PluginUpdateSummary
 import { submitFeedbackIssue, type FeedbackSubmitPayload } from "./libs/feedback.js";
 import "./libs/claude/claude-settings.js";
 import { resolveClaudeCodePluginDetails } from "./libs/claude/claude-code-plugins.js";
+import {
+  OpenConnectorRuntimeManager,
+  type OpenConnectorStatus,
+  type OpenConnectorSummary,
+  type OpenConnectorTestResult,
+} from "./libs/openconnector/openconnector-runtime.js";
+import { setOpenConnectorRuntimeManager } from "./libs/openconnector/openconnector-accessor.js";
+import { EmbeddedConnectorRuntimeManager } from "./libs/connector-center/embedded-runtime-manager.js";
+import { registerConnectorCenterIpc, type ConnectorCenterIpcHandle } from "./libs/connector-center/connector-center-ipc.js";
+import { setEmbeddedConnectorRuntimeManager } from "./libs/connector-center/embedded-runtime-accessor.js";
+import { getWantaCloudSessionState } from "./libs/wanta-cloud/wanta-session.js";
+import { WantaCloudAuthManager } from "./libs/wanta-cloud/auth-manager.js";
+import { AuthStore as WantaCloudAuthStore } from "./libs/wanta-cloud/auth-store.js";
+import { parseSigninCallback } from "./libs/wanta-cloud/browser-login.js";
+import { parseConnectionOAuthCallback } from "./libs/wanta-cloud/connection-domain.js";
+import { oomolCallbackScheme } from "./libs/wanta-cloud/domain.js";
+import { installOomolCorsShim } from "./libs/wanta-cloud/oomol-cors.js";
+import { registerProtocolClient as registerWantaCloudProtocolClient } from "./libs/wanta-cloud/protocol.js";
+import { clearWantaCloudActiveTeam, setWantaCloudActiveTeam } from "./libs/wanta-cloud/agent-context.js";
 import { addServerEventListener, broadcastServerEvent } from "./ipc-handlers.js";
 import {
     extractApiModelsFromListPayload,
@@ -188,8 +210,13 @@ let codexRuntimeLoginManager: CodexRuntimeLoginManager | null = null;
 let modelCatalogSyncScheduler: ModelCatalogSyncScheduler | null = null;
 let wooAuthManager: WooAuthManager | null = null;
 let backendDatasetService: ReturnType<typeof registerBackendDatasetIpcHandlers> | null = null;
+let openConnectorRuntimeManager: OpenConnectorRuntimeManager | null = null;
+let embeddedConnectorRuntimeManager: EmbeddedConnectorRuntimeManager | null = null;
+let wantaCloudAuthManager: WantaCloudAuthManager | null = null;
 let pendingCodexOAuthDeepLinkActivation = false;
 let pendingWooAuthDeepLinkActivation = false;
+let pendingWantaCloudDeepLinkActivation = false;
+const wantaCloudProtocolScheme = oomolCallbackScheme;
 
 registerTechccVisualizationScheme();
 
@@ -224,6 +251,54 @@ function activateWooAuthDeepLink(args: readonly string[]): boolean {
 function flushPendingWooAuthDeepLinkActivation(): void {
   if (!pendingWooAuthDeepLinkActivation || !mainWindow || mainWindow.isDestroyed()) return;
   pendingWooAuthDeepLinkActivation = false;
+  focusDesktopWindow(mainWindow);
+}
+
+function findWantaCloudDeepLink(args: readonly string[]): string | undefined {
+  for (const value of args) {
+    if (
+      parseSigninCallback(value, wantaCloudProtocolScheme)
+      || parseConnectionOAuthCallback(value, wantaCloudProtocolScheme)
+    ) {
+      return value;
+    }
+  }
+  return undefined;
+}
+
+function activateWantaCloudDeepLink(args: readonly string[]): boolean {
+  const deepLink = findWantaCloudDeepLink(args);
+  if (!deepLink) return false;
+
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    pendingWantaCloudDeepLinkActivation = false;
+    focusDesktopWindow(mainWindow);
+  } else {
+    pendingWantaCloudDeepLinkActivation = true;
+  }
+
+  const connectionCallback = parseConnectionOAuthCallback(deepLink, wantaCloudProtocolScheme);
+  if (connectionCallback) {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send("wanta-cloud:connector-oauth-complete", connectionCallback);
+    }
+    return true;
+  }
+
+  void wantaCloudAuthManager?.completeBrowserLoginCallback(deepLink).then(() => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      focusDesktopWindow(mainWindow);
+      mainWindow.webContents.send("wanta-cloud:auth-state-changed");
+    }
+  }).catch((error) => {
+    log.error("[openconnector] failed to complete browser login", error instanceof Error ? error.message : String(error));
+  });
+  return true;
+}
+
+function flushPendingWantaCloudDeepLinkActivation(): void {
+  if (!pendingWantaCloudDeepLinkActivation || !mainWindow || mainWindow.isDestroyed()) return;
+  pendingWantaCloudDeepLinkActivation = false;
   focusDesktopWindow(mainWindow);
 }
 
@@ -1757,6 +1832,24 @@ ipcMain.handle("shell:openExternal", async (_event, url: unknown) => {
   await shell.openExternal(url);
   return { success: true };
 });
+ipcMain.handle("wanta-cloud:session-state", async () => await getWantaCloudSessionState());
+ipcMain.handle("wanta-cloud:set-active-team", (_event, teamName: unknown) => ({
+  teamName: setWantaCloudActiveTeam(teamName),
+}));
+ipcMain.handle("wanta-cloud:auth-state", async () => {
+  if (!wantaCloudAuthManager) throw new Error("OpenConnector 云端登录尚未初始化。");
+  return await wantaCloudAuthManager.getAuthState();
+});
+ipcMain.handle("wanta-cloud:login", async () => {
+  if (!wantaCloudAuthManager) throw new Error("OpenConnector 云端登录尚未初始化。");
+  return await wantaCloudAuthManager.login();
+});
+ipcMain.handle("wanta-cloud:logout", async () => {
+  if (!wantaCloudAuthManager) throw new Error("OpenConnector 云端登录尚未初始化。");
+  clearWantaCloudActiveTeam();
+  return await wantaCloudAuthManager.logout();
+});
+ipcMain.handle("wanta-cloud:protocol-scheme", () => wantaCloudProtocolScheme);
 ipcMain.handle("preview-read-file", (_event, request: unknown) => readPreviewFileForRenderer(request));
 ipcMain.handle("preview-get-image-base64", (_event, request: unknown) => readPreviewFileForRenderer(request));
 ipcMain.handle("preview-get-file-metadata", (_event, request: unknown) => getPreviewFileMetadataForRenderer(request));
@@ -2115,6 +2208,7 @@ function cleanup(): void {
     unsubscribeChannelConfig = null;
     setChannelReplySender(null);
     setBrowserToolHost(null);
+    setDbmanageBrowserHost(null);
     setDesignToolHost(null);
     void workspacePluginManager?.closeAll();
     workspacePluginManager = null;
@@ -2125,6 +2219,8 @@ function cleanup(): void {
     closeAllBrowserWorkbenches();
     cleanupTerminalProcesses();
     cleanupAllSessions();
+    void embeddedConnectorRuntimeManager?.stop();
+    embeddedConnectorRuntimeManager = null;
     killViteDevServer();
     cleanupComplete = true;
   } finally {
@@ -2816,6 +2912,10 @@ function captureRuntimeDiagnostics(): Record<string, unknown> {
 
 configureUserDataOverride();
 configureDevelopmentRuntimeIsolation();
+wantaCloudAuthManager = new WantaCloudAuthManager({
+    store: new WantaCloudAuthStore(app.getPath("userData")),
+    protocolScheme: wantaCloudProtocolScheme,
+});
 
 const hasSingleInstanceLock = app.requestSingleInstanceLock();
 if (!hasSingleInstanceLock) {
@@ -2823,21 +2923,31 @@ if (!hasSingleInstanceLock) {
 } else {
     registerCodexOAuthProtocolClient();
 }
+if (hasSingleInstanceLock) {
+    registerWantaCloudProtocolClient(wantaCloudProtocolScheme);
+}
 
 app.on("second-instance", (_event, commandLine) => {
-    if (!activateCodexOAuthDeepLink(commandLine) && !activateWooAuthDeepLink(commandLine) && mainWindow && !mainWindow.isDestroyed()) {
+    if (
+        !activateCodexOAuthDeepLink(commandLine)
+        && !activateWooAuthDeepLink(commandLine)
+        && !activateWantaCloudDeepLink(commandLine)
+        && mainWindow
+        && !mainWindow.isDestroyed()
+    ) {
         focusDesktopWindow(mainWindow);
     }
 });
 
 app.on("open-url", (event, url) => {
-    if (!activateCodexOAuthDeepLink([url]) && !activateWooAuthDeepLink([url])) return;
+    if (!activateCodexOAuthDeepLink([url]) && !activateWooAuthDeepLink([url]) && !activateWantaCloudDeepLink([url])) return;
     event.preventDefault();
 });
 
 // Initialize everything when app is ready
 app.on("ready", async () => {
     if (!hasSingleInstanceLock) return;
+    installOomolCorsShim();
     installTechccVisualizationProtocol();
     Menu.setApplicationMenu(null);
     logStartupEnvironment();
@@ -2885,6 +2995,31 @@ app.on("ready", async () => {
         backgroundColor: "#FAF9F6",
         trafficLightPosition: { x: 15, y: 18 }
     });
+    openConnectorRuntimeManager = new OpenConnectorRuntimeManager({
+        dir: app.getPath("userData"),
+        encryption: safeStorage,
+    });
+    setOpenConnectorRuntimeManager(openConnectorRuntimeManager);
+    embeddedConnectorRuntimeManager = new EmbeddedConnectorRuntimeManager({
+        userDataDir: app.getPath("userData"),
+        resourcesPath: process.resourcesPath,
+        appPath: app.getAppPath(),
+        isPackaged: app.isPackaged,
+        encryption: safeStorage,
+    });
+    setEmbeddedConnectorRuntimeManager(embeddedConnectorRuntimeManager);
+    // Register the Connector Center bridge immediately after the embedded
+    // runtime manager is constructed.  Keeping this next to construction is
+    // important: the renderer can mount the settings page before the sidecar
+    // finishes its health handshake, but it must never observe a missing IPC
+    // handler.  Runtime readiness is reported by connector-center:runtime.
+    registerConnectorCenterIpc(ipcMainHandle as unknown as ConnectorCenterIpcHandle, embeddedConnectorRuntimeManager);
+    console.info("[connector-center] IPC handlers registered");
+    // Runtime startup is intentionally non-blocking: the native center renders
+    // a starting/error state while the sidecar performs its health handshake.
+    void embeddedConnectorRuntimeManager.start().catch((error) => {
+        log.warn("[openconnector] embedded runtime failed to start", error);
+    });
     wooAuthManager = new WooAuthManager(app.getPath("userData"));
     setDefaultWooAuthManager(wooAuthManager);
     // 注入 WOO 凭据访问点：runner 组装 woo-authed MCP 时读此凭据注入 SSE/HTTP header，
@@ -2921,8 +3056,10 @@ app.on("ready", async () => {
     });
     activateCodexOAuthDeepLink(process.argv);
     activateWooAuthDeepLink(process.argv);
+    activateWantaCloudDeepLink(process.argv);
     flushPendingCodexOAuthDeepLinkActivation();
     flushPendingWooAuthDeepLinkActivation();
+    flushPendingWantaCloudDeepLinkActivation();
     mainWindow.webContents.on("will-navigate", () => {
         closeAllBrowserWorkbenches();
     });
@@ -3368,6 +3505,16 @@ app.on("ready", async () => {
         return await browserWorkbench.evaluateScriptEnhanced(input);
       },
     });
+    setDbmanageBrowserHost({
+      open: (sessionId, url) => openBrowserWorkbenchForIpc(url, sessionId),
+      evaluateJavaScript: async (sessionId, expression) => {
+        const browserWorkbench = getBrowserWorkbench(sessionId);
+        if (!browserWorkbench) {
+          return { success: false, error: "浏览器工作台尚未初始化。" };
+        }
+        return await browserWorkbench.evaluateJavaScript(expression);
+      },
+    });
     setDesignToolHost({
       getState: (sessionId) => getBrowserWorkbench(sessionId)?.getState() ?? buildBrowserWorkbenchFallbackState(),
       getElementInfo: async (sessionId, input) => {
@@ -3541,7 +3688,45 @@ app.on("ready", async () => {
     const cronRepo = new CronRepository();
     const cronService = new CronService(cronRepo, cronEventEmitter, cronExecutor);
     setCronService(cronService);
-    registerCronIpcHandlers(cronService);
+    registerCronIpcHandlers(cronService, async (params) => {
+      const dedicatedSession = await createDedicatedCronTaskSession({
+        store: sessions,
+        sourceConversationId: params.conversationId,
+        taskName: params.name,
+        fallbackCwd: systemWorkspacePath,
+      });
+      broadcastServerEvent({
+        type: "session.status",
+        payload: {
+          sessionId: dedicatedSession.session.id,
+          status: "idle",
+          title: dedicatedSession.session.title,
+          cwd: dedicatedSession.session.cwd,
+          model: dedicatedSession.session.model,
+          configProfileId: dedicatedSession.session.configProfileId,
+          executionMode: dedicatedSession.session.executionMode,
+          reasoningMode: dedicatedSession.session.reasoningMode,
+          permissionMode: dedicatedSession.session.permissionMode,
+          activate: false,
+        },
+      });
+      if (dedicatedSession.messages.length > 0) {
+        broadcastServerEvent({
+          type: "session.history",
+          payload: {
+            sessionId: dedicatedSession.session.id,
+            status: "idle",
+            messages: dedicatedSession.messages,
+            mode: "replace",
+            hasMore: false,
+          },
+        });
+      }
+      return {
+        conversationId: dedicatedSession.session.id,
+        conversationTitle: dedicatedSession.session.title,
+      };
+    });
     cronService.init().catch((err) => console.error("[main] CronService 初始化失败:", err));
     // Initialize task system
     const taskDbPath = join(app.getPath("userData"), "tasks.db");
@@ -3616,6 +3801,49 @@ app.on("ready", async () => {
             }
           },
           getApiConfig: () => loadApiConfigSettingsForRenderer(),
+          getOpenConnectorSummary: async () => await openConnectorRuntimeManager?.getSummary() ?? null,
+          getOpenConnectorStatus: async () => await openConnectorRuntimeManager?.getStatus() ?? { kind: "unknown" },
+          saveOpenConnector: async (input: { baseUrl?: string; consoleUrl?: string; runtimeToken?: string }) => {
+            if (!openConnectorRuntimeManager) return { success: false, error: "OpenConnector 运行时尚未初始化。" };
+            try {
+              const summary = await openConnectorRuntimeManager.save({
+                baseUrl: input?.baseUrl ?? "",
+                ...(input?.consoleUrl !== undefined ? { consoleUrl: input.consoleUrl } : {}),
+                ...(input?.runtimeToken !== undefined ? { runtimeToken: input.runtimeToken } : {}),
+              });
+              return { success: true, summary };
+            } catch (error) {
+              return { success: false, error: getErrorMessage(error) };
+            }
+          },
+          testOpenConnector: async (input: { baseUrl?: string; runtimeToken?: string }) => {
+            if (!openConnectorRuntimeManager) return { kind: "error" as const, error: "OpenConnector 运行时尚未初始化。" };
+            try {
+              return await openConnectorRuntimeManager.test({
+                baseUrl: input?.baseUrl ?? "",
+                ...(input?.runtimeToken !== undefined ? { runtimeToken: input.runtimeToken } : {}),
+              });
+            } catch (error) {
+              return { kind: "error" as const, error: getErrorMessage(error) };
+            }
+          },
+          clearOpenConnectorToken: async () => {
+            if (!openConnectorRuntimeManager) return { success: false, error: "OpenConnector 运行时尚未初始化。" };
+            try {
+              return { success: true, summary: await openConnectorRuntimeManager.clearToken() };
+            } catch (error) {
+              return { success: false, error: getErrorMessage(error) };
+            }
+          },
+          removeOpenConnector: async () => {
+            if (!openConnectorRuntimeManager) return { success: false, error: "OpenConnector 运行时尚未初始化。" };
+            try {
+              await openConnectorRuntimeManager.remove();
+              return { success: true };
+            } catch (error) {
+              return { success: false, error: getErrorMessage(error) };
+            }
+          },
           saveApiConfig: (config: unknown) => {
             saveApiConfigSettingsFromRenderer(config as ApiConfigSettings);
             return { success: true };
@@ -3875,6 +4103,68 @@ app.on("ready", async () => {
     // Handle API config
     ipcMainHandle("get-api-config", () => {
         return loadApiConfigSettingsForRenderer();
+    });
+
+    ipcMainHandle("openconnector:get-summary", async (): Promise<OpenConnectorSummary | null> => {
+        return await openConnectorRuntimeManager?.getSummary() ?? null;
+    });
+
+    ipcMainHandle("openconnector:get-status", async (): Promise<OpenConnectorStatus> => {
+        return await openConnectorRuntimeManager?.getStatus() ?? { kind: "unknown" };
+    });
+
+    ipcMainHandle("openconnector:list-apps", async () => {
+        if (!openConnectorRuntimeManager) return { success: false, error: "OpenConnector 运行时尚未初始化。" };
+        try {
+            return { success: true, apps: await openConnectorRuntimeManager.listApps() };
+        } catch (error) {
+            return { success: false, error: getErrorMessage(error) };
+        }
+    });
+
+    ipcMainHandle("openconnector:save", async (_: IpcMainInvokeEvent, input: { baseUrl?: string; consoleUrl?: string; runtimeToken?: string }) => {
+        if (!openConnectorRuntimeManager) return { success: false, error: "OpenConnector 运行时尚未初始化。" };
+        try {
+            const summary = await openConnectorRuntimeManager.save({
+                baseUrl: input?.baseUrl ?? "",
+                ...(input?.consoleUrl !== undefined ? { consoleUrl: input.consoleUrl } : {}),
+                ...(input?.runtimeToken !== undefined ? { runtimeToken: input.runtimeToken } : {}),
+            });
+            return { success: true, summary };
+        } catch (error) {
+            return { success: false, error: getErrorMessage(error) };
+        }
+    });
+
+    ipcMainHandle("openconnector:test", async (_: IpcMainInvokeEvent, input: { baseUrl?: string; runtimeToken?: string }): Promise<OpenConnectorTestResult | { kind: "error"; error: string }> => {
+        if (!openConnectorRuntimeManager) return { kind: "error", error: "OpenConnector 运行时尚未初始化。" };
+        try {
+            return await openConnectorRuntimeManager.test({
+                baseUrl: input?.baseUrl ?? "",
+                ...(input?.runtimeToken !== undefined ? { runtimeToken: input.runtimeToken } : {}),
+            });
+        } catch (error) {
+            return { kind: "error", error: getErrorMessage(error) };
+        }
+    });
+
+    ipcMainHandle("openconnector:clear-token", async () => {
+        if (!openConnectorRuntimeManager) return { success: false, error: "OpenConnector 运行时尚未初始化。" };
+        try {
+            return { success: true, summary: await openConnectorRuntimeManager.clearToken() };
+        } catch (error) {
+            return { success: false, error: getErrorMessage(error) };
+        }
+    });
+
+    ipcMainHandle("openconnector:remove", async () => {
+        if (!openConnectorRuntimeManager) return { success: false, error: "OpenConnector 运行时尚未初始化。" };
+        try {
+            await openConnectorRuntimeManager.remove();
+            return { success: true };
+        } catch (error) {
+            return { success: false, error: getErrorMessage(error) };
+        }
     });
 
     ipcMainHandle("check-api-config", () => {

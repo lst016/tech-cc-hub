@@ -41,8 +41,9 @@ export function normalizeActivityRailTab(tab: string | undefined): ActivityRailT
 export function shouldBuildActivityRailModel(
   selectedTab: ActivityRailTab,
   suspended: boolean,
+  hasSession = true,
 ): boolean {
-  return selectedTab === "usage" && !suspended;
+  return hasSession && selectedTab === "usage" && !suspended;
 }
 
 export function getWorkflowAgentTabId(agentId: string): WorkflowAgentRailTab {

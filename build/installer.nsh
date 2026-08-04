@@ -3,6 +3,10 @@
   WriteRegStr SHELL_CONTEXT "Software\Classes\tech-cc-hub" "URL Protocol" ""
   WriteRegStr SHELL_CONTEXT "Software\Classes\tech-cc-hub\DefaultIcon" "" '"$appExe",0'
   WriteRegStr SHELL_CONTEXT "Software\Classes\tech-cc-hub\shell\open\command" "" '"$appExe" "%1"'
+  WriteRegStr SHELL_CONTEXT "Software\Classes\oomol" "" "URL:OOMOL Protocol"
+  WriteRegStr SHELL_CONTEXT "Software\Classes\oomol" "URL Protocol" ""
+  WriteRegStr SHELL_CONTEXT "Software\Classes\oomol\DefaultIcon" "" '"$appExe",0'
+  WriteRegStr SHELL_CONTEXT "Software\Classes\oomol\shell\open\command" "" '"$appExe" "%1"'
 
   # Windows link tracking can retarget preserved shortcuts to the temporary
   # old-install directory while electron-builder replaces an existing app.
@@ -26,4 +30,5 @@
 
 !macro customUnInstall
   DeleteRegKey SHELL_CONTEXT "Software\Classes\tech-cc-hub"
+  DeleteRegKey SHELL_CONTEXT "Software\Classes\oomol"
 !macroend

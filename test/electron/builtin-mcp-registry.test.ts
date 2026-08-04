@@ -36,6 +36,7 @@ test("built-in MCP defaults keep heavy optional servers opt-in", () => {
   assert.equal(enabledNames.includes("tech-cc-hub-image"), true);
   assert.equal(enabledNames.includes("tech-cc-hub-figma"), false);
   assert.equal(enabledNames.includes("tech-cc-hub-idea"), false);
+  assert.equal(enabledNames.includes("tech-cc-hub-dbmanage"), false);
 });
 
 test("built-in MCP enabled list can be persisted and used to filter runtime servers", () => {

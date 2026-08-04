@@ -98,7 +98,7 @@ export class CronBusyGuard {
  * - Model/provider resolution
  * - SKILL_SUGGEST.md monitoring
  * - Workspace file copying
- * - New conversation creation (we always reuse existing)
+ * - Task-specific conversation allocation (performed when the task is created)
  * - Yolo mode enforcement
  */
 export class CronJobExecutor implements ICronJobExecutor {

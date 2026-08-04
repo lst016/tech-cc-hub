@@ -32,9 +32,23 @@ electron.contextBridge.exposeInMainWorld("electron", {
         ipcInvoke("get-system-workspace"),
     selectDirectory: () => 
         ipcInvoke("select-directory"),
-    getApiConfig: () => 
+    getApiConfig: () =>
         ipcInvoke("get-api-config"),
-    saveApiConfig: (config: any) => 
+    getOpenConnectorSummary: () =>
+        ipcInvoke("openconnector:get-summary"),
+    getOpenConnectorStatus: () =>
+        ipcInvoke("openconnector:get-status"),
+    listOpenConnectorApps: () =>
+        ipcInvoke("openconnector:list-apps"),
+    saveOpenConnector: (input: { baseUrl: string; consoleUrl?: string; runtimeToken?: string }) =>
+        ipcInvoke("openconnector:save", input),
+    testOpenConnector: (input: { baseUrl: string; runtimeToken?: string }) =>
+        ipcInvoke("openconnector:test", input),
+    clearOpenConnectorToken: () =>
+        ipcInvoke("openconnector:clear-token"),
+    removeOpenConnector: () =>
+        ipcInvoke("openconnector:remove"),
+    saveApiConfig: (config: any) =>
         ipcInvoke("save-api-config", config),
     fetchApiModels: (payload: any) =>
         ipcInvoke("fetch-api-models", payload),
@@ -54,6 +68,16 @@ electron.contextBridge.exposeInMainWorld("electron", {
         };
         electron.ipcRenderer.on("codex-oauth-runtime-event", cb);
         return () => electron.ipcRenderer.off("codex-oauth-runtime-event", cb);
+    },
+    onWantaCloudAuthStateChanged: (callback: () => void) => {
+        const cb = () => callback();
+        electron.ipcRenderer.on("wanta-cloud:auth-state-changed", cb);
+        return () => electron.ipcRenderer.off("wanta-cloud:auth-state-changed", cb);
+    },
+    onWantaCloudConnectorOAuthComplete: (callback: (payload: { service: string; status: "success" }) => void) => {
+        const cb = (_: Electron.IpcRendererEvent, payload: { service: string; status: "success" }) => callback(payload);
+        electron.ipcRenderer.on("wanta-cloud:connector-oauth-complete", cb);
+        return () => electron.ipcRenderer.off("wanta-cloud:connector-oauth-complete", cb);
     },
     getAppUpdateStatus: () =>
         ipcInvoke("app-update-get-status"),

@@ -2448,7 +2448,7 @@ function App() {
             className={workspaceView === "browser" ? "hidden" : "contents"}
             aria-hidden={workspaceView === "browser"}
           >
-            <Suspense fallback={<PanelLoadFallback label="正在加载右侧工作区..." />}>
+            <Suspense fallback={null}>
               <ActivityRail
                 session={activeSession}
                 partialMessage={partialMessage}

@@ -40,6 +40,13 @@ const PAGE_ICONS: Record<string, ReactNode> = {
       <circle cx="6" cy="18" r="1" fill="currentColor" />
     </svg>
   ),
+  connectors: (
+    <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8">
+      <path d="M8 8l-2 2a4 4 0 0 0 5.66 5.66l2-2" />
+      <path d="M16 16l2-2A4 4 0 0 0 12.34 8.34l-2 2" />
+      <path d="M9 15l6-6" />
+    </svg>
+  ),
   channels: (
     <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8">
       <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
