@@ -5,7 +5,6 @@ import {
 } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 
-import { getEmbeddedConnectorRuntimeManager } from "../connector-center/embedded-runtime-accessor.js";
 import { WantaCloudAgentConnector } from "../wanta-cloud/agent-connector.js";
 import { toTextToolResult } from "./tool-result.js";
 
@@ -18,35 +17,14 @@ type WantaCloudConnectorClient = Pick<
   "isAvailable" | "listApps" | "searchActions" | "inspectActions" | "callAction"
 >;
 
-type ConnectorBackend = "openconnector-cloud" | "embedded-openconnector";
-
-async function invokeOpenConnector(pathname: string, init?: { method?: string; body?: unknown }): Promise<unknown> {
-  const runtime = getEmbeddedConnectorRuntimeManager();
-  if (!runtime) throw new Error("内置 OpenConnector 运行时尚未初始化。");
-  const response = await runtime.request(pathname, init);
-  const text = await response.text();
-  let body: unknown = null;
-  if (text) {
-    try { body = JSON.parse(text); } catch { body = text; }
+async function invokeOpenConnector<T>(
+  wantaCloudConnector: WantaCloudConnectorClient,
+  operation: () => Promise<T>,
+): Promise<{ backend: "openconnector-cloud"; output: T }> {
+  if (!await wantaCloudConnector.isAvailable()) {
+    throw new Error("请先登录 OpenConnector 云端工作区。");
   }
-  if (!response.ok) {
-    const record = body && typeof body === "object" ? body as Record<string, unknown> : {};
-    throw new Error(typeof record.message === "string" ? record.message : `OpenConnector request failed: HTTP ${response.status}`);
-  }
-  if (body && typeof body === "object" && (body as Record<string, unknown>).success === true && "data" in (body as Record<string, unknown>)) {
-    return (body as { data: unknown }).data;
-  }
-  return body;
-}
-
-async function invokeActiveConnector<T>(wantaCloudConnector: WantaCloudConnectorClient, input: {
-  cloud: () => Promise<T>;
-  local: () => Promise<T>;
-}): Promise<{ backend: ConnectorBackend; output: T }> {
-  if (await wantaCloudConnector.isAvailable()) {
-    return { backend: "openconnector-cloud", output: await input.cloud() };
-  }
-  return { backend: "embedded-openconnector", output: await input.local() };
+  return { backend: "openconnector-cloud", output: await operation() };
 }
 
 export const OPENCONNECTOR_TOOL_NAMES = [
@@ -62,19 +40,14 @@ export function getOpenConnectorMcpServer(input: {
   const wantaCloudConnector = input.wantaCloudConnector ?? defaultWantaCloudConnector;
   const listAppsHandler = tool(
     "openconnector_list_apps",
-    "列出当前 OpenConnector 云端工作区已连接的平台和账号；云端未登录时兼容本机 OpenConnector。只有在用户询问连接状态或明确要求验证连接器时调用。",
+    "列出当前 OpenConnector 云端工作区已连接的平台和账号。只有在用户询问连接状态或明确要求验证连接器时调用。",
     { service: z.string().trim().min(1).optional().describe("可选服务标识，例如 gmail") },
     async ({ service }) => {
       try {
-        const result = await invokeActiveConnector(wantaCloudConnector, {
-          cloud: async () => await wantaCloudConnector.listApps(service),
-          local: async () => {
-            const apps = await invokeOpenConnector("/api/connections");
-            return Array.isArray(apps) && service
-              ? apps.filter((app) => app && typeof app === "object" && (app as { service?: unknown }).service === service)
-              : apps;
-          },
-        });
+        const result = await invokeOpenConnector(
+          wantaCloudConnector,
+          async () => await wantaCloudConnector.listApps(service),
+        );
         return toTextToolResult({ action: "openconnector_list_apps", success: true, ...result });
       } catch (error) {
         return toTextToolResult({ action: "openconnector_list_apps", success: false, error: error instanceof Error ? error.message : "读取连接器账号失败" }, true);
@@ -88,10 +61,10 @@ export function getOpenConnectorMcpServer(input: {
     { query: z.string().trim().min(1).describe("动作搜索描述") },
     async ({ query }) => {
       try {
-        const result = await invokeActiveConnector(wantaCloudConnector, {
-          cloud: async () => await wantaCloudConnector.searchActions(query),
-          local: async () => await invokeOpenConnector(`/v1/actions/search?q=${encodeURIComponent(query)}`),
-        });
+        const result = await invokeOpenConnector(
+          wantaCloudConnector,
+          async () => await wantaCloudConnector.searchActions(query),
+        );
         return toTextToolResult({ action: "openconnector_search_actions", success: true, ...result });
       } catch (error) {
         return toTextToolResult({ action: "openconnector_search_actions", success: false, error: error instanceof Error ? error.message : "搜索连接器动作失败" }, true);
@@ -105,13 +78,10 @@ export function getOpenConnectorMcpServer(input: {
     { actions: z.array(z.string().trim().min(1)).min(1).describe("动作 ID 列表，格式为 <service>.<action>") },
     async ({ actions }) => {
       try {
-        const result = await invokeActiveConnector(wantaCloudConnector, {
-          cloud: async () => await wantaCloudConnector.inspectActions(actions),
-          local: async () => await Promise.all(actions.map(async (actionId) => ({
-            actionId,
-            detail: await invokeOpenConnector(`/v1/actions/${encodeURIComponent(actionId)}`),
-          }))),
-        });
+        const result = await invokeOpenConnector(
+          wantaCloudConnector,
+          async () => await wantaCloudConnector.inspectActions(actions),
+        );
         return toTextToolResult({ action: "openconnector_inspect_actions", success: true, ...result });
       } catch (error) {
         return toTextToolResult({ action: "openconnector_inspect_actions", success: false, error: error instanceof Error ? error.message : "读取动作 Schema 失败" }, true);
@@ -130,13 +100,10 @@ export function getOpenConnectorMcpServer(input: {
     },
     async ({ service, action, params, connectionName }) => {
       try {
-        const result = await invokeActiveConnector(wantaCloudConnector, {
-          cloud: async () => await wantaCloudConnector.callAction({ service, action, params, connectionName }),
-          local: async () => await invokeOpenConnector(`/v1/actions/${encodeURIComponent(`${service}.${action}`)}`, {
-            method: "POST",
-            body: { input: params ?? {}, ...(connectionName ? { connectionName } : {}) },
-          }),
-        });
+        const result = await invokeOpenConnector(
+          wantaCloudConnector,
+          async () => await wantaCloudConnector.callAction({ service, action, params, connectionName }),
+        );
         return toTextToolResult({ action: "openconnector_call_action", success: true, ...result });
       } catch (error) {
         return toTextToolResult({ action: "openconnector_call_action", success: false, error: error instanceof Error ? error.message : "执行连接器动作失败" }, true);

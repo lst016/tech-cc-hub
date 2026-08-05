@@ -14,6 +14,7 @@ const BASE_BUILTIN_MCP_SERVERS = [
   "tech-cc-hub-plan",
   "tech-cc-hub-knowledge",
   "tech-cc-hub-woo",
+  "tech-cc-hub-login",
 ] as const;
 
 const VISUAL_BUILTIN_MCP_SERVERS = [
@@ -51,6 +52,14 @@ test("runtime efficiency keeps plain prompts on a small built-in MCP surface", (
   assert.equal(profile.includePartialMessages, false);
   assert.equal(profile.includeHookEvents, false);
   assert.equal(profile.enableAgentTeams, false);
+});
+
+test("runtime efficiency exposes Chrome login-state tools to ordinary agent runs", () => {
+  const profile = resolveRuntimeEfficiencyProfile({
+    prompt: "使用我在 Chrome 里已经登录的账号读取这个站点",
+  });
+
+  assert.ok(profile.builtinMcpServers.includes("tech-cc-hub-login"));
 });
 
 test("runtime efficiency enables visual tools for image attachments", () => {

@@ -375,12 +375,6 @@ async function main() {
     process.exit(1);
   }
 
-  const connectorRuntime = run("npm", ["run", "prepare:openconnector"]);
-  if (!connectorRuntime.ok) {
-    log("embedded OpenConnector runtime preparation failed, stop.");
-    process.exit(1);
-  }
-
   const preBuild = run("npm", ["run", "transpile:electron"]);
   if (!preBuild.ok) {
     log("transpile failed, stop.");

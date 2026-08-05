@@ -7,6 +7,7 @@ import {
   Database,
   GitCompare,
   Image,
+  KeyRound,
   ListChecks,
   Loader2,
   RefreshCw,
@@ -83,6 +84,7 @@ const BUILTIN_ICON_MAP: Record<BuiltinMcpIconKey, LucideIcon> = {
   list: ListChecks,
   database: Database,
   image: Image,
+  session: KeyRound,
 };
 
 const BUILTIN_TOOL_GROUPS: Record<string, BuiltinToolGroup[]> = {

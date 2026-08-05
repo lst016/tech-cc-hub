@@ -12,7 +12,8 @@ export type BuiltinMcpServerName =
   | "tech-cc-hub-woo"
   | "tech-cc-hub-image"
   | "tech-cc-hub-task"
-  | "tech-cc-hub-dbmanage";
+  | "tech-cc-hub-dbmanage"
+  | "tech-cc-hub-login";
 
 export type BuiltinMcpIconKey =
   | "activity"
@@ -23,7 +24,8 @@ export type BuiltinMcpIconKey =
   | "code"
   | "list"
   | "database"
-  | "image";
+  | "image"
+  | "session";
 
 export type BuiltinMcpCategory = "general" | "programming" | "planning";
 
@@ -69,6 +71,7 @@ export const DEFAULT_ENABLED_BUILTIN_MCP_SERVER_NAMES: readonly BuiltinMcpServer
   "tech-cc-hub-plan",
   "tech-cc-hub-knowledge",
   "tech-cc-hub-image",
+  "tech-cc-hub-login",
 ];
 
 const BUILTIN_MCP_ENABLED_SERVERS_SCHEMA_VERSION = 3;
@@ -556,6 +559,46 @@ export const BUILTIN_MCP_SERVERS: readonly BuiltinMcpServerDefinition[] = [
         summary: "仅控制右侧「任务」栏显隐；数据由主进程连接 Teambition / 飞书项目 MCP 拉取，不向 Agent 暴露工具。",
         tools: [],
       },
+    ],
+  },
+  {
+    name: "tech-cc-hub-login",
+    category: "general",
+    type: "builtin",
+    command: "builtin",
+    args: [],
+    envKeys: [],
+    enabled: true,
+    iconKey: "session",
+    description: "浏览器会话桥：通过 Chrome 扩展采集用户已登录站点（cookies + localStorage）并实时继承登录态，供 Agent 以用户身份访问已登录站点。",
+    iconClassName: "border-clay-500/15 bg-clay-50 text-clay-700",
+    highlights: ["登录态", "cookies", "localStorage", "实时继承"],
+    workflow: [
+      { label: "状态", description: "扩展连接" },
+      { label: "授权", description: "域名监听" },
+      { label: "拉取", description: "登录态快照" },
+    ],
+    toolGroups: [
+      {
+        title: "浏览器登录态桥",
+        summary: "从 Chrome 扩展实时拉取用户登录态（cookieHeader + 结构化 cookies + localStorage），支持域名授权与连接状态管理。",
+        tools: [
+          { name: "login_get_session", description: "Agent 一步获取 Chrome 已登录站点会话：等待连接、授权域名并主动拉取现有登录态。" },
+          { name: "login_status", description: "查询会话桥连接状态、固定域、已授权域与各域抓取摘要。" },
+          { name: "login_pull", description: "反向拉取指定域最新登录态快照（cookieHeader + cookies + localStorage），支持任意域名。" },
+          { name: "login_authorize", description: "将某域名加入授权监听列表，扩展实时采集该域 cookie 变更。" },
+          { name: "login_domain_state", description: "查询某域最近一次抓取状态摘要，不触发新抓取。" },
+          { name: "login_cookie_header", description: "获取指定域 Cookie Header 字符串，可直接作为 HTTP Cookie 请求头。" },
+          { name: "login_list_domains", description: "列出 Chrome 中所有有 cookie 的域名（含 cookie 数 / session 数）。" },
+          { name: "login_wait_connected", description: "等待会话桥连接到 Chrome 扩展，确保链路就绪。" },
+        ],
+      },
+    ],
+    promptHints: [
+      "Chrome already logged-in action rule: 当用户要求使用 Chrome 已登录账号、登录态、Cookie 或 SSO 访问站点时，必须直接调用 mcp__tech-cc-hub-login__login_get_session（domain 可传域名或完整 URL），不要只解释工具用法，也不要要求用户手工复制 Cookie。Cookie values must not print、回显、记录或写入文件，只能用于后续工具调用。",
+      "Browser login state rule: Agent 需要以用户身份访问已登录站点（如波克 Boke SSO 生态 ai.pocketcity.com）时，先调用 mcp__tech-cc-hub-login__login_status 确认扩展已连接，再调用 mcp__tech-cc-hub-login__login_pull 获取 cookieHeader 作为 HTTP Cookie 请求头。不要索取、回显或存储凭据明文。",
+      "Login pull rule: login_pull 返回的 cookieHeader 可直接用于该域 API 请求；结构化 cookies 供 BrowserView session 注入。localStorage 仅对已打开 tab 可见。",
+      "Login authorize rule: 需要持续监听某新站点时，调用 mcp__tech-cc-hub-login__login_authorize 把该域加入授权列表，扩展会实时采集该域 cookie 变更并推送。",
     ],
   },
 ] as const;

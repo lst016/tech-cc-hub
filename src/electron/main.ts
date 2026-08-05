@@ -19,7 +19,7 @@ import log from "electron-log";
 import { execSync, spawn } from "child_process";
 import type { ChildProcessWithoutNullStreams } from "child_process";
 import { randomUUID } from "crypto";
-import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "fs";
 import { createServer, type Server } from "http";
 import { homedir } from "os";
 import { extname, join } from "path";
@@ -155,9 +155,9 @@ import {
   type OpenConnectorTestResult,
 } from "./libs/openconnector/openconnector-runtime.js";
 import { setOpenConnectorRuntimeManager } from "./libs/openconnector/openconnector-accessor.js";
-import { EmbeddedConnectorRuntimeManager } from "./libs/connector-center/embedded-runtime-manager.js";
-import { registerConnectorCenterIpc, type ConnectorCenterIpcHandle } from "./libs/connector-center/connector-center-ipc.js";
-import { setEmbeddedConnectorRuntimeManager } from "./libs/connector-center/embedded-runtime-accessor.js";
+import { LoginStateBridge } from "./libs/login-bridge/login-bridge.js";
+import { registerLoginBridgeIpc } from "./libs/login-bridge/login-bridge-ipc.js";
+import { setLoginStateBridge } from "./libs/login-bridge/login-bridge-accessor.js";
 import { getWantaCloudSessionState } from "./libs/wanta-cloud/wanta-session.js";
 import { WantaCloudAuthManager } from "./libs/wanta-cloud/auth-manager.js";
 import { AuthStore as WantaCloudAuthStore } from "./libs/wanta-cloud/auth-store.js";
@@ -211,7 +211,7 @@ let modelCatalogSyncScheduler: ModelCatalogSyncScheduler | null = null;
 let wooAuthManager: WooAuthManager | null = null;
 let backendDatasetService: ReturnType<typeof registerBackendDatasetIpcHandlers> | null = null;
 let openConnectorRuntimeManager: OpenConnectorRuntimeManager | null = null;
-let embeddedConnectorRuntimeManager: EmbeddedConnectorRuntimeManager | null = null;
+let loginStateBridge: LoginStateBridge | null = null;
 let wantaCloudAuthManager: WantaCloudAuthManager | null = null;
 let pendingCodexOAuthDeepLinkActivation = false;
 let pendingWooAuthDeepLinkActivation = false;
@@ -2219,8 +2219,6 @@ function cleanup(): void {
     closeAllBrowserWorkbenches();
     cleanupTerminalProcesses();
     cleanupAllSessions();
-    void embeddedConnectorRuntimeManager?.stop();
-    embeddedConnectorRuntimeManager = null;
     killViteDevServer();
     cleanupComplete = true;
   } finally {
@@ -3000,26 +2998,55 @@ app.on("ready", async () => {
         encryption: safeStorage,
     });
     setOpenConnectorRuntimeManager(openConnectorRuntimeManager);
-    embeddedConnectorRuntimeManager = new EmbeddedConnectorRuntimeManager({
-        userDataDir: app.getPath("userData"),
-        resourcesPath: process.resourcesPath,
-        appPath: app.getAppPath(),
-        isPackaged: app.isPackaged,
-        encryption: safeStorage,
+    // 登录态助手：扩展通过 native messaging host 实时推送登录态，主进程注入
+    // BrowserView 的 persist:tech-cc-hub-browser session。
+    //
+    // 打包后 resources/login-bridge 是只读的（安装目录），host 脚本需要写 .cmd/manifest，
+    // 因此首次启动把整个 login-bridge 目录复制到 userData，host/location/注册都指向 userData 副本。
+    // dev 环境直接用源码目录。
+    const loginBridgeDir = app.isPackaged
+      ? join(app.getPath("userData"), "login-bridge")
+      : join(app.getAppPath(), "extensions", "login-state-assistant", "bridge");
+    if (app.isPackaged) {
+      const source = join(process.resourcesPath, "login-bridge");
+      if (existsSync(source)) {
+        try {
+          mkdirSync(loginBridgeDir, { recursive: true });
+          cpSync(source, loginBridgeDir, { recursive: true, force: true });
+          console.info("[login-bridge] copied runtime to userData:", loginBridgeDir);
+        } catch (err) {
+          console.error("[login-bridge] failed to copy runtime:", err);
+        }
+      }
+    }
+    const loginBridgeHostScript = app.isPackaged
+      ? join(loginBridgeDir, "bridge", "login-bridge-host.cjs")
+      : join(loginBridgeDir, "login-bridge-host.cjs");
+    loginStateBridge = new LoginStateBridge({
+      locationDir: loginBridgeDir,
     });
-    setEmbeddedConnectorRuntimeManager(embeddedConnectorRuntimeManager);
-    // Register the Connector Center bridge immediately after the embedded
-    // runtime manager is constructed.  Keeping this next to construction is
-    // important: the renderer can mount the settings page before the sidecar
-    // finishes its health handshake, but it must never observe a missing IPC
-    // handler.  Runtime readiness is reported by connector-center:runtime.
-    registerConnectorCenterIpc(ipcMainHandle as unknown as ConnectorCenterIpcHandle, embeddedConnectorRuntimeManager);
-    console.info("[connector-center] IPC handlers registered");
-    // Runtime startup is intentionally non-blocking: the native center renders
-    // a starting/error state while the sidecar performs its health handshake.
-    void embeddedConnectorRuntimeManager.start().catch((error) => {
-        log.warn("[openconnector] embedded runtime failed to start", error);
-    });
+    setLoginStateBridge(loginStateBridge);
+    registerLoginBridgeIpc(loginStateBridge, { hostScriptPath: loginBridgeHostScript });
+    try {
+      await loginStateBridge.start();
+      console.info("[login-bridge] listening on 127.0.0.1:", loginStateBridge.getStatus().port);
+    } catch (err) {
+      console.error("[login-bridge] failed to start:", err);
+    }
+    // 自动注册 native messaging host（幂等，指向 userData 副本），保证打包后扩展能连上。
+    try {
+      if (existsSync(loginBridgeHostScript)) {
+        const { registerNativeHost } = await import("./libs/login-bridge/login-bridge-register.js");
+        const reg = await registerNativeHost(loginBridgeHostScript);
+        if (reg.ok) {
+          console.info("[login-bridge] native host registered:", reg.manifestPath ?? reg.registryPath ?? "");
+        } else {
+          console.warn("[login-bridge] native host registration skipped:", reg.error ?? "unknown");
+        }
+      }
+    } catch (err) {
+      console.warn("[login-bridge] native host registration failed:", err);
+    }
     wooAuthManager = new WooAuthManager(app.getPath("userData"));
     setDefaultWooAuthManager(wooAuthManager);
     // 注入 WOO 凭据访问点：runner 组装 woo-authed MCP 时读此凭据注入 SSE/HTTP header，

@@ -1,0 +1,16 @@
+{
+  "manifest_version": 3,
+  "name": "tech-cc-hub",
+  "version": "0.1.3",
+  "description": "tech-cc-hub 浏览器会话桥：采集 Chrome 登录态（cookies + localStorage）并实时推送给 tech-cc-hub",
+  "permissions": ["cookies", "storage", "tabs", "scripting", "nativeMessaging", "downloads", "alarms"],
+  "host_permissions": ["<all_urls>"],
+  "background": { "service_worker": "service-worker.js" },
+  "action": { "default_popup": "popup.html", "default_title": "tech-cc-hub" },
+  "icons": {
+    "16": "icons/icon-16.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA6eC7+PzoTQfj1Y1/xT7N3N/wFamzwIVWF+FBVjaAwPlRfXC+m6DFue1HXrC5bIH5yhTMPQgRritHLN7zxrAhlcecJKsGHlgirzOESzcEKepxXLAvu97eH3udN3nUyDpGvQRomKJE4PG8YkqWUtVmdeTospybtnsfKv0Ki4PdtzIKKquRbwXGFci1rtAi3p0CeaOkBTj06sn7YHTfjr1IdFS1WTMRqsVPozYbO1YUIxVw+vDClMtWhyLsbroZs3bss3vOc+/zactdimtTJ654tgRMR37XpuWf4XYeLsskrzx4U+Bd9i/vsVKc4j2UCQ9w9qF/LWa6zu5UYERhPluvAQIDAQAB"
+}

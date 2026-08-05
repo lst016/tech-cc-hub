@@ -1,0 +1,8 @@
+{
+  "name": "tech-cc-hub 登录态助手",
+  "extensionId": "dklbacnjedjnefologlkbbppaggodjmi",
+  "version": "0.1.3",
+  "manifestVersion": 3,
+  "releaseNote": "P0/P1 实时推送 + native messaging 桥",
+  "updatedAt": 1754312400000
+}

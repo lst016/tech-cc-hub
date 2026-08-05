@@ -1,5 +1,6 @@
 import { BrowserView, BrowserWindow, shell, type WebContents } from "electron";
 import { getChromeCookies, isChromeInstalled, type ChromeCookieSyncStatus } from "./libs/chrome-cookie-sync.js";
+import { getLoginBridgeCookiesForDomain } from "./libs/login-bridge/browser-cookie-source.js";
 import { spawn } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -862,6 +863,17 @@ export class BrowserWorkbenchManager {
       const domain = urlObj.hostname;
 
       if (!this.shouldSyncCookies(domain)) return { status: "skipped", imported: 0, failed: 0, cacheable: true };
+
+      // 优先从 LoginStateBridge 取最新登录态（扩展采集的 cookies）。
+      // 缓存有数据直接用；缓存空且扩展在线时主动 pull 一次。
+      // 无数据才 fallback 旧 Chrome DB 直读。
+      const bridgeCookies = await getLoginBridgeCookiesForDomain(domain);
+      if (bridgeCookies) {
+        return await this.injectCookiesToSession(domain, bridgeCookies.cookies, urlObj.protocol, {
+          status: "ok",
+        });
+      }
+
       if (!isChromeInstalled()) {
         this.cookieSyncCache.set(domain, Date.now());
         return { status: "unavailable", imported: 0, failed: 0, cacheable: true };
@@ -872,33 +884,7 @@ export class BrowserWorkbenchManager {
         return { status: result.status, imported: 0, failed: 0, cacheable: result.status === "ok" };
       }
 
-      const session = this.view.webContents.session;
-      let imported = 0;
-      let failed = 0;
-
-      for (const cookie of result.cookies) {
-        try {
-          await session.cookies.set({
-            url: cookie.url || `${urlObj.protocol}//${cookie.domain}${cookie.path}`,
-            name: cookie.name,
-            value: cookie.value,
-            domain: cookie.domain,
-            path: cookie.path,
-            secure: cookie.secure,
-            httpOnly: cookie.httpOnly,
-            expirationDate: cookie.expirationDate,
-            sameSite: cookie.sameSite as "unspecified" | "no_restriction" | "lax" | "strict" | undefined,
-          });
-          imported += 1;
-        } catch {
-          failed += 1;
-          // Single cookie injection failure should not affect others
-        }
-      }
-
-      if (imported > 0) {
-        await session.cookies.flushStore();
-      }
+      const injected = await this.injectCookiesToSession(domain, result.cookies, urlObj.protocol, result);
       const cacheable = result.status === "ok" || result.status === "unsupported" || result.status === "unavailable";
       if (cacheable) {
         this.cookieSyncCache.set(domain, Date.now());
@@ -911,16 +897,59 @@ export class BrowserWorkbenchManager {
         console.warn(
           `[browser-manager] Chrome cookie sync failed for ${domain}: ${result.errors.join("; ") || "unknown error"}`,
         );
-      } else if (imported > 0 || failed > 0) {
-        console.info(
-          `[browser-manager] Chrome cookie sync for ${domain}: imported=${imported}, failed=${failed}, profiles=${result.profilesScanned}, rows=${result.rowsRead}, skipped=${result.skipped}`,
-        );
       }
-      return { status: result.status, imported, failed, cacheable };
-    } catch (error) {
-      console.warn("[browser-manager] Chrome cookie sync failed:", error);
+      return injected;
+    } catch (err) {
+      console.warn("[browser-manager] Chrome cookie sync failed:", err);
       return { status: "error", imported: 0, failed: 0, cacheable: false };
     }
+  }
+
+  /** 把结构化 cookies 注入当前 BrowserView session，返回导入统计。 */
+  private async injectCookiesToSession(
+    domain: string,
+    cookies: Array<{ url?: string; name: string; value: string; domain: string; path: string; secure: boolean; httpOnly: boolean; expirationDate?: number; sameSite?: "unspecified" | "no_restriction" | "lax" | "strict" | undefined }>,
+    protocol: string,
+    source: { status: ChromeCookieSyncStatus; errors?: string[]; profilesScanned?: number; rowsRead?: number; skipped?: number },
+  ): Promise<BrowserWorkbenchCookieSyncResult> {
+    if (!this.view || this.view.webContents.isDestroyed()) {
+      return { status: source.status, imported: 0, failed: 0, cacheable: true };
+    }
+
+    const session = this.view.webContents.session;
+    let imported = 0;
+    let failed = 0;
+
+    for (const cookie of cookies) {
+      try {
+        await session.cookies.set({
+          url: cookie.url || `${protocol}//${cookie.domain}${cookie.path}`,
+          name: cookie.name,
+          value: cookie.value,
+          domain: cookie.domain,
+          path: cookie.path,
+          secure: cookie.secure,
+          httpOnly: cookie.httpOnly,
+          expirationDate: cookie.expirationDate,
+          sameSite: cookie.sameSite,
+        });
+        imported += 1;
+      } catch {
+        failed += 1;
+        // Single cookie injection failure should not affect others
+      }
+    }
+
+    if (imported > 0) {
+      await session.cookies.flushStore();
+    }
+    this.cookieSyncCache.set(domain, Date.now());
+    if (imported > 0 || failed > 0) {
+      console.info(
+        `[browser-manager] cookie sync for ${domain} (${source.status}): imported=${imported}, failed=${failed}, profiles=${source.profilesScanned ?? 0}, rows=${source.rowsRead ?? 0}, skipped=${source.skipped ?? 0}`,
+      );
+    }
+    return { status: source.status, imported, failed, cacheable: true };
   }
 
   reload(): BrowserWorkbenchState {

@@ -31,10 +31,13 @@
     "extraResources": [
         "dist-electron/preload.cjs",
         {
-            "from": "resources/openconnector",
-            "to": "openconnector",
+            "from": "extensions/login-state-assistant",
+            "to": "login-bridge",
             "filter": [
-                "**/*"
+                "**/*",
+                "!bridge/bridge-location.json",
+                "!bridge/login-bridge-host.cmd",
+                "!bridge/login-bridge-host.host-manifest.json"
             ]
         },
         {

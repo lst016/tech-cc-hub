@@ -140,3 +140,27 @@ test("the chat MCP routes connected-account inventory to Wanta cloud", async () 
   assert.equal(payload.backend, "openconnector-cloud");
   assert.deepEqual(payload.output, [{ service: "figma", alias: "4845", status: "active" }]);
 });
+
+test("the chat MCP requires an OpenConnector cloud session", async () => {
+  const server = getOpenConnectorMcpServer({
+    wantaCloudConnector: {
+      isAvailable: async () => false,
+      listApps: async () => [],
+      searchActions: async () => [],
+      inspectActions: async () => ({}),
+      callAction: async () => ({}),
+    },
+  });
+  const instance = server.instance as unknown as {
+    _registeredTools: Record<string, {
+      handler: (args: Record<string, unknown>, extra: unknown) => Promise<{
+        isError?: boolean;
+        content: Array<{ type: string; text?: string }>;
+      }>;
+    }>;
+  };
+  const result = await instance._registeredTools.openconnector_list_apps?.handler({}, {});
+  assert.ok(result);
+  assert.equal(result.isError, true);
+  assert.match(result.content[0]?.text ?? "", /请先登录 OpenConnector 云端工作区/);
+});

@@ -38,6 +38,16 @@ electron.contextBridge.exposeInMainWorld("electron", {
         ipcInvoke("openconnector:get-summary"),
     getOpenConnectorStatus: () =>
         ipcInvoke("openconnector:get-status"),
+    getLoginBridgeStatus: () =>
+        ipcInvoke("login-bridge:status"),
+    getLoginBridgeDomain: (domain: string) =>
+        ipcInvoke("login-bridge:get-domain", domain),
+    authorizeLoginBridgeDomain: (domain: string) =>
+        ipcInvoke("login-bridge:authorize", domain),
+    pullLoginBridgeDomain: (domain: string) =>
+        ipcInvoke("login-bridge:pull", domain),
+    registerLoginBridgeHost: () =>
+        ipcInvoke("login-bridge:register-host"),
     listOpenConnectorApps: () =>
         ipcInvoke("openconnector:list-apps"),
     saveOpenConnector: (input: { baseUrl: string; consoleUrl?: string; runtimeToken?: string }) =>

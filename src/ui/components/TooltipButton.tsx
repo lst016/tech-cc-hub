@@ -26,7 +26,7 @@ export const TooltipButton = forwardRef<HTMLButtonElement, TooltipButtonProps>((
   const finalTitle = title ?? resolvedTooltipLabel;
   const finalAriaLabel = ariaLabel ?? resolvedTooltipLabel ?? "按钮";
   const tooltipClasses = [
-    "pointer-events-none absolute left-1/2 top-full z-[30001] mt-2 -translate-x-1/2 max-w-[min(360px,calc(100vw-2rem))] whitespace-normal rounded-xl border border-black/10 bg-[rgba(20,24,31,0.96)] px-2.5 py-1.5 text-[11px] font-medium text-white opacity-0 shadow-[0_12px_24px_rgba(15,23,42,0.28)] transition-all duration-150 group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:translate-y-0 group-focus-within:opacity-100",
+    "pointer-events-none absolute left-1/2 top-full z-[30001] mt-2 w-max max-w-[min(360px,calc(100vw-2rem))] -translate-x-1/2 whitespace-normal break-words rounded-xl border border-black/10 bg-[rgba(20,24,31,0.96)] px-2.5 py-1.5 text-[11px] font-medium text-white opacity-0 shadow-[0_12px_24px_rgba(15,23,42,0.28)] transition-all duration-150 group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:translate-y-0 group-focus-within:opacity-100",
     tooltipClassName,
   ].filter(Boolean).join(" ");
 

@@ -164,6 +164,8 @@ test("built-in MCP registry tool names stay unique", () => {
   assert.equal(toolNames.includes("image_generate"), true);
   assert.equal(toolNames.includes("woo_get_current_user"), true);
   assert.equal(toolNames.includes("woo_search_metadata"), true);
+  assert.equal(toolNames.includes("login_get_session"), true);
+  assert.equal(toolNames.includes("login_pull"), true);
 });
 
 test("built-in MCP registry hides Windows-only IDEA tools on macOS", () => {
@@ -218,6 +220,14 @@ test("built-in Woo MCP hints preserve the metadata and credential boundaries", (
   assert.match(hints, /WOO_LOGIN_REQUIRED/);
   assert.match(hints, /do not return business table rows/i);
   assert.doesNotMatch(hints, /accessToken|refreshToken/);
+});
+
+test("built-in login MCP hints route agents to the one-step Chrome session tool", () => {
+  const hints = buildBuiltinMcpPromptHints(["tech-cc-hub-login"]);
+
+  assert.match(hints, /mcp__tech-cc-hub-login__login_get_session/);
+  assert.match(hints, /already logged[- ]in Chrome|Chrome 已登录/i);
+  assert.match(hints, /cookie.*must not.*(?:print|回显)/i);
 });
 
 test("knowledge MCP hints prioritize retrieval over reindexing", () => {  const knowledgeServer = BUILTIN_MCP_SERVERS.find((server) => server.name === "tech-cc-hub-knowledge");

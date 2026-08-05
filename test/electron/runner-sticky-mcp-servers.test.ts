@@ -13,6 +13,7 @@ const BASE_BUILTIN_MCP_SERVERS = [
   "tech-cc-hub-plan",
   "tech-cc-hub-knowledge",
   "tech-cc-hub-woo",
+  "tech-cc-hub-login",
 ] as const;
 
 const FIGMA_VISUAL_BUILTIN_MCP_SERVERS = [

@@ -16,6 +16,7 @@ import { IMAGE_GENERATION_TOOL_NAMES, getImageGenerationMcpServer } from "./mcp-
 import { TASK_BOARD_TOOL_NAMES, getTaskBoardMcpServer } from "./mcp-tools/task-board.js";
 import { WOO_TOOL_NAMES, getWooMcpServer } from "./mcp-tools/woo/index.js";
 import { DBMANAGE_TOOL_NAMES, getDbmanageMcpServer } from "./mcp-tools/dbmanage.js";
+import { LOGIN_STATE_TOOL_NAMES, getLoginStateMcpServer } from "./mcp-tools/login-state.js";
 
 type BuiltinMcpFactoryContext = {
   sessionId: string;
@@ -40,6 +41,7 @@ export const BUILTIN_MCP_SERVER_FACTORIES: Record<BuiltinMcpServerName, BuiltinM
   "tech-cc-hub-image": () => getImageGenerationMcpServer(),
   "tech-cc-hub-task": () => getTaskBoardMcpServer(),
   "tech-cc-hub-dbmanage": ({ sessionId }) => getDbmanageMcpServer(sessionId),
+  "tech-cc-hub-login": () => getLoginStateMcpServer(),
 };
 
 export const BUILTIN_MCP_TOOL_NAMES: Record<BuiltinMcpServerName, readonly string[]> = {
@@ -55,6 +57,7 @@ export const BUILTIN_MCP_TOOL_NAMES: Record<BuiltinMcpServerName, readonly strin
   "tech-cc-hub-image": IMAGE_GENERATION_TOOL_NAMES,
   "tech-cc-hub-task": TASK_BOARD_TOOL_NAMES,
   "tech-cc-hub-dbmanage": DBMANAGE_TOOL_NAMES,
+  "tech-cc-hub-login": LOGIN_STATE_TOOL_NAMES,
 };
 
 export function getBuiltinMcpServers(

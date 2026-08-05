@@ -30,6 +30,7 @@ const STICKY_SERVER_ORDER: readonly BuiltinMcpServerName[] = [
   "tech-cc-hub-plan",
   "tech-cc-hub-knowledge",
   "tech-cc-hub-woo",
+  "tech-cc-hub-login",
   "tech-cc-hub-browser",
   "tech-cc-hub-design",
   "tech-cc-hub-figma",
@@ -49,6 +50,7 @@ const ALL_SERVERS: readonly BuiltinMcpServerName[] = [
   "tech-cc-hub-knowledge",
   "tech-cc-hub-woo",
   "tech-cc-hub-image",
+  "tech-cc-hub-login",
 ];
 
 const MAINTENANCE_SERVERS: readonly BuiltinMcpServerName[] = ALL_SERVERS;
@@ -58,6 +60,7 @@ const BASE_SERVERS: readonly BuiltinMcpServerName[] = [
   "tech-cc-hub-plan",
   "tech-cc-hub-knowledge",
   "tech-cc-hub-woo",
+  "tech-cc-hub-login",
 ];
 
 const VISUAL_SERVERS: readonly BuiltinMcpServerName[] = [
@@ -358,6 +361,7 @@ function isBuiltinMcpServerName(value: unknown): value is BuiltinMcpServerName {
     value === "tech-cc-hub-plan" ||
     value === "tech-cc-hub-knowledge" ||
     value === "tech-cc-hub-woo" ||
+    value === "tech-cc-hub-login" ||
     value === "tech-cc-hub-browser" ||
     value === "tech-cc-hub-design" ||
     value === "tech-cc-hub-figma" ||

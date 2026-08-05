@@ -14,6 +14,7 @@ const builtinSdkMcpToolFiles = [
   "src/electron/libs/mcp-tools/idea.ts",
   "src/electron/libs/mcp-tools/image-generation.ts",
   "src/electron/libs/mcp-tools/knowledge.ts",
+  "src/electron/libs/mcp-tools/login-state.ts",
   "src/electron/libs/mcp-tools/plan.ts",
   "src/electron/libs/mcp-tools/woo/index.ts",
 ] as const;
