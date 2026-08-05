@@ -60,7 +60,7 @@ export function buildBugFixWorkflowPrompt(input: {
     "1. Phase 8 项目定位：确认技术栈与 workspace_root / backend_root（检查并尽量复用 docs/）",
     "2. Phase 8.5 历史 bug-logs 复盘",
     "3. 向我确认拟修改文件与回归点后，再 Phase 11 定位并修复代码（精简）",
-    "4. Phase 12 自测（精简；不能跑通则写明未验证点）",
+    "4. Phase 12 自测（两步：① `derive-ui-test-cases`；② `local-runtime-ui-test` 用**外置 Chrome / chrome-devtools**，禁止 `browser_open_page` 内置浏览器；不能跑通则写明未验证点）",
     "5. Phase 9.5 写入 `bug-logs/{taskId}.md`",
     "6. 回写 Teambition bug 备注（若可用 teambtion-task `_authed` MCP）：",
     "   - `batch_update_bug_remarks_authed`",
