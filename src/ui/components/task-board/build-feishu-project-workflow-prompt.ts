@@ -39,6 +39,8 @@ export function buildFeishuProjectWorkflowPrompt(input: {
     "- **必须执行**：Phase 1 需求理解 → **Phase 2 项目代码分析（含 docs/）** → Phase 3–4 功能清单（对话确认）→ Phase 8–12（项目定位、`ai-change-logs/` 归档、改代码、自测）",
     "- **Phase 2 不可跳过**：先读 skill `project-docs-generator`；若 `backend_root/docs/` 不存在，必须生成完整 9 章项目文档后再做文件级影响评估；已存在则复用，勿假装已生成",
     "- Phase 9 修改日志不可跳过；落在 `backend_root/ai-change-logs/`",
+    "- **Phase 12 自测拆两步（不可跳过派生）**：① 按 skill `qa-test-process/derive-ui-test-cases` 从本轮 feature/验收生成 `ui_test_cases`；② 再按 `qa-test-process/local-runtime-ui-test` 通用命令启服 → **外置 Chrome（chrome-devtools MCP）** SSO 登录点击 → **严格按用例执行**",
+    "- **Phase 12 禁止**使用 tech-cc-hub 内置浏览器工具（`browser_open_page` / `mcp__tech-cc-hub-browser__*` / 右侧「浏览器」页）；内置无日常登录态。无 chrome-devtools 时标 `blocked`，不要改开内置浏览器",
     "- 若本机已安装 `workflow-doc-to-code-v2`，优先读取并遵循其 SKILL.md",
     "",
     "## 飞书项目工作项",
