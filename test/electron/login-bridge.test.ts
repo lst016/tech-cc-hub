@@ -4,6 +4,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { createServer, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { buildPosixNativeHostLauncher } from '../../src/electron/libs/login-bridge/login-bridge-register.js';
 import test from 'node:test';
 import { randomBytes } from 'node:crypto';
 
@@ -189,4 +190,19 @@ test('packaged host prefers the parent runtime location over a stale adjacent lo
   child.stdin?.write(chromeFrame({ type: 'hello', version: 'packaged-test' }));
   const frames = await authFrame;
   assert.deepEqual(frames[0], { type: 'auth.ok' });
+});
+
+test('POSIX native host launcher invokes the bundled runtime with the bridge script', () => {
+  const launcher = buildPosixNativeHostLauncher(
+    '/Users/example/Library/Application Support/tech-cc-hub/login-bridge/bridge/login-bridge-host.cjs',
+    '/Applications/tech-cc-hub.app/Contents/MacOS/tech-cc-hub',
+  );
+
+  assert.match(launcher, /^#!\/bin\/sh\n/);
+  assert.match(launcher, /ELECTRON_RUN_AS_NODE=1/);
+  assert.match(launcher, /exec '.*tech-cc-hub' '.*login-bridge-host\.cjs'/);
+  assert.match(
+    buildPosixNativeHostLauncher("/Users/example/O'Reilly/login-bridge-host.cjs", "/Applications/O'Reilly/tech-cc-hub"),
+    /exec '\/Applications\/O'"'"'Reilly\/tech-cc-hub' '\/Users\/example\/O'"'"'Reilly\/login-bridge-host\.cjs'/,
+  );
 });

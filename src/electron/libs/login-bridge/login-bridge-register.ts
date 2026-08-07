@@ -1,6 +1,6 @@
 import { execFile } from "child_process";
 import { promisify } from "util";
-import { existsSync, mkdirSync, writeFileSync } from "fs";
+import { chmodSync, existsSync, mkdirSync, writeFileSync } from "fs";
 import { basename, join } from "path";
 
 const execFileAsync = promisify(execFile);
@@ -122,13 +122,36 @@ async function registerWindowsNativeHost(hostScriptPath: string): Promise<Regist
   };
 }
 
+function quotePosixShellArgument(value: string): string {
+  return `'${value.replace(/'/g, "'\"'\"'")}'`;
+}
+
+export function buildPosixNativeHostLauncher(
+  hostScriptPath: string,
+  executablePath = process.execPath,
+): string {
+  return [
+    "#!/bin/sh",
+    "export ELECTRON_RUN_AS_NODE=1",
+    `exec ${quotePosixShellArgument(executablePath)} ${quotePosixShellArgument(hostScriptPath)}`,
+    "",
+  ].join("\n");
+}
+
 async function registerPosixNativeHost(
   hostScriptPath: string,
   manifestDir: string,
 ): Promise<RegisterNativeHostResult> {
+  // Chrome on macOS/Linux launches the manifest path directly. A .cjs file is
+  // not executable by itself, so create a shell launcher that runs it through
+  // the bundled Electron binary in Node compatibility mode.
+  const launcherPath = hostScriptPath.replace(/\.cjs$/i, ".sh");
+  writeFileSync(launcherPath, buildPosixNativeHostLauncher(hostScriptPath), { encoding: "utf8", mode: 0o755 });
+  chmodSync(launcherPath, 0o755);
+
   mkdirSync(manifestDir, { recursive: true });
   const manifestPath = join(manifestDir, LOGIN_BRIDGE_HOST_NAME + ".json");
-  writeFileSync(manifestPath, buildNativeHostManifest(hostScriptPath), { encoding: "utf8" });
+  writeFileSync(manifestPath, buildNativeHostManifest(launcherPath), { encoding: "utf8" });
   return {
     ok: true,
     platform: process.platform as NodeJS.Platform,
