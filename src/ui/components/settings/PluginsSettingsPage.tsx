@@ -1,8 +1,9 @@
-import { Eye, EyeOff, KeyRound, RefreshCw, ShieldCheck } from "lucide-react";
+import { Eye, EyeOff, KeyRound, Plug, Puzzle, RefreshCw, ShieldCheck } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { DEFAULT_RESTRICTED_ALLOWED_TOOLS_TEXT } from "../../../shared/claude-agent-teams";
 import { buildPluginActionToastMessage } from "./plugin-toast-messages";
+import { WantaCloudConnectorPage } from "./WantaCloudConnectorPage";
 
 type PluginStatus = "not-installed" | "needs-permission" | "needs-connect" | "ready" | "update-available" | "emulator-pending" | "emulator-needs-remote-host" | "emulator-installing" | "emulator-error";
 type PluginUpdateStatus = "unknown" | "up-to-date" | "update-available" | "error";
@@ -148,14 +149,21 @@ type PluginGuideSessionRequest = {
   allowedTools?: string;
 };
 
+type PluginsSettingsTab = "plugins" | "connectors";
+
 type PluginsSettingsPageProps = {
   onStartGuideSession?: (request: PluginGuideSessionRequest) => Promise<void> | void;
+  initialTab?: PluginsSettingsTab;
 };
+
+const PLUGIN_TABS: Array<{ id: PluginsSettingsTab; label: string; icon: typeof Puzzle }> = [
+  { id: "plugins", label: "插件列表", icon: Puzzle },
+  { id: "connectors", label: "连接器", icon: Plug },
+];
 
 const OPEN_COMPUTER_USE_ID = "open-computer-use";
 const FIGMA_OFFICIAL_ID = "figma-official";
 const BACKEND_DATASET_ID = "techcc-backend-dataset";
-const ANDROID_EMULATOR_ID = "android-emulator";
 const IOS_EMULATOR_ID = "ios-emulator";
 const FIGMA_MCP_URL = "https://mcp.figma.com/mcp";
 const FIGMA_DESKTOP_MCP_URL = "http://127.0.0.1:3845/mcp";
@@ -184,42 +192,6 @@ const DEFAULT_PLUGINS: DefaultPlugin[] = [
     sourcePath: "plugins/open-computer-use",
     sourceLabel: "GitHub",
     permissions: ["mcp.server", "desktop.read", "desktop.write", "accessibility", "screen-recording"],
-  },
-  {
-    id: FIGMA_OFFICIAL_ID,
-    name: "Figma Token / REST API",
-    kind: "api-token-plugin",
-    version: "PAT",
-    description: "使用 Figma Personal Access Token 读取文件/节点，提取设计摘要和 tokens，内置设计系统/UX 审查，生成 Tailwind 初稿，并查看评论、版本、组件样式、变量、Dev Resources 和导出图片 URL，不依赖 Codex OAuth。",
-    sourcePath: FIGMA_REST_API_URL,
-    sourceLabel: "Figma REST API",
-    permissions: ["figma.token", "figma.rest", "design.read", "ux.audit", "metadata", "library", "variables"],
-  },
-  {
-    id: "android-emulator",
-    name: "Android Device Emulator",
-    kind: "device-emulator-plugin",
-    version: "latest",
-    description: "通过 @mobilenext/mobile-mcp 提供 Android 真机/模拟器控制能力（截图、点击、滑动、输入、获取 UI 层级、启动 App）。包不随产品发布，点安装后自动从 npm registry 拉取。",
-    sourcePath: "npm:@mobilenext/mobile-mcp",
-    sourceLabel: "npm registry",
-    permissions: ["mcp.server", "mobile.control", "mobile.screenshot", "mobile.input", "adb"],
-    emulatorPlatform: "android",
-    installSource: { kind: "npm", packageName: "@mobilenext/mobile-mcp" },
-  },
-  {
-    id: "ios-emulator",
-    name: "iOS Device Emulator",
-    kind: "device-emulator-plugin",
-    version: "latest",
-    description: "iOS 真机/模拟器控制能力，通过 @mobilenext/mobile-mcp 暴露。包不随产品发布，点安装后自动从 npm registry 拉取。Windows/Linux 平台需要配置一台远程 macOS agent 才能使用。",
-    sourcePath: "npm:@mobilenext/mobile-mcp",
-    sourceLabel: "npm registry + 远程 Mac",
-    permissions: ["mcp.server", "mobile.control", "mobile.screenshot", "mobile.input", "ios-deploy"],
-    emulatorPlatform: "ios",
-    installSource: { kind: "npm", packageName: "@mobilenext/mobile-mcp" },
-    requiresRemoteAgent: true,
-    remoteAgentProtocol: "websocket",
   },
 ];
 
@@ -528,7 +500,8 @@ function formatClaudeCodePluginList(values: string[], fallback = "none"): string
   return values.length > 0 ? values.join(", ") : fallback;
 }
 
-export function PluginsSettingsPage({ onStartGuideSession }: PluginsSettingsPageProps) {
+export function PluginsSettingsPage({ onStartGuideSession, initialTab = "plugins" }: PluginsSettingsPageProps) {
+  const [activeTab, setActiveTab] = useState<PluginsSettingsTab>(initialTab);
   const [installingPluginId, setInstallingPluginId] = useState<string | null>(null);
   const [checkingUpdatePluginId, setCheckingUpdatePluginId] = useState<string | null>(null);
   const [updatingPluginId, setUpdatingPluginId] = useState<string | null>(null);
@@ -546,6 +519,11 @@ export function PluginsSettingsPage({ onStartGuideSession }: PluginsSettingsPage
   const guideLaunchInFlightRef = useRef(false);
 
   useEffect(() => {
+    setActiveTab(initialTab);
+  }, [initialTab]);
+
+  useEffect(() => {
+    if (activeTab !== "plugins") return;
     let mounted = true;
     const electron = window.electron as typeof window.electron & {
       invoke: (channel: string, ...args: unknown[]) => Promise<unknown>;
@@ -562,42 +540,6 @@ export function PluginsSettingsPage({ onStartGuideSession }: PluginsSettingsPage
           connected: false,
           updateStatus: "error" as const,
           updateError: error instanceof Error ? error.message : String(error),
-        }] as const),
-      electron.invoke("plugins:getFigmaOfficialStatus")
-        .then((status) => [FIGMA_OFFICIAL_ID, status] as const)
-        .catch((error) => [FIGMA_OFFICIAL_ID, {
-          installed: false,
-          connected: false,
-          status: "not-configured" as const,
-          updateStatus: "error" as const,
-          updateError: error instanceof Error ? error.message : String(error),
-        }] as const),
-      electron.invoke("plugins:getEmulatorStatus", {
-        pluginId: ANDROID_EMULATOR_ID,
-        emulatorPlatform: "android",
-        installSource: { kind: "npm", packageName: "@mobilenext/mobile-mcp" },
-        requiresRemoteAgent: false,
-      })
-        .then((status) => [ANDROID_EMULATOR_ID, status] as const)
-        .catch((error) => [ANDROID_EMULATOR_ID, {
-          installed: false,
-          connected: false,
-          status: "error" as const,
-          message: error instanceof Error ? error.message : String(error),
-        }] as const),
-      electron.invoke("plugins:getEmulatorStatus", {
-        pluginId: IOS_EMULATOR_ID,
-        emulatorPlatform: "ios",
-        installSource: { kind: "npm", packageName: "@mobilenext/mobile-mcp" },
-        requiresRemoteAgent: true,
-        remoteAgentProtocol: "websocket",
-      })
-        .then((status) => [IOS_EMULATOR_ID, status] as const)
-        .catch((error) => [IOS_EMULATOR_ID, {
-          installed: false,
-          connected: false,
-          status: "error" as const,
-          message: error instanceof Error ? error.message : String(error),
         }] as const),
     ]).then((entries) => {
       if (!mounted) return;
@@ -619,7 +561,7 @@ export function PluginsSettingsPage({ onStartGuideSession }: PluginsSettingsPage
     return () => {
       mounted = false;
     };
-  }, []);
+  }, [activeTab]);
 
   const setPluginStatus = (pluginId: string, status: PluginRuntimeStatus) => {
     setRuntimeStatuses((current) => ({ ...current, [pluginId]: status }));
@@ -999,17 +941,45 @@ export function PluginsSettingsPage({ onStartGuideSession }: PluginsSettingsPage
   };
 
   return (
-    <section className="grid gap-5">
-      <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#E5E6EB] pb-5">
-        <div>
-          <div className="text-xs font-bold uppercase tracking-[0.16em] text-[#8A94A6]">PLUGIN RUNTIME</div>
-          <h2 className="mt-2 text-xl font-bold tracking-tight text-[#1D2129]">插件系统</h2>
-          <p className="mt-1.5 max-w-3xl text-sm leading-6 text-[#6B778C]">
-            管理默认插件、MCP 能力和本机权限状态。
-          </p>
+    <div className="flex h-full min-h-0 min-w-0 flex-col">
+      <header className="mb-5 shrink-0">
+        <div className="text-xs font-bold uppercase tracking-[0.16em] text-[#8A94A6]">PLUGIN RUNTIME</div>
+        <h2 className="mt-2 text-xl font-bold tracking-tight text-[#1D2129]">插件系统</h2>
+        <p className="mt-1.5 max-w-3xl text-sm leading-6 text-[#6B778C]">
+          管理默认插件、连接器与本机权限状态。
+        </p>
+        <div className="mt-4 flex min-h-11 items-end gap-8 border-b border-[#E5E6EB]" role="tablist" aria-label="插件系统设置">
+          {PLUGIN_TABS.map((tab) => {
+            const Icon = tab.icon;
+            const active = tab.id === activeTab;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setActiveTab(tab.id)}
+                className={`relative inline-flex items-center gap-2 pb-3 text-sm font-semibold transition-colors ${
+                  active ? "text-[#1D2129]" : "text-[#86909C] hover:text-[#4E5969]"
+                }`}
+              >
+                <Icon className="h-4 w-4" />
+                {tab.label}
+                {active ? <span className="absolute inset-x-0 -bottom-px h-0.5 rounded-full bg-[#D96A3A]" /> : null}
+              </button>
+            );
+          })}
         </div>
-      </div>
+      </header>
 
+      <div
+        className={`min-h-0 min-w-0 flex-1 ${activeTab === "connectors" ? "overflow-hidden" : "overflow-y-auto"}`}
+        role="tabpanel"
+      >
+        {activeTab === "connectors" ? (
+          <WantaCloudConnectorPage />
+        ) : (
+          <section className="grid gap-5">
       <div className="overflow-x-auto rounded-xl border border-[#E5E6EB] bg-white shadow-[0_12px_28px_rgba(24,32,46,0.04)]">
         <div className="grid min-w-[1040px] grid-cols-[minmax(270px,1fr)_130px_110px_190px_220px] border-b border-[#E5E6EB] bg-[#F7F8FA] px-4 py-3 text-xs font-bold uppercase tracking-[0.08em] text-[#8A94A6]">
           <span>插件</span>
@@ -1319,5 +1289,8 @@ export function PluginsSettingsPage({ onStartGuideSession }: PluginsSettingsPage
         )}
       </div>
     </section>
+          )}
+      </div>
+    </div>
   );
 }

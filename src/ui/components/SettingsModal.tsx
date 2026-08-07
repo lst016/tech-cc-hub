@@ -13,7 +13,6 @@ import type {
   SettingsPageId,
 } from "../types";
 import { AiInterfaceSettingsPage } from "./settings/AiInterfaceSettingsPage";
-import { WantaCloudConnectorPage } from "./settings/WantaCloudConnectorPage";
 import { AgentRulesSettingsPage } from "./settings/AgentRulesSettingsPage";
 import {
   ChannelsSettingsPage,
@@ -116,14 +115,6 @@ const SETTINGS_PAGES: SettingsPageDefinition[] = [
     summary: "网关、密钥、模型池",
   },
   {
-    id: "connectors",
-    label: "连接器",
-    eyebrow: "CONNECTORS",
-    title: "连接器",
-    description: "使用 OpenConnector 云端服务，统一管理平台授权、账号和 Agent 动作。",
-    summary: "OpenConnector",
-  },
-  {
     id: "channels",
     label: "渠道连接",
     eyebrow: "CHANNELS",
@@ -136,8 +127,8 @@ const SETTINGS_PAGES: SettingsPageDefinition[] = [
     label: "插件系统",
     eyebrow: "PLUGINS",
     title: "插件系统",
-    description: "管理默认插件、MCP 能力和本机权限状态。",
-    summary: "Open Computer Use",
+    description: "管理默认插件、连接器与本机权限状态。",
+    summary: "插件 / 连接器",
   },
   {
     id: "mcp",
@@ -226,6 +217,7 @@ export function SettingsModal({
   const [userAgentMarkdown, setUserAgentMarkdown] = useState("");
   const [agentRulesRefreshing, setAgentRulesRefreshing] = useState(false);
   const [activePageId, setActivePageId] = useState<SettingsPageId>("profiles");
+  const [pluginsInitialTab, setPluginsInitialTab] = useState<"plugins" | "connectors">("plugins");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [runtimeSource, setRuntimeSource] = useState<DevElectronRuntimeSource>(() => getDevElectronRuntimeSource());
@@ -237,8 +229,15 @@ export function SettingsModal({
   };
 
   useEffect(() => {
-    if (initialPageId) {
-      setActivePageId(initialPageId);
+    if (!initialPageId) return;
+    if (initialPageId === "connectors") {
+      setActivePageId("plugins");
+      setPluginsInitialTab("connectors");
+      return;
+    }
+    setActivePageId(initialPageId);
+    if (initialPageId === "plugins") {
+      setPluginsInitialTab("plugins");
     }
   }, [initialPageId]);
 
@@ -301,7 +300,15 @@ export function SettingsModal({
           failedSources.push("默认规则");
         }
 
-        setActivePageId(initialPageId ?? "profiles");
+        if (initialPageId === "connectors") {
+          setActivePageId("plugins");
+          setPluginsInitialTab("connectors");
+        } else {
+          setActivePageId(initialPageId ?? "profiles");
+          if (initialPageId === "plugins") {
+            setPluginsInitialTab("plugins");
+          }
+        }
         setStatus(failedSources.length > 0
           ? { tone: "error", message: `部分设置加载失败：${failedSources.join("、")}。` }
           : null);
@@ -364,7 +371,7 @@ export function SettingsModal({
     if (page.id === "plugins") {
       return {
         ...page,
-        summary: "默认插件与 MCP",
+        summary: "插件列表与连接器",
       };
     }
     if (page.id === "channels") {
@@ -500,9 +507,6 @@ export function SettingsModal({
       onChange={updateProfiles}
     />
   );
-  if (activePageId === "connectors") {
-    content = <WantaCloudConnectorPage />;
-  }
   if (activePageId === "global-json") {
     content = (
       <GlobalJsonSettingsPage
@@ -527,7 +531,12 @@ export function SettingsModal({
     content = <SkillsManagementPage />;
   }
   if (activePageId === "plugins") {
-    content = <PluginsSettingsPage onStartGuideSession={handleStartGuideSession} />;
+    content = (
+      <PluginsSettingsPage
+        onStartGuideSession={handleStartGuideSession}
+        initialTab={pluginsInitialTab}
+      />
+    );
   }
   if (activePageId === "mcp") {
     content = <McpSettingsPage />;
@@ -547,7 +556,7 @@ export function SettingsModal({
     content = <AboutPage onStartMaintenanceSession={onStartMaintenanceSession} onClose={onClose} />;
   }
 
-  const footer = activePageId === "about" || activePageId === "skills" || activePageId === "plugins" || activePageId === "mcp" || activePageId === "connectors"
+  const footer = activePageId === "about" || activePageId === "skills" || activePageId === "plugins" || activePageId === "mcp"
     ? null
     : (
       <div className="flex gap-3">
@@ -573,7 +582,12 @@ export function SettingsModal({
       activePageId={activePageId}
       onPageChange={(pageId) => {
         setStatus(null);
-        setActivePageId(pageId as SettingsPageId);
+        setActivePageId(pageId === "connectors" ? "plugins" : pageId as SettingsPageId);
+        if (pageId === "connectors") {
+          setPluginsInitialTab("connectors");
+        } else if (pageId === "plugins") {
+          setPluginsInitialTab("plugins");
+        }
       }}
       onClose={onClose}
       status={status}

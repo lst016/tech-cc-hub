@@ -23,8 +23,12 @@ test("chat composer defaults reasoning to xhigh", () => {
 
 test("chat composer model menu includes fuzzy model filtering", () => {
   assert.match(composerModelMenuSource, /placeholder="筛选模型"/);
-  assert.match(composerModelMenuSource, /filterComposerModelOptions\(displayOptions, modelFilter\)/);
-  assert.match(composerModelMenuSource, /haystack\.includes\(part\)/);
+  assert.match(composerModelMenuSource, /filterComposerModelOptions\(displayOptions, modelFilter, deploymentFilters\)/);
+  assert.match(composerModelMenuSource, /按模型部署方式筛选/);
+  assert.match(composerModelMenuSource, /企业自建模型/);
+  assert.match(composerModelMenuSource, /外部通用模型/);
+  assert.match(composerModelMenuSource, /DeploymentKindBadge/);
+  assert.match(composerModelMenuSource, /模型数量：\{sortedOptions\.length\} \/ \{displayOptions\.length\}/);
   assert.match(composerModelMenuSource, /closeMenu\(\);/);
 });
 

@@ -42,6 +42,7 @@ export type ApiModelConfig = {
   notes?: string;
   ownedBy?: string;
   supportedEndpointTypes?: string[];
+  enableGroups?: string[];
   createdAt?: number;
 };
 
@@ -610,6 +611,7 @@ function normalizeModelConfig(input: unknown): ApiModelConfig | null {
     notes: normalizeOptionalText(record.notes),
     ownedBy: metadata?.ownedBy,
     supportedEndpointTypes: metadata?.supportedEndpointTypes,
+    enableGroups: metadata?.enableGroups,
     createdAt: metadata?.createdAt,
   };
 }
@@ -639,6 +641,7 @@ function dedupeModelConfigs(inputs: readonly unknown[]): ApiModelConfig[] {
       notes: model.notes ?? previous?.notes,
       ownedBy: metadata?.ownedBy,
       supportedEndpointTypes: metadata?.supportedEndpointTypes,
+      enableGroups: metadata?.enableGroups,
       createdAt: metadata?.createdAt,
     });
   }

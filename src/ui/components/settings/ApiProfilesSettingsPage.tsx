@@ -20,6 +20,8 @@ import {
   BOKE_GATEWAY_BASE_URL,
   resolveSharedApiProviderMode,
 } from "../../../shared/models/model-provider-routing";
+import { enrichModelsWithBokeEnableGroups } from "../../../shared/models/model-deployment-kind";
+import { loadBokeEnableGroups } from "../prompt-input/model-deployment-groups";
 import { inferModelCapabilities } from "./model-catalog-utils";
 import {
   createBokeGatewayProfile,
@@ -228,6 +230,7 @@ function buildImportedModelConfigs(
       notes: existing?.notes,
       ownedBy: model.ownedBy ?? existing?.ownedBy,
       supportedEndpointTypes: model.supportedEndpointTypes ?? existing?.supportedEndpointTypes,
+      enableGroups: model.enableGroups ?? existing?.enableGroups,
       createdAt: model.createdAt ?? existing?.createdAt,
     };
   });
@@ -308,12 +311,17 @@ async function fetchModelsInBrowser(baseURL: string, apiKey: string, provider: A
 
     const payload = await response.json() as unknown;
     const fallbackContextWindow = provider === "deepseek" ? DEEPSEEK_CONTEXT_WINDOW : undefined;
+    let models = extractApiModelsFromListPayload(payload).map((model) => ({
+      ...model,
+      contextWindow: model.contextWindow ?? (provider === "minimax" ? getMiniMaxFallbackContextWindow(model.name) : fallbackContextWindow),
+    }));
+    if (provider === "boke") {
+      const groupsByModel = await loadBokeEnableGroups();
+      models = enrichModelsWithBokeEnableGroups(models, groupsByModel);
+    }
     return {
       success: true,
-      models: extractApiModelsFromListPayload(payload).map((model) => ({
-        ...model,
-        contextWindow: model.contextWindow ?? (provider === "minimax" ? getMiniMaxFallbackContextWindow(model.name) : fallbackContextWindow),
-      })),
+      models,
       baseURL: normalizeApiBaseURL(baseURL, provider),
     };
   } catch (error) {

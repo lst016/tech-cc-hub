@@ -66,21 +66,12 @@ For chat composer / AionUi-aligned workflows:
 
 ## Browser automation pattern
 
-If Browser Use tools are available, use them. If not available, use local browser automation with Playwright only after installing/using project dependencies as needed.
-
-Recommended smoke script shape:
-
-```js
-const { chromium } = require('@playwright/test');
-const browser = await chromium.launch({ headless: true, executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' });
-const page = await browser.newPage({ viewport: { width: 1500, height: 950 } });
-const logs = [];
-page.on('console', msg => logs.push(`[console:${msg.type()}] ${msg.text()}`));
-page.on('pageerror', err => logs.push(`[pageerror] ${err.stack || err.message}`));
-await page.goto('http://localhost:4173/', { waitUntil: 'domcontentloaded', timeout: 15000 });
-```
-
-After interaction, inspect `logs` for `pageerror`, Vite transform errors, Monaco worker errors, and React runtime crashes.
+- For business-page UI testing, use the tech-cc-hub built-in browser MCP. Do not launch or connect an external Chrome / chrome-devtools MCP.
+- When authentication is required, call `tech-cc-hub-login` (`login_status` then `login_get_session`) before `browser_open_page`; the user's Chrome extension is only the login-state source.
+- Drive the page with `browser_snapshot_interactive`, `browser_click_element`, `browser_fill_element`, dialog, network, and screenshot tools from `tech-cc-hub-browser`.
+- If the login extension is disconnected or a human verification challenge remains, report the test as blocked instead of switching to external Chrome.
+- Built-in recording / Playwright replay may be used when the task explicitly requires reusable recorded tests; it is not required for ordinary Agent click testing.
+- After interaction, inspect page/console/network evidence for Vite transform errors, Monaco worker errors, and React runtime crashes.
 
 ## Common failure modes to check
 

@@ -33,6 +33,7 @@ export type ApiModelConfigProfile = {
   notes?: string;
   ownedBy?: string;
   supportedEndpointTypes?: string[];
+  enableGroups?: string[];
   createdAt?: number;
 };
 

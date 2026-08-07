@@ -173,7 +173,7 @@ export class GitWorkbenchService {
         files: stagedFiles,
         nameStatus,
         stat: bugLogContext
-          ? `${stat}\n\n(系统提示: 下方为工作区根目录 bug-logs/ 历史复盘；若与本次改动相关，请在 body 用「- 风险：…」提示最多 2 条)\n${bugLogContext}`
+          ? `${stat}\n\n(系统提示: 下方为工作区 bug-logs/ 历史复盘（优先 .tech/bug-logs/）；若与本次改动相关，请在 body 用「- 风险：…」提示最多 2 条)\n${bugLogContext}`
           : stat,
         diff,
         language,
@@ -514,29 +514,38 @@ function isRelativePathOutsideRoot(path: string): boolean {
   return path.startsWith("..") || path === "" || path.split(sep).includes("..");
 }
 
-/** 读取工作区根目录 `bug-logs/` 最近若干条，供提交信息生成时做风险复盘提示。 */
+/** 读取工作区 bug-logs 最近若干条：有 `.tech/bug-logs/` 且含 md 时优先，否则回退根目录 `bug-logs/`。 */
 async function readBugLogContextForCommit(cwd: string): Promise<string> {
-  const dir = join(resolve(cwd), "bug-logs");
-  let entries: string[];
-  try {
-    entries = await readdir(dir);
-  } catch {
-    return "";
-  }
+  const root = resolve(cwd);
+  const candidates = [join(root, ".tech", "bug-logs"), join(root, "bug-logs")];
 
-  const markdownFiles = entries
-    .filter((name) => name.toLowerCase().endsWith(".md"))
+  const pickDirWithMarkdown = async (dir: string): Promise<{ dir: string; entries: string[] } | null> => {
+    try {
+      const entries = await readdir(dir);
+      const markdownFiles = entries.filter((name) => name.toLowerCase().endsWith(".md"));
+      return markdownFiles.length > 0 ? { dir, entries: markdownFiles } : null;
+    } catch {
+      return null;
+    }
+  };
+
+  let selected: { dir: string; entries: string[] } | null = null;
+  for (const candidate of candidates) {
+    selected = await pickDirWithMarkdown(candidate);
+    if (selected) break;
+  }
+  if (!selected) return "";
+
+  const markdownFiles = selected.entries
     .sort((a, b) => b.localeCompare(a))
     .slice(0, BUG_LOG_FILE_LIMIT);
-
-  if (markdownFiles.length === 0) return "";
 
   const chunks: string[] = [];
   let used = 0;
   for (const name of markdownFiles) {
     if (used >= BUG_LOG_CONTEXT_MAX_CHARS) break;
     try {
-      const raw = await readFile(join(dir, name), "utf8");
+      const raw = await readFile(join(selected.dir, name), "utf8");
       const snippet = raw.trim().slice(0, BUG_LOG_PER_FILE_CHARS);
       if (!snippet) continue;
       const block = `### ${name}\n${snippet}`;

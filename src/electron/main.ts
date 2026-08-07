@@ -185,6 +185,7 @@ import {
     resolveSharedApiProviderMode,
     type SharedApiProviderMode,
 } from "../shared/models/model-provider-routing.js";
+import { fetchBokeEnableGroups } from "../shared/models/model-deployment-kind.js";
 import {
   createTechccVisualizationLaunch,
   installTechccVisualizationProtocol,
@@ -4217,6 +4218,19 @@ app.on("ready", async () => {
     ipcMainHandle("fetch-api-models", async (_: IpcMainInvokeEvent, payload: { baseURL?: string; apiKey?: string; provider?: ApiModelsProvider }) => {
         try {
             return await fetchApiModels(payload);
+        } catch (error) {
+            return {
+                success: false,
+                error: error instanceof Error ? error.message : String(error),
+            };
+        }
+    });
+
+    // 门户定价接口不带 CORS 头，渲染进程无法直连，只能在主进程代取 enable_groups
+    // （local=企业自建 / outer=外部通用），供模型选择器区分部署方式。
+    ipcMain.handle("boke:fetch-enable-groups", async () => {
+        try {
+            return { success: true, groups: await fetchBokeEnableGroups() };
         } catch (error) {
             return {
                 success: false,

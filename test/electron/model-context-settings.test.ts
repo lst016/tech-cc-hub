@@ -230,6 +230,7 @@ test("legacy Boke profile normalizes to the locked provider without changing Ant
       notes: undefined,
       ownedBy: "openai",
     supportedEndpointTypes: ["openai", "openai-response"],
+    enableGroups: undefined,
     createdAt: 1_752_470_400,
   });
 });
@@ -359,24 +360,53 @@ test("composer model search treats dotted versions as one term and ignores opaqu
       label: "deepseek-v4-flash",
       displayLabel: "deepseek-v4-flash",
       detailLabel: "W10",
+      deploymentKind: "external" as const,
+      deploymentFilterLabel: "外部通用模型",
+      deploymentTagLabel: "外部",
     },
     {
       value: "profile::doubao-seedream-5-0-pro-260628",
       label: "doubao-seedream-5-0-pro-260628",
       displayLabel: "doubao-seedream-5-0-pro-260628",
       detailLabel: "Boke",
+      ownedBy: "doubao",
+      deploymentKind: "external" as const,
+      deploymentFilterLabel: "外部通用模型",
+      deploymentTagLabel: "外部",
     },
     {
       value: "profile::gpt-5.6-sol",
       label: "gpt-5.6-sol",
       displayLabel: "gpt-5.6-sol",
       detailLabel: "Boke",
+      ownedBy: "openai",
+      deploymentKind: "external" as const,
+      deploymentFilterLabel: "外部通用模型",
+      deploymentTagLabel: "外部",
+    },
+    {
+      value: "profile::DeepSeek-V4-Pro",
+      label: "DeepSeek-V4-Pro",
+      displayLabel: "DeepSeek-V4-Pro",
+      detailLabel: "Boke",
+      enableGroups: ["default", "local"],
+      deploymentKind: "enterprise" as const,
+      deploymentFilterLabel: "企业自建模型",
+      deploymentTagLabel: "数据安全",
     },
   ];
 
   assert.deepEqual(
     filterComposerModelOptions(options, "5.6").map((option) => option.displayLabel),
     ["gpt-5.6-sol"],
+  );
+  assert.deepEqual(
+    filterComposerModelOptions(options, "", ["enterprise"]).map((option) => option.displayLabel),
+    ["DeepSeek-V4-Pro"],
+  );
+  assert.deepEqual(
+    filterComposerModelOptions(options, "数据安全", ["enterprise"]).map((option) => option.displayLabel),
+    ["DeepSeek-V4-Pro"],
   );
 });
 

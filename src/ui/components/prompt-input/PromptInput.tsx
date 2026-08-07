@@ -555,6 +555,9 @@ export function PromptInput({
     badge: option.routingWeight > 0 ? `W${option.routingWeight}` : option.providerLabel,
     title: `${option.value} -> ${option.routeLabel}`,
     contextWindow: option.contextWindow,
+    ownedBy: option.ownedBy,
+    supportedEndpointTypes: option.supportedEndpointTypes,
+    enableGroups: option.enableGroups,
   })), [deploymentOptions]);
   const activeProfile = enabledProfiles[0];
   const explicitRuntimeModel = activeSessionModel || runtimeModel.trim();

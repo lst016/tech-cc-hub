@@ -1,8 +1,11 @@
+import { normalizeEnableGroups } from "./model-deployment-kind.js";
+
 export type ImportedApiModel = {
   name: string;
   contextWindow?: number;
   ownedBy?: string;
   supportedEndpointTypes?: string[];
+  enableGroups?: string[];
   createdAt?: number;
 };
 
@@ -122,6 +125,7 @@ function normalizeApiModelItem(item: unknown): ImportedApiModel | null {
     contextWindow: readContextWindow(record),
     ownedBy: readFirstString(record, ["owned_by", "ownedBy"])?.trim(),
     supportedEndpointTypes: normalizeEndpointTypes(record.supported_endpoint_types ?? record.supportedEndpointTypes),
+    enableGroups: normalizeEnableGroups(record.enable_groups ?? record.enableGroups),
     createdAt: parsePositiveInteger(record.created_at ?? record.createdAt ?? record.created),
   };
 }
@@ -141,8 +145,13 @@ function mergeImportedApiModels(
   };
   const ownedBy = previous?.ownedBy ?? model.ownedBy;
   const createdAt = previous?.createdAt ?? model.createdAt;
+  const enableGroups = normalizeEnableGroups([
+    ...(previous?.enableGroups ?? []),
+    ...(model.enableGroups ?? []),
+  ]);
   if (ownedBy) merged.ownedBy = ownedBy;
   if (supportedEndpointTypes) merged.supportedEndpointTypes = supportedEndpointTypes;
+  if (enableGroups) merged.enableGroups = enableGroups;
   if (createdAt) merged.createdAt = createdAt;
   return merged;
 }

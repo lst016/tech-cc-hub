@@ -14,6 +14,9 @@ export type ModelOption = {
   badge?: string;
   title?: string;
   contextWindow?: number;
+  ownedBy?: string;
+  supportedEndpointTypes?: string[];
+  enableGroups?: string[];
 };
 
 type ModelGroup = {

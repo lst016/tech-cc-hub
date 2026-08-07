@@ -184,7 +184,7 @@ export function SettingsSheet({
 
       <main className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
         <div className="flex h-full min-h-0 w-full flex-col px-6 pt-6 2xl:px-8 2xl:pt-7">
-          <section className={`min-h-0 flex-1 pb-6 ${activePageId === "connectors" ? "overflow-hidden" : "overflow-y-auto"}`}>
+          <section className={`min-h-0 flex-1 pb-6 ${activePageId === "plugins" ? "overflow-hidden" : "overflow-y-auto"}`}>
             {status && (
               <div className={`mb-5 rounded-2xl border px-4 py-3 text-sm ${toneClasses[status.tone]}`}>
                 {status.message}

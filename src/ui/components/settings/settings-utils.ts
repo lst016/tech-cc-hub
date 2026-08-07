@@ -52,6 +52,9 @@ export type RoutedModelOption = {
   providerLabel: string;
   routingWeight: number;
   routeLabel: string;
+  ownedBy?: string;
+  supportedEndpointTypes?: string[];
+  enableGroups?: string[];
 };
 
 export function createModel(): ApiModelConfigProfile {
@@ -240,6 +243,7 @@ function normalizeModel(model: ApiModelConfigProfile): ApiModelConfigProfile | n
     notes: model.notes?.trim() || undefined,
     ownedBy: metadata?.ownedBy,
     supportedEndpointTypes: metadata?.supportedEndpointTypes,
+    enableGroups: metadata?.enableGroups,
     createdAt: metadata?.createdAt,
   };
 }
@@ -269,6 +273,7 @@ function dedupeModels(models: ApiModelConfigProfile[]): ApiModelConfigProfile[] 
       notes: normalized.notes ?? previous?.notes,
       ownedBy: metadata?.ownedBy,
       supportedEndpointTypes: metadata?.supportedEndpointTypes,
+      enableGroups: metadata?.enableGroups,
       createdAt: metadata?.createdAt,
     });
   }
@@ -594,6 +599,9 @@ function buildModelDeploymentOption(profile: ApiConfigProfile, modelName: string
     providerLabel,
     routingWeight,
     routeLabel: `${profileName} / ${providerLabel}${weightLabel}`,
+    ownedBy: modelConfig?.ownedBy,
+    supportedEndpointTypes: modelConfig?.supportedEndpointTypes,
+    enableGroups: modelConfig?.enableGroups,
   };
 }
 

@@ -20,7 +20,7 @@ export function isBugLikeTask(task: {
 
 /**
  * 构造 Bug → workflow-doc-to-code-v2 子集 prompt。
- * 日志落在工作区根目录 `bug-logs/{taskId}.md`，并用历史 bug-logs 做复盘。
+ * 日志优先落在 `{workspace}/.tech/bug-logs/{taskId}.md`（无 `.tech` 时回退根目录），并用历史 bug-logs 做复盘。
  */
 export function buildBugFixWorkflowPrompt(input: {
   task: BugFixTaskInput;
@@ -29,7 +29,7 @@ export function buildBugFixWorkflowPrompt(input: {
   const { task, workspace } = input;
   const title = (task.taskContent || "").trim() || "（无标题 Bug）";
   const taskId = (task.taskId || "").trim() || "unknown-task";
-  const bugLogPath = `bug-logs/${taskId}.md`;
+  const bugLogPath = `.tech/bug-logs/${taskId}.md（无 .tech 时回退 bug-logs/${taskId}.md）`;
 
   return [
     "请按 skill `workflow-doc-to-code-v2`（manage-workflow-v2）的 **Bug 子集** 执行本任务。",
@@ -47,21 +47,22 @@ export function buildBugFixWorkflowPrompt(input: {
     "- **docs/**：若 `backend_root/docs/` 已存在则复用；Bug 模式允许跳过完整 9 章生成，但不得跳过 `project_info` 与影响评估。若 docs 缺失且影响面不清，可对相关模块做定向探查，不必全量生成 9 章",
     "",
     "## Bug 日志与复盘（相对 workspace_root，强制）",
-    `- 日志目录：\`bug-logs/\`（在 \`${workspace.workspaceCwd}\` 即 workspace_root 下；**禁止** \`.tech/bug-logs/\`）`,
+    `- 日志目录：有 \`.tech/\` 时用 \`.tech/bug-logs/\`；无 \`.tech/\` 时不要新建，回退根目录 \`bug-logs/\``,
     `- 本条日志：\`${bugLogPath}\``,
+    "- **迁移**：若 `.tech/` 已存在，且根目录仍有 `bug-logs/` / `ai-change-logs/`，先移入 `.tech/`；源不存在则不要新建空目录",
     "- **Phase 8.5 修复前复盘（强制）**：",
-    "  1. 若 `bug-logs/` 已存在，先阅读近期相关日志（按文件名/标题/模块关键词匹配）",
+    "  1. 按上述路径解析后阅读近期相关日志（按文件名/标题/模块关键词匹配）",
     "  2. 结合历史根因与风险，提示本次修复可能踩的坑、回归点",
     "  3. 若目录不存在或无相关日志，说明「无历史复盘可参考」后继续",
-    "- **Phase 9.5 修复后归档（强制）**：创建或覆盖写入本条 `bug-logs/{taskId}.md`",
-    "- 可选 Phase 9：`ai-change-logs/` 技术变更档；**Bug 复盘主档以 `bug-logs/` 为准**",
+    "- **Phase 9.5 修复后归档（强制）**：创建或覆盖写入本条 bug-logs 文件",
+    "- 可选 Phase 9：`ai-change-logs/` 技术变更档（有 `.tech/` 时写 `.tech/ai-change-logs/`）；**Bug 复盘主档以 bug-logs 为准**",
     "",
     "## 本轮阶段（对齐 v2 Bug 子集，裁剪飞书）",
     "1. Phase 8 项目定位：确认技术栈与 workspace_root / backend_root（检查并尽量复用 docs/）",
     "2. Phase 8.5 历史 bug-logs 复盘",
     "3. 向我确认拟修改文件与回归点后，再 Phase 11 定位并修复代码（精简）",
-    "4. Phase 12 自测（两步：① `derive-ui-test-cases`；② `local-runtime-ui-test` 用**外置 Chrome / chrome-devtools**，禁止 `browser_open_page` 内置浏览器；不能跑通则写明未验证点）",
-    "5. Phase 9.5 写入 `bug-logs/{taskId}.md`",
+    "4. Phase 12 自测（两步：① `derive-ui-test-cases`；② `local-runtime-ui-test` 用 `tech-cc-hub-login` 从 Chrome 扩展拉取登录态，再用 **tech-cc-hub 内置浏览器**按用例点测；禁止启动或连接外置 Chrome / chrome-devtools，不能跑通则写明未验证点）",
+    "5. Phase 9.5 写入 bug-logs 复盘主档",
     "6. 回写 Teambition bug 备注（若可用 teambtion-task `_authed` MCP）：",
     "   - `batch_update_bug_remarks_authed`",
     `   - taskIds=\`${taskId}\``,

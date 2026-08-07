@@ -11,6 +11,17 @@ export type ModelCapability =
   | "rerank"
   | "audio";
 
+/** 选择器 / 目录共用的短标签；推断态由调用方决定是否加后缀。 */
+export const MODEL_CAPABILITY_LABELS: Record<ModelCapability, string> = {
+  text: "文本",
+  reasoning: "推理",
+  "image-understanding": "图片理解",
+  "image-generation": "图片生成",
+  embedding: "嵌入",
+  rerank: "重排",
+  audio: "语音",
+};
+
 export type ModelRouteSlot =
   | "model"
   | "expertModel"
@@ -145,7 +156,7 @@ export function buildModelCatalogEntries(profiles: ApiConfigProfile[]): ModelCat
     }));
 }
 
-function hasExplicitCapabilityMetadata(endpointTypes: string[]): boolean {
+export function hasExplicitCapabilityMetadata(endpointTypes: string[]): boolean {
   return endpointTypes.some((endpoint) => {
     const normalized = endpoint.toLowerCase();
     return normalized === "image-generation"
