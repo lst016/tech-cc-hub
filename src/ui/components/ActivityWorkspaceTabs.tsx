@@ -270,7 +270,7 @@ export function ActivityWorkspaceTabs({
                     event.stopPropagation();
                     closeHandler();
                   }}
-                  className={`h-5 w-5 shrink-0 items-center justify-center rounded-full border border-ink-900/10 bg-white text-ink-700 shadow-sm transition hover:border-ink-900/20 hover:bg-ink-900/8 hover:text-ink-950 ${isWorkflowAgentTab ? "inline-flex" : "hidden group-hover:inline-flex"}`}
+                  className={`h-5 w-5 shrink-0 items-center justify-center rounded-full border border-ink-900/10 bg-white text-ink-700 shadow-sm transition hover:border-ink-900/20 hover:bg-ink-900/8 hover:text-ink-950 ${tab.id === "browser" || isWorkflowAgentTab ? "inline-flex" : "hidden group-hover:inline-flex"}`}
                   title={`关闭${label}标签`}
                   aria-label={`关闭${label}标签`}
                 >

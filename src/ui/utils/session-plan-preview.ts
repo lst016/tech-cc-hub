@@ -1,4 +1,5 @@
 import type { SessionPlanSnapshot } from "../../shared/plan-progress.js";
+import type { SessionStatus } from "../types.js";
 
 export type SessionPlanPreviewSummary = {
   completed: number;
@@ -8,8 +9,11 @@ export type SessionPlanPreviewSummary = {
   label: string;
 };
 
-export function shouldShowCurrentSessionPlan(plan: SessionPlanSnapshot | undefined): boolean {
-  return Boolean(plan?.plan.some((item) => item.status !== "completed"));
+export function shouldShowCurrentSessionPlan(
+  plan: SessionPlanSnapshot | undefined,
+  sessionStatus: SessionStatus | undefined,
+): boolean {
+  return sessionStatus === "running" && Boolean(plan?.plan.some((item) => item.status !== "completed"));
 }
 
 export function buildSessionPlanPreviewSummary(

@@ -1785,6 +1785,7 @@ const AssistantTextCard = ({
   };
 
   if (tone === "thinking") {
+    if (!text.trim()) return null;
     return (
       <div className="group mt-4">
         <button

@@ -7,12 +7,14 @@ import { join } from "node:path";
 import {
   appendBrowserWorkbenchRecordedAction,
   buildBrowserWorkbenchPlaywrightScript,
+  buildBrowserWorkbenchRecordingDocument,
   buildBrowserWorkbenchRecordingPackage,
   createBrowserWorkbenchRecordingSession,
   finalizeBrowserWorkbenchRecording,
   readBrowserWorkbenchRecordingPackage,
   runBrowserWorkbenchRecordingPackage,
   updateBrowserWorkbenchRecordingArtifact,
+  writeBrowserWorkbenchRecordingDocument,
   writeBrowserWorkbenchRecordingPackage,
 } from "../../src/electron/libs/browser-workbench/browser-workbench-recorder.js";
 
@@ -288,6 +290,33 @@ test("browser workbench recording package can be written to a workspace", () => 
     assert.equal(existsSync(pageObjectPath), true);
     assert.match(readFileSync(recordingPath, "utf8"), /"schemaVersion": 1/);
     assert.equal(writeResult.files.length, recordingPackage.artifacts.length);
+  } finally {
+    rmSync(workspaceRoot, { recursive: true, force: true });
+  }
+});
+
+test("browser workbench recorder can save an action log without generated Playwright files", () => {
+  const workspaceRoot = mkdtempSync(join(tmpdir(), "tech-cc-recorder-actions-"));
+  try {
+    const session = createBrowserWorkbenchRecordingSession({
+      url: "http://localhost:4173/login",
+      title: "Login Page",
+    });
+    appendBrowserWorkbenchRecordedAction(session, {
+      kind: "click",
+      timestamp: 100,
+      url: "http://localhost:4173/login",
+      target: { selector: "[data-testid=\"login-submit\"]", role: "button", name: "Login" },
+    });
+
+    const recording = buildBrowserWorkbenchRecordingDocument(session, 12345);
+    const writeResult = writeBrowserWorkbenchRecordingDocument(recording, workspaceRoot);
+    const recordingPath = join(writeResult.rootPath, "recording.json");
+
+    assert.equal(existsSync(recordingPath), true);
+    assert.equal(existsSync(join(writeResult.rootPath, "generated")), false);
+    assert.match(readFileSync(recordingPath, "utf8"), /"kind": "click"/);
+    assert.deepEqual(writeResult.files, [recordingPath]);
   } finally {
     rmSync(workspaceRoot, { recursive: true, force: true });
   }

@@ -46,6 +46,7 @@ export {
   listBrowserWorkbenchRecordingHistory,
   readBrowserWorkbenchRecordingPackage,
   updateBrowserWorkbenchRecordingArtifact,
+  writeBrowserWorkbenchRecordingDocument,
   writeBrowserWorkbenchRecordingPackage,
   type BrowserWorkbenchRecordingWriteResult,
 } from "./recording/artifact-store.js";

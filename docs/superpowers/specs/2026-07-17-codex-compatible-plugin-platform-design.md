@@ -1,6 +1,8 @@
 # Codex-Compatible Plugin Platform Design
 
-**Status:** Approved for implementation on 2026-07-17.
+**Status:** Superseded on 2026-08-06 by [tech-cc-hub 插件平台](../../../doc/10-architecture/tech-cc-hub-plugin-platform.md).
+
+> This document is retained for implementation history. It is no longer a source of truth for package format, capability semantics, or platform architecture.
 
 ## Summary
 

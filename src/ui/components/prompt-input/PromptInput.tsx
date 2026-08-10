@@ -253,7 +253,7 @@ export function PromptInput({
   const storeActiveSessionPlan = useAppStore((state) => {
     if (!storeActiveSessionId) return undefined;
     const session = state.sessions[storeActiveSessionId] ?? state.archivedSessions[storeActiveSessionId];
-    if (!session?.latestPlan || !shouldShowCurrentSessionPlan(session.latestPlan)) return undefined;
+    if (!session?.latestPlan || !shouldShowCurrentSessionPlan(session.latestPlan, session.status)) return undefined;
     return session.latestPlan;
   });
   const storeActiveSessionPlanTitle = useAppStore((state) => {

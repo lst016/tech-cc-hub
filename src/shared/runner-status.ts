@@ -119,6 +119,8 @@ export function shouldBypassProviderResumeAfterEmptySuccess(
 export function isAssistantAwaitingUserInput(text: string): boolean {
   const normalized = text.replace(/\s+/g, " ").trim();
   if (!normalized) return false;
+  const asksForChineseConfirmation = /(?:\u9700\u8981\u6211|\u662f\u5426\u9700\u8981\u6211|\u8981\u4e0d\u8981\u6211).{0,80}(?:\u5417|\u4e48|\?|\uff1f)|(?:\u7b49\u5f85|\u7b49\u4f60|\u7b49\u60a8|\u4ecd\u5728\u7b49\u5f85).{0,80}(?:\u786e\u8ba4|\u56de\u590d|\u9009\u62e9|\u51b3\u5b9a|\u6388\u6743)|(?:\u4ecd\u9700|\u8fd8\u9700|\u9700).{0,20}(?:\u660e\u786e)?(?:\u786e\u8ba4|\u540c\u610f|\u6388\u6743)|(?:\u786e\u8ba4|\u540c\u610f|\u6388\u6743).{0,20}(?:\u540e|\u4e4b\u540e|\u624d).{0,40}(?:\u6267\u884c|\u7ee7\u7eed|\u540c\u6b65|\u66f4\u65b0)/u;
+  if (asksForChineseConfirmation.test(normalized)) return true;
   return /请(?:您|你)?确认|请补充|需要(?:您|你)确认|等我确认|等待确认|确认后再|停下来等|关键问题|回复后继续|确认后继续|请先确认|补充上述|补充以上|请回答|before (?:I |we )?(?:proceed|continue|modify|write|start)|please confirm|awaiting (?:your )?confirmation|waiting for (?:your )?(?:confirm(?:ation)?|input|reply|decision)|need your (?:confirmation|input|decision)|do not (?:proceed|continue|start) until|after (?:you )?confirm/i.test(normalized);
 }
 

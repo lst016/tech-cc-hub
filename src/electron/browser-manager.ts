@@ -35,6 +35,7 @@ import {
 } from "./libs/browser-workbench/browser-rendered-content.js";
 import {
   appendBrowserWorkbenchRecordedAction,
+  buildBrowserWorkbenchRecordingDocument,
   buildBrowserWorkbenchRecorderInjectionScript,
   createBrowserWorkbenchRecordingSession,
   finalizeBrowserWorkbenchRecording,
@@ -43,6 +44,7 @@ import {
   readBrowserWorkbenchRecordingPackage,
   runBrowserWorkbenchRecordingPackage,
   updateBrowserWorkbenchRecordingArtifact,
+  writeBrowserWorkbenchRecordingDocument,
   writeBrowserWorkbenchRecordingPackage,
   type BrowserWorkbenchRecordingArtifactUpdateResult,
   type BrowserWorkbenchRecordingCancelRunResult,
@@ -1163,7 +1165,7 @@ export class BrowserWorkbenchManager {
 
     this.recordingSession = null;
     await this.uninstallRecordingScript();
-    const result = finalizeBrowserWorkbenchRecording(session, {
+    const generatedRecording = buildBrowserWorkbenchRecordingDocument(session, Date.now(), {
       evidence: {
         console: this.logs.slice(-80).map((entry, index) => ({
           id: `console-${index + 1}`,
@@ -1184,16 +1186,46 @@ export class BrowserWorkbenchManager {
         snapshots: [],
       },
     });
+    const recording = {
+      ...generatedRecording,
+      capabilities: {
+        ...generatedRecording.capabilities,
+        locatorCandidates: false,
+        assertions: false,
+        replay: false,
+        repairLoop: false,
+        runEvents: false,
+        traceViewer: false,
+        scriptEditing: false,
+        suites: false,
+        parameterizedEnvironment: false,
+        dataDriven: false,
+        diagnostics: false,
+        expandedAssertions: false,
+      },
+      dataScenarios: [],
+      diagnostics: [],
+      locatorCandidates: [],
+    };
+    const result: BrowserWorkbenchRecordingResult = {
+      success: true,
+      recording: false,
+      id: recording.id,
+      startedAt: recording.startedAt,
+      url: recording.source.url,
+      title: recording.source.title,
+      actionCount: recording.actions.length,
+      actions: [...recording.actions],
+      recordingJson: JSON.stringify(recording, null, 2),
+    };
     this.recordingAssertionMode = false;
     this.recordingLocatorPickActionId = undefined;
-    if (result.recordingPackage) {
-      try {
-        const workspaceRoot = this.options.resolveWorkspaceRoot?.() || process.cwd();
-        const writeResult = writeBrowserWorkbenchRecordingPackage(result.recordingPackage, workspaceRoot);
-        result.savedRootPath = writeResult.rootPath;
-      } catch (error) {
-        result.saveError = error instanceof Error ? error.message : String(error);
-      }
+    try {
+      const workspaceRoot = this.options.resolveWorkspaceRoot?.() || process.cwd();
+      const writeResult = writeBrowserWorkbenchRecordingDocument(recording, workspaceRoot);
+      result.savedRootPath = writeResult.rootPath;
+    } catch (error) {
+      result.saveError = error instanceof Error ? error.message : String(error);
     }
     this.lastRecordingResult = result;
     this.emit({ type: "browser.recording", payload: this.getRecordingState() });

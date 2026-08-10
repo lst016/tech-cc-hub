@@ -47,10 +47,18 @@ test("returns no summary for a missing or empty plan", () => {
 });
 
 test("current conversation plan stays visible while any step is unfinished", () => {
-  assert.equal(shouldShowCurrentSessionPlan(plan("active", ["completed", "in_progress", "pending"], 10)), true);
+  assert.equal(shouldShowCurrentSessionPlan(plan("active", ["completed", "in_progress", "pending"], 10), "running"), true);
 });
 
-test("current conversation plan disappears when every step is complete", () => {
-  assert.equal(shouldShowCurrentSessionPlan(plan("active", ["completed", "completed"], 20)), false);
-  assert.equal(shouldShowCurrentSessionPlan(undefined), false);
+test("current conversation plan disappears after the session stops, finishes, or fails", () => {
+  const incompletePlan = plan("active", ["completed", "in_progress", "pending"], 20);
+
+  assert.equal(shouldShowCurrentSessionPlan(incompletePlan, "idle"), false);
+  assert.equal(shouldShowCurrentSessionPlan(incompletePlan, "completed"), false);
+  assert.equal(shouldShowCurrentSessionPlan(incompletePlan, "error"), false);
+});
+
+test("current conversation plan disappears when every step is complete or no plan exists", () => {
+  assert.equal(shouldShowCurrentSessionPlan(plan("active", ["completed", "completed"], 20), "running"), false);
+  assert.equal(shouldShowCurrentSessionPlan(undefined, "running"), false);
 });

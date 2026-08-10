@@ -114,6 +114,7 @@ import { createDedicatedCronTaskSession } from "./libs/cron/cron-task-session.js
 import { setCronService } from "./libs/mcp-tools/cron.js";
 import type { ClientEvent, PromptAttachment, ServerEvent } from "./types.js";
 import { BrowserWorkbenchManager, type BrowserWorkbenchBounds, type BrowserWorkbenchEvent, type BrowserWorkbenchNetworkLogInput, type BrowserWorkbenchRecordedAction, type BrowserWorkbenchState } from "./browser-manager.js";
+import { registerBrowserWorkbenchIpcHandlers } from "./ipc/browser-workbench-ipc.js";
 import { selectBrowserWorkbenchEvictionIds } from "./libs/browser-workbench/browser-workbench-retention.js";
 import { WorkspacePluginManager } from "./libs/workspace-plugins/workspace-plugin-manager.js";
 import type { WorkspacePluginImageGenerationRequest, WorkspacePluginImageGenerationResult } from "./libs/workspace-plugins/workspace-plugin-bridge.js";
@@ -3561,12 +3562,11 @@ app.on("ready", async () => {
       },
     });
 
-    ipcMainHandle("browser-open", (_: IpcMainInvokeEvent, url: string, sessionId?: string) => {
-      return openBrowserWorkbenchForIpc(url, sessionId);
-    });
-
-    ipcMainHandle("browser-set-bounds", (_: IpcMainInvokeEvent, bounds: BrowserWorkbenchBounds, sessionId?: string) => {
-      return getBrowserWorkbench(sessionId)!.setBounds(bounds);
+    registerBrowserWorkbenchIpcHandlers(ipcMainHandle, {
+      openBrowserWorkbench: openBrowserWorkbenchForIpc,
+      closeBrowserWorkbench,
+      hideAllBrowserWorkbenches,
+      getBrowserWorkbench,
     });
 
     try {
@@ -4376,134 +4376,6 @@ app.on("ready", async () => {
         pluginId: (input as { pluginId: string }).pluginId.trim(),
         sessionId: (input as { sessionId: string }).sessionId.trim(),
       });
-    });
-
-    ipcMainHandle("browser-close", (_: IpcMainInvokeEvent, sessionId?: string) => {
-        return closeBrowserWorkbench(sessionId);
-    });
-
-    ipcMainHandle("browser-hide-all", () => {
-        return hideAllBrowserWorkbenches();
-    });
-
-    ipcMainHandle("browser-reload", (_: IpcMainInvokeEvent, sessionId?: string) => {
-        return getBrowserWorkbench(sessionId)!.reload();
-    });
-
-    ipcMainHandle("browser-back", (_: IpcMainInvokeEvent, sessionId?: string) => {
-        return getBrowserWorkbench(sessionId)!.goBack();
-    });
-
-    ipcMainHandle("browser-forward", (_: IpcMainInvokeEvent, sessionId?: string) => {
-        return getBrowserWorkbench(sessionId)!.goForward();
-    });
-
-    ipcMainHandle("browser-state", (_: IpcMainInvokeEvent, sessionId?: string) => {
-        return getBrowserWorkbench(sessionId)!.getState();
-    });
-
-    ipcMainHandle("browser-console-logs", (_: IpcMainInvokeEvent, limit?: number, sessionId?: string) => {
-        return getBrowserWorkbench(sessionId)!.getConsoleLogs(limit);
-    });
-
-    ipcMainHandle("browser-fetch-logs", (_: IpcMainInvokeEvent, input?: BrowserWorkbenchNetworkLogInput, sessionId?: string) => {
-        return getBrowserWorkbench(sessionId)!.getNetworkLogs(input);
-    });
-
-    ipcMainHandle("browser-capture-visible", async (_: IpcMainInvokeEvent, sessionId?: string) => {
-        return await getBrowserWorkbench(sessionId)!.captureVisible();
-    });
-
-    ipcMainHandle("browser-inspect-at-point", async (_: IpcMainInvokeEvent, point: { x: number; y: number }, sessionId?: string) => {
-        return await getBrowserWorkbench(sessionId)!.inspectAtPoint(point);
-    });
-
-    ipcMainHandle("browser-click-at-point", (_: IpcMainInvokeEvent, point: { x: number; y: number; dblClick?: boolean }, sessionId?: string) => {
-        return getBrowserWorkbench(sessionId)!.clickAt(point);
-    });
-
-    ipcMainHandle("browser-clear-annotations", async (_: IpcMainInvokeEvent, sessionId?: string) => {
-        return await getBrowserWorkbench(sessionId)!.clearAnnotations();
-    });
-
-    ipcMainHandle("browser-remove-annotation", async (_: IpcMainInvokeEvent, annotationId: string, sessionId?: string) => {
-        return await getBrowserWorkbench(sessionId)!.removeAnnotation(annotationId);
-    });
-
-    ipcMainHandle("browser-annotation-mode", async (_: IpcMainInvokeEvent, enabled: boolean, sessionId?: string) => {
-        return await getBrowserWorkbench(sessionId)!.setAnnotationMode(enabled);
-    });
-
-    ipcMainHandle("browser-open-devtools", (_: IpcMainInvokeEvent, sessionId?: string) => {
-        return getBrowserWorkbench(sessionId)!.openDevTools();
-    });
-
-    ipcMainHandle("browser-close-devtools", (_: IpcMainInvokeEvent, sessionId?: string) => {
-        return getBrowserWorkbench(sessionId)!.closeDevTools();
-    });
-
-    ipcMainHandle("browser-is-devtools-open", (_: IpcMainInvokeEvent, sessionId?: string) => {
-        return getBrowserWorkbench(sessionId)!.isDevToolsOpened();
-    });
-
-    ipcMainHandle("browser-recording-start", async (_: IpcMainInvokeEvent, sessionId?: string) => {
-        return await getBrowserWorkbench(sessionId)!.startRecording();
-    });
-
-    ipcMainHandle("browser-recording-stop", async (_: IpcMainInvokeEvent, sessionId?: string) => {
-        return await getBrowserWorkbench(sessionId)!.stopRecording();
-    });
-
-    ipcMainHandle("browser-recording-state", (_: IpcMainInvokeEvent, sessionId?: string) => {
-        return getBrowserWorkbench(sessionId)!.getRecordingState();
-    });
-
-    ipcMainHandle("browser-recording-assertion-mode", async (_: IpcMainInvokeEvent, enabled: boolean, sessionId?: string) => {
-        return await getBrowserWorkbench(sessionId)!.setRecordingAssertionMode(enabled);
-    });
-
-    ipcMainHandle("browser-recording-run", async (_: IpcMainInvokeEvent, sessionId?: string) => {
-        return await getBrowserWorkbench(sessionId)!.runRecording();
-    });
-
-    ipcMainHandle("browser-recording-run-cancel", (_: IpcMainInvokeEvent, sessionId?: string) => {
-        return getBrowserWorkbench(sessionId)!.cancelRecordingRun();
-    });
-
-    ipcMainHandle("browser-recording-open-run-output", async (_: IpcMainInvokeEvent, sessionId?: string) => {
-        return await getBrowserWorkbench(sessionId)!.openRecordingRunOutput();
-    });
-
-    ipcMainHandle("browser-recording-open-trace-viewer", async (_: IpcMainInvokeEvent, sessionId?: string) => {
-        return await getBrowserWorkbench(sessionId)!.openRecordingTraceViewer();
-    });
-
-    ipcMainHandle("browser-recording-history", (_: IpcMainInvokeEvent, sessionId?: string, limit?: number) => {
-        return getBrowserWorkbench(sessionId)!.listRecordingHistory(limit);
-    });
-
-    ipcMainHandle("browser-recording-load-history", (_: IpcMainInvokeEvent, rootPath: string, sessionId?: string) => {
-        return getBrowserWorkbench(sessionId)!.loadRecordingHistory(rootPath);
-    });
-
-    ipcMainHandle("browser-recording-update-artifact", (_: IpcMainInvokeEvent, artifactPath: string, content: string, sessionId?: string) => {
-        return getBrowserWorkbench(sessionId)!.updateRecordingArtifact({ artifactPath, content });
-    });
-
-    ipcMainHandle("browser-recording-locator-pick-start", async (_: IpcMainInvokeEvent, actionId: string, sessionId?: string) => {
-        return await getBrowserWorkbench(sessionId)!.startRecordingLocatorPick(actionId);
-    });
-
-    ipcMainHandle("browser-recording-locator-pick-cancel", async (_: IpcMainInvokeEvent, sessionId?: string) => {
-        return await getBrowserWorkbench(sessionId)!.cancelRecordingLocatorPick();
-    });
-
-    ipcMainHandle("browser-recording-add-assertion", async (_: IpcMainInvokeEvent, input: { kind: BrowserWorkbenchRecordedAction["kind"]; value?: string; key?: string; selector?: string }, sessionId?: string) => {
-        return await getBrowserWorkbench(sessionId)!.addRecordingAssertion(input);
-    });
-
-    ipcMainHandle("browser-recording-repair-locator", async (_: IpcMainInvokeEvent, actionId: string, selector: string, sessionId?: string) => {
-        return await getBrowserWorkbench(sessionId)!.repairRecordingLocator({ actionId, selector });
     });
 
     // Feedback: capture screenshot of the main window
