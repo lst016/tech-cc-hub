@@ -11,7 +11,6 @@ export type BuiltinMcpServerName =
   | "tech-cc-hub-knowledge"
   | "tech-cc-hub-woo"
   | "tech-cc-hub-image"
-  | "tech-cc-hub-task"
   | "tech-cc-hub-dbmanage"
   | "tech-cc-hub-login";
 
@@ -539,26 +538,6 @@ export const BUILTIN_MCP_SERVERS: readonly BuiltinMcpServerDefinition[] = [
       "DBM SQL rule: 只有表、字段和业务口径已在数据字典或由用户明确指定时，才调用 mcp__tech-cc-hub-dbmanage__dbm_query。物理表必须带库名；只允许单条 SELECT/WITH，不允许 DDL/DML。",
       "DBM privacy rule: 不要请求、展示或导出 token/password/secret 等凭据列；工具会自动掩码常见手机号、邮箱和证件字段。",
       "DBM keepalive rule: 长流程中如需确认会话仍有效，可调用 mcp__tech-cc-hub-dbmanage__dbm_session_keepalive；它不会自动登录或刷新页面。",
-    ],
-  },
-  {
-    name: "tech-cc-hub-task",
-    category: "planning",
-    type: "builtin",
-    command: "builtin",
-    args: [],
-    envKeys: [],
-    enabled: false,
-    iconKey: "list",
-    description: "任务面板开关。启用后在右侧栏显示「任务」页，支持 Teambition 与飞书项目双数据源；当前版本不向 Agent 暴露工具。",
-    iconClassName: "border-orange-500/15 bg-orange-50 text-orange-700",
-    highlights: ["任务栏", "双数据源", "工作区映射"],
-    toolGroups: [
-      {
-        title: "任务面板",
-        summary: "仅控制右侧「任务」栏显隐；数据由主进程连接 Teambition / 飞书项目 MCP 拉取，不向 Agent 暴露工具。",
-        tools: [],
-      },
     ],
   },
   {

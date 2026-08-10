@@ -17,7 +17,6 @@ import {
 type ActivityWorkspaceTabsProps = {
   activeTab: ActivityWorkspaceTab;
   showBrowserTab: boolean;
-  showTasksTab?: boolean;
   showSidechatTab?: boolean;
   showGitTab?: boolean;
   showTerminalTab?: boolean;
@@ -80,7 +79,7 @@ function iconForTab(tab: ActivityWorkspaceTab | ActivityOptionalWorkspaceTab) {
     );
   }
 
-  if (tab === "tasks") {
+  if (tab === "plugin:task-board") {
     return (
       <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
         <path d="M4 6h16M4 12h10M4 18h7" />
@@ -119,7 +118,6 @@ function tabClassName(active: boolean) {
 export function ActivityWorkspaceTabs({
   activeTab,
   showBrowserTab,
-  showTasksTab = false,
   showSidechatTab = false,
   showGitTab = false,
   showTerminalTab = false,
@@ -149,7 +147,6 @@ export function ActivityWorkspaceTabs({
   const tabs = buildActivityWorkspaceTabs({
     activeTab,
     showBrowserTab,
-    showTasksTab,
     showSidechatTab,
     showGitTab,
     showTerminalTab,

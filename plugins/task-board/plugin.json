@@ -1,0 +1,42 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "task-board",
+  "version": "1.0.0",
+  "description": "Teambition / 飞书项目任务面板：项目工作区映射、今日任务执行与缺陷复盘。",
+  "author": {
+    "name": "Tech CC Hub"
+  },
+  "license": "UNLICENSED",
+  "keywords": ["task", "teambition", "feishu-project", "workflow"],
+  "extensions": {
+    "io.tech-cc-hub": {
+      "schemaVersion": 1,
+      "runtime": { "kind": "native-local" },
+      "contributes": {
+        "surfaces": [
+          {
+            "id": "tasks",
+            "placement": "activity-rail",
+            "entry": "./io.tech-cc-hub/ui/index.html"
+          }
+        ],
+        "commands": [
+          { "id": "task-board.open", "title": "打开任务面板" },
+          { "id": "task-board.refresh", "title": "刷新任务汇总" }
+        ],
+        "hooks": []
+      },
+      "capabilities": {
+        "required": [
+          "session.context.read",
+          "session.main.message.create",
+          "session.main.run.start"
+        ],
+        "optional": [
+          "session.main.control",
+          "tools.list"
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>任务</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="provider-tabs" role="tablist">
+        <button type="button" class="provider-tab active" data-provider="tb">Teambition</button>
+        <button type="button" class="provider-tab" data-provider="feishu-project">飞书项目</button>
+      </div>
+      <div class="topbar-actions">
+        <span id="statusPill" class="status-pill">执行 0 · 缺陷 0</span>
+        <button type="button" id="refreshBtn" class="ghost-btn">刷新</button>
+      </div>
+    </header>
+
+    <section class="panel">
+      <button type="button" id="mapToggle" class="section-toggle">
+        <span>项目工作区映射</span>
+        <span id="mapMeta" class="muted">0/0 Projects · 0 Repositories</span>
+      </button>
+      <div id="mapPanel" class="map-panel hidden"></div>
+    </section>
+
+    <section class="panel">
+      <div class="section-head">
+        <div>
+          <h2>今天需要执行的任务列表</h2>
+          <p class="hint" id="executingHint">多仓项目会让你选择仓库；执行走 v2 local subset。</p>
+        </div>
+        <button type="button" id="executeBtn" class="primary-btn" disabled>执行选中 (0)</button>
+      </div>
+      <div id="executingList" class="task-list"></div>
+    </section>
+
+    <section class="panel" id="defectsSection">
+      <div class="section-head">
+        <div>
+          <h2>缺陷</h2>
+          <p class="hint">走 v2 Bug 子集，写本地 bug-logs/，不回写 Teambition / 飞书库字段。</p>
+        </div>
+        <button type="button" id="executeDefectsBtn" class="primary-btn" disabled>执行选中缺陷 (0)</button>
+      </div>
+      <div id="defectsList" class="task-list"></div>
+    </section>
+
+    <section class="panel" id="pendingSection">
+      <h2>待填项</h2>
+      <div id="pendingList"></div>
+    </section>
+
+    <p id="messageBar" class="message-bar" hidden></p>
+  </div>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

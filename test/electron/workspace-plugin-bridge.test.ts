@@ -191,3 +191,37 @@ test("workspace plugin bridge runs image generation through the bound Hub capabi
     await bridge.close();
   }
 });
+
+test("workspace plugin bridge starts a text-only session for task execution", async () => {
+  const dispatched: unknown[] = [];
+  const bridge = await startWorkspacePluginBridge({
+    sessionId: "session-1",
+    token: "launch-token",
+    sessionStore: { getSession: () => ({ id: "session-1", cwd: process.cwd(), status: "idle" }) },
+    dispatch: async (event: unknown) => { dispatched.push(event); },
+  });
+
+  try {
+    const response = await requestJson(bridge.url, "/v1/session/start", {
+      token: bridge.token,
+      body: {
+        title: "飞书任务",
+        prompt: "请按 local subset 执行",
+        cwd: "D:/workspace/demo",
+        source: { pluginId: "task-board", action: "execute-task" },
+      },
+    });
+    assert.equal(response.status, 202);
+    assert.deepEqual(dispatched, [{
+      type: "session.start",
+      payload: {
+        title: "飞书任务",
+        prompt: "请按 local subset 执行",
+        cwd: "D:/workspace/demo",
+        allowedTools: "*",
+      },
+    }]);
+  } finally {
+    await bridge.close();
+  }
+});

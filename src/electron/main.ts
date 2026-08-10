@@ -83,12 +83,12 @@ import {
 } from "./libs/codex/codex-deep-link.js";
 import { findWooAuthDeepLink } from "./libs/woo/woo-deep-link.js";
 import { setDefaultWooAuthManager, WooAuthManager } from "./libs/woo/woo-auth-manager.js";
-import { configureWooAuthAccess } from "./libs/woo/woo-auth-accessor.js";
+import { configureWooAuthAccess, getWooAuthCredentials } from "./libs/woo/woo-auth-accessor.js";
 import { registerBackendDatasetIpcHandlers } from "./libs/backend-dataset/backend-dataset-ipc.js";
 import { loadAgentRuleDocuments, saveUserAgentRuleDocument } from "./libs/agent-rule-docs.js";
 import { handleSkillManagerInvoke, registerSkillManagerHandlers } from "./libs/skill-manager/ipc-handlers.js";
-import { registerTeambtionTaskIpcHandlers } from "./libs/teambtion-task/ipc-handlers.js";
-import { initializeProjectWorkspaceMapStore } from "./libs/teambtion-task/project-workspace-map-store.js";
+import { initializeProjectWorkspaceMapStore, getProjectWorkspaceMapStore } from "./libs/teambtion-task/project-workspace-map-store.js";
+import { resolveFeishuProjectMcpConfig } from "./libs/teambtion-task/fp-mcp-client.js";
 import { registerCronIpcHandlers, IpcCronEventEmitter } from "./libs/cron/cron-ipc-handlers.js";
 import { handleGitWorkbenchInvoke, registerGitWorkbenchIpcHandlers } from "./libs/git/index.js";
 import {
@@ -116,7 +116,11 @@ import type { ClientEvent, PromptAttachment, ServerEvent } from "./types.js";
 import { BrowserWorkbenchManager, type BrowserWorkbenchBounds, type BrowserWorkbenchEvent, type BrowserWorkbenchNetworkLogInput, type BrowserWorkbenchRecordedAction, type BrowserWorkbenchState } from "./browser-manager.js";
 import { selectBrowserWorkbenchEvictionIds } from "./libs/browser-workbench/browser-workbench-retention.js";
 import { WorkspacePluginManager } from "./libs/workspace-plugins/workspace-plugin-manager.js";
-import type { WorkspacePluginImageGenerationRequest, WorkspacePluginImageGenerationResult } from "./libs/workspace-plugins/workspace-plugin-bridge.js";
+import {
+  startWorkspacePluginBridge,
+  type WorkspacePluginImageGenerationRequest,
+  type WorkspacePluginImageGenerationResult,
+} from "./libs/workspace-plugins/workspace-plugin-bridge.js";
 import { listPluginPackageCatalog } from "./libs/plugin-platform/plugin-package-registry.js";
 import { getGeneratedImagesRoot } from "./libs/image/image-generation-artifacts.js";
 import { startDevBackendBridge, DEV_BACKEND_BRIDGE_PORT } from "./dev-backend-bridge.js";
@@ -2016,6 +2020,37 @@ function getWorkspacePluginManager(): WorkspacePluginManager {
       dispatch: handleClientEvent,
       generateImage: generateWorkspacePluginImage,
       generatedImagesRoot: getGeneratedImagesRoot(),
+      createBridge: async (input) => startWorkspacePluginBridge({
+        ...input,
+        getWooCredentials: () => {
+          const credentials = getWooAuthCredentials();
+          if (!credentials) return null;
+          return {
+            universalUserId: credentials.universalUserId,
+            accessToken: credentials.accessToken,
+          };
+        },
+        getFeishuProjectMcpConfig: () => resolveFeishuProjectMcpConfig(),
+        selectDirectory: async () => {
+          if (!mainWindow || mainWindow.isDestroyed()) return null;
+          const result = await dialog.showOpenDialog(mainWindow, {
+            properties: ["openDirectory"],
+          });
+          if (result.canceled || !result.filePaths[0]) return null;
+          try {
+            return realpathSync(result.filePaths[0]);
+          } catch {
+            return result.filePaths[0];
+          }
+        },
+        exportProjectBindings: async () => {
+          try {
+            return getProjectWorkspaceMapStore().listBindings();
+          } catch {
+            return [];
+          }
+        },
+      }),
     });
   }
   return workspacePluginManager;
@@ -3618,7 +3653,6 @@ app.on("ready", async () => {
     registerSkillManagerHandlers();
     const teambtionProjectMapDbPath = join(app.getPath("userData"), "teambtion-project-map.db");
     initializeProjectWorkspaceMapStore(teambtionProjectMapDbPath);
-    registerTeambtionTaskIpcHandlers();
     console.log("[main] Teambtion project workspace map initialized");
     registerGitWorkbenchIpcHandlers();
     const cronBusyGuard = new CronBusyGuard();

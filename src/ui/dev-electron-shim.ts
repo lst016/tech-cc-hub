@@ -1437,64 +1437,6 @@ function createFallbackElectron(): typeof window.electron & Record<string, unkno
     },
     annotationsUpdate: async () => null,
     annotationsRemove: async () => false,
-    getTeambtionTaskSummary: async () => ({
-      authed: false,
-      success: false,
-      message: "浏览器预览态不支持 Teambition 任务查询",
-      executing: [],
-      today: [],
-      overdue: [],
-      defects: [],
-      pending: [],
-    }),
-    getTaskBoardSummary: async (input) => ({
-      provider: input?.provider === "feishu-project" ? "feishu-project" : "tb",
-      capabilities: {
-        executing: true,
-        today: true,
-        overdue: true,
-        pending: input?.provider !== "feishu-project",
-        bugWriteback: input?.provider !== "feishu-project",
-        defects: input?.provider === "feishu-project",
-      },
-      authed: false,
-      success: false,
-      needsConfigGuide: input?.provider === "feishu-project",
-      configGuideUrl: "https://boke.feishu.cn/docx/ZESQdt8VgoaidPxkRJvcmW6fnig",
-      message: input?.provider === "feishu-project"
-        ? "浏览器预览态不支持飞书项目任务查询"
-        : "浏览器预览态不支持 Teambition 任务查询",
-      executing: [],
-      today: [],
-      overdue: [],
-      defects: [],
-      pending: [],
-    }),
-    getTaskBoardTaskDetail: async (input) => {
-      const title = (input?.task?.taskContent || "").trim() || "（无标题任务）";
-      return {
-        provider: input?.provider === "feishu-project" ? "feishu-project" : "tb",
-        taskId: input?.task?.taskId || "",
-        title,
-        requirementBody: title,
-        thin: true,
-        fetched: false,
-        fields: {
-          viewUrl: input?.task?.viewUrl,
-          rawError: "浏览器预览态不支持拉取任务详情",
-        },
-      };
-    },
-    listTeambtionProjectMaps: async () => [],
-    listTaskBoardProjectBindings: async () => [],
-    upsertTeambtionProjectMap: async () => {
-      throw new Error("浏览器预览态不支持项目工作区映射");
-    },
-    removeTeambtionProjectMap: async () => false,
-    setDefaultTeambtionProjectMap: async () => null,
-    resolveTeambtionProjectWorkspace: async () => null,
-    linkTaskBoardProjectRef: async () => null,
-    unlinkTaskBoardProjectRef: async () => false,
   };
 }
 
@@ -1715,17 +1657,6 @@ async function createBridgeElectron(): Promise<(typeof window.electron & Record<
       },
       annotationsUpdate: async () => null,
       annotationsRemove: async () => false,
-      getTeambtionTaskSummary: async () => await invokeBridge("getTeambtionTaskSummary"),
-      getTaskBoardSummary: async (input) => await invokeBridge("getTaskBoardSummary", input),
-      getTaskBoardTaskDetail: async (input) => await invokeBridge("getTaskBoardTaskDetail", input),
-      listTeambtionProjectMaps: async (input) => await invokeBridge("listTeambtionProjectMaps", input),
-      listTaskBoardProjectBindings: async () => await invokeBridge("listTaskBoardProjectBindings"),
-      upsertTeambtionProjectMap: async (input) => await invokeBridge("upsertTeambtionProjectMap", input),
-      removeTeambtionProjectMap: async (mapId: string) => await invokeBridge("removeTeambtionProjectMap", mapId),
-      setDefaultTeambtionProjectMap: async (mapId: string) => await invokeBridge("setDefaultTeambtionProjectMap", mapId),
-      resolveTeambtionProjectWorkspace: async (input) => await invokeBridge("resolveTeambtionProjectWorkspace", input),
-      linkTaskBoardProjectRef: async (input) => await invokeBridge("linkTaskBoardProjectRef", input),
-      unlinkTaskBoardProjectRef: async (input) => await invokeBridge("unlinkTaskBoardProjectRef", input),
     };
   } catch {
     return null;

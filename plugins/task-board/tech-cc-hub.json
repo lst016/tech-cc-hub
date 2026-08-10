@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "runtime": {
+    "kind": "native-local"
+  },
+  "contributes": {
+    "commands": [
+      { "id": "task-board.open", "title": "打开任务面板" },
+      { "id": "task-board.refresh", "title": "刷新任务汇总" }
+    ],
+    "hooks": []
+  },
+  "capabilities": {
+    "required": [
+      "session.context.read",
+      "session.main.message.create",
+      "session.main.run.start"
+    ],
+    "optional": [
+      "session.main.control",
+      "tools.list"
+    ]
+  }
+}

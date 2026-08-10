@@ -1,0 +1,13 @@
+{
+  "name": "task-board",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Tech CC Hub task board plugin for Teambition and Feishu Project.",
+  "bin": {
+    "task-board": "./bin/task-board.mjs"
+  },
+  "scripts": {
+    "start": "node ./bin/task-board.mjs start --port 43227"
+  }
+}

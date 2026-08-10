@@ -1,0 +1,25 @@
+{
+  "name": "task-board",
+  "version": "1.0.0",
+  "description": "Teambition / 飞书项目任务面板：项目工作区映射、今日任务执行与缺陷复盘。",
+  "author": {
+    "name": "Tech CC Hub"
+  },
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json",
+  "interface": {
+    "displayName": "任务",
+    "shortDescription": "在 Activity Rail 打开 Teambition / 飞书项目任务面板。",
+    "longDescription": "聚合今日待执行任务与缺陷，维护项目→本地仓库映射，并按 v2 本地子集 / Bug 子集启动落地会话。写回飞书项目走官方 MCP；缺陷复盘写入本地 bug-logs/。",
+    "developerName": "Tech CC Hub",
+    "category": "Productivity",
+    "capabilities": ["Interactive", "Read", "Write"],
+    "defaultPrompt": [
+      "打开任务面板",
+      "执行今天的飞书项目任务",
+      "处理选中的缺陷并写 bug-logs"
+    ],
+    "brandColor": "#D26A3D",
+    "screenshots": []
+  }
+}
