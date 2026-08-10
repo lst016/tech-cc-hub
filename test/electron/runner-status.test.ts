@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 
 import {
   getRunnerTerminalReasonLabel,
+  isAssistantAwaitingUserInput,
   isRunnerResultForPromptOrigin,
   isEmptySuccessfulRunnerResult,
   isSuccessfulRunnerResult,
@@ -136,6 +137,33 @@ test("an empty success never enters unfinished-plan auto continuation", () => {
     ),
     false,
   );
+});
+
+test("Chinese confirmation prompts stop unfinished-plan auto continuation", () => {
+  const confirmationPrompts = [
+    "需要我现在把本轮修改同步到飞书云文档吗？",
+    "等待你的确认后，我再同步飞书云文档。",
+    "我正在等待你确认是否同步本轮变更到飞书云文档。",
+    "仍需明确确认后才能执行对飞书云文档的更新。",
+  ];
+
+  for (const prompt of confirmationPrompts) {
+    assert.equal(isAssistantAwaitingUserInput(prompt), true, prompt);
+    assert.equal(
+      shouldAutoContinueUnfinishedPlan(
+        { type: "result", subtype: "success", terminal_reason: "completed", result: prompt },
+        {
+          backgroundActive: false,
+          hasAssistantTextActivity: true,
+          hasUnfinishedPlan: true,
+          retryCount: 0,
+          maxRetries: 3,
+        },
+      ),
+      false,
+      prompt,
+    );
+  }
 });
 
 test("the latest empty success breaks provider resume until a later terminal result", () => {

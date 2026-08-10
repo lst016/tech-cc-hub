@@ -55,6 +55,23 @@ function readArtifact(root: string, artifact: { kind?: unknown; path?: unknown; 
   };
 }
 
+export function writeBrowserWorkbenchRecordingDocument(
+  recording: BrowserWorkbenchRecordingDocument,
+  workspaceRoot: string,
+): BrowserWorkbenchRecordingWriteResult {
+  const root = resolve(workspaceRoot);
+  const recordingId = recording.id.replace(/[^a-zA-Z0-9_-]/g, "_") || "recording";
+  const artifactPath = join(".tech-cc-hub", "browser-recordings", recordingId, "recording.json");
+  const filePath = resolveArtifactPath(root, artifactPath);
+  mkdirSync(dirname(filePath), { recursive: true });
+  writeFileSync(filePath, JSON.stringify(recording, null, 2), "utf8");
+
+  return {
+    rootPath: dirname(filePath),
+    files: [filePath],
+  };
+}
+
 export function writeBrowserWorkbenchRecordingPackage(
   recordingPackage: BrowserWorkbenchRecordingPackage,
   workspaceRoot: string,

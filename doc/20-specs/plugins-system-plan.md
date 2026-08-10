@@ -1,4 +1,28 @@
+---
+doc_id: "LEGACY-PLUGIN-SYSTEM-PLAN"
+title: "Plugins System Plan"
+doc_type: "iteration-plan"
+layer: "L2"
+status: "superseded"
+version: "1.0.0"
+last_updated: "2026-08-06"
+owners:
+  - "tech-cc-hub Core"
+audience:
+  - "contributors"
+source_of_truth: false
+supersedes: []
+superseded_by: "doc/10-architecture/tech-cc-hub-plugin-platform.md"
+tags:
+  - "tech-cc-hub"
+  - "plugins"
+  - "legacy"
+---
+
 # Plugins System Plan
+
+> 此历史计划已被 [tech-cc-hub 插件平台](../10-architecture/tech-cc-hub-plugin-platform.md) 取代。它保留
+> 用于追溯早期实施背景，不再定义插件类型、包格式、权限或生命周期。
 
 ## Goal
 

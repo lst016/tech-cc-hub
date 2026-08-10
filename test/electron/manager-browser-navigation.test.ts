@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import type { BrowserView, BrowserWindow } from "electron";
 
@@ -73,6 +76,10 @@ class FakeWebContents {
 
   on(): void {}
 
+  executeJavaScript<T>(): Promise<T> {
+    return Promise.resolve(true as T);
+  }
+
   loadURL(url: string): Promise<void> {
     this.loadCalls.push(url);
     if (this.nextLoadError) {
@@ -126,7 +133,7 @@ class FakeBrowserWindow {
   }
 }
 
-function createManagerHarness(initialUrl = "") {
+function createManagerHarness(initialUrl = "", workspaceRoot?: string) {
   const view = new FakeBrowserView(initialUrl);
   const window = new FakeBrowserWindow();
   const pendingSyncs = new Map<string, ReturnType<typeof deferred<CookieSyncOutcome>>>();
@@ -142,6 +149,7 @@ function createManagerHarness(initialUrl = "") {
         pendingSyncs.set(url, pending);
         return pending.promise;
       },
+      resolveWorkspaceRoot: () => workspaceRoot,
     },
   );
   return { manager, pendingSyncs, syncCalls, webContents: view.webContents, window };
@@ -177,6 +185,30 @@ test("BrowserWorkbenchManager.open keeps a delayed older URL from loading after 
   await settleNavigation();
 
   assert.deepEqual(webContents.loadCalls, ["https://example.test/b"]);
+});
+
+test("BrowserWorkbenchManager stops recordings as raw action logs", async () => {
+  const workspaceRoot = mkdtempSync(join(tmpdir(), "tech-cc-manager-recording-"));
+  try {
+    const url = "https://example.test/recording";
+    const { manager, pendingSyncs } = createManagerHarness(url, workspaceRoot);
+
+    manager.open(url);
+    resolveSync(pendingSyncs, url, { imported: 0 });
+    await settleNavigation();
+
+    const started = await manager.startRecording();
+    const result = await manager.stopRecording();
+
+    assert.equal(started.success, true);
+    assert.equal(result.success, true);
+    assert.equal(result.recordingPackage, undefined);
+    assert.ok(result.savedRootPath);
+    assert.equal(existsSync(join(result.savedRootPath, "recording.json")), true);
+    assert.equal(existsSync(join(result.savedRootPath, "generated")), false);
+  } finally {
+    rmSync(workspaceRoot, { recursive: true, force: true });
+  }
 });
 
 test("BrowserWorkbenchManager.open suppresses an older same-URL cookie reload", async () => {

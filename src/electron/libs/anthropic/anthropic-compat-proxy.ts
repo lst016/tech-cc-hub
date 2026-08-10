@@ -7,6 +7,10 @@ import {
 import {
   sanitizeAnthropicMessagesPayload,
 } from "./anthropic-compat.js";
+import {
+  applyAnthropicToolBudget,
+  parseGatewayToolArrayMaximum,
+} from "./gateway-tool-budget.js";
 import { listenWithWindowsPortOwnerKill } from "../local-port-guard.js";
 
 const ANTHROPIC_COMPAT_PROXY_HOST = "127.0.0.1";
@@ -14,6 +18,7 @@ const DEFAULT_ANTHROPIC_COMPAT_PROXY_PORT = 14561;
 const MAX_REQUEST_BYTES = 16 * 1024 * 1024;
 
 let proxyServer: http.Server | null = null;
+const learnedGatewayToolLimits = new Map<string, number>();
 
 export function resolveAnthropicCompatProxyPort(): number {
   const rawPort = process.env.TECH_CC_HUB_ANTHROPIC_COMPAT_PROXY_PORT?.trim();
@@ -94,13 +99,34 @@ async function handleProxyRequest(request: IncomingMessage, response: ServerResp
     const body = await readRequestBody(request);
     const upstreamPayload = sanitizeAnthropicMessagesPayload(JSON.parse(body));
     const upstreamUrl = buildUpstreamMessagesUrl(profile);
-    const upstream = await fetch(upstreamUrl, {
-      method: "POST",
-      headers: buildUpstreamHeaders(request, profile),
-      body: JSON.stringify(upstreamPayload),
-    });
+    const headers = buildUpstreamHeaders(request, profile);
+    const learnedLimit = learnedGatewayToolLimits.get(profile.id);
+    const initialBudget = learnedLimit
+      ? applyAnthropicToolBudget(upstreamPayload, learnedLimit)
+      : null;
+    if (initialBudget?.applied) {
+      logToolBudget(profile, initialBudget, "learned-limit");
+    }
 
-    const responseBody = Buffer.from(await upstream.arrayBuffer());
+    let upstream = await forwardUpstreamRequest(upstreamUrl, headers, initialBudget?.payload ?? upstreamPayload);
+    let responseBody: Buffer | null = null;
+    if (upstream.status === 400) {
+      const errorBody = await upstream.text();
+      const discoveredLimit = parseGatewayToolArrayMaximum(errorBody);
+      const retryBudget = discoveredLimit
+        ? applyAnthropicToolBudget(upstreamPayload, discoveredLimit)
+        : null;
+
+      if (discoveredLimit !== null && retryBudget?.applied) {
+        learnedGatewayToolLimits.set(profile.id, discoveredLimit);
+        logToolBudget(profile, retryBudget, "discovered-limit");
+        upstream = await forwardUpstreamRequest(upstreamUrl, headers, retryBudget.payload);
+      } else {
+        responseBody = Buffer.from(errorBody);
+      }
+    }
+
+    responseBody ??= Buffer.from(await upstream.arrayBuffer());
     response.writeHead(upstream.status, buildResponseHeaders(upstream));
     response.end(responseBody);
   } catch (error) {
@@ -110,6 +136,35 @@ async function handleProxyRequest(request: IncomingMessage, response: ServerResp
       },
     });
   }
+}
+
+function forwardUpstreamRequest(
+  upstreamUrl: string,
+  headers: Record<string, string>,
+  payload: unknown,
+): Promise<Response> {
+  return fetch(upstreamUrl, {
+    method: "POST",
+    headers,
+    body: JSON.stringify(payload),
+  });
+}
+
+function logToolBudget(
+  profile: ApiConfig,
+  result: ReturnType<typeof applyAnthropicToolBudget>,
+  source: "learned-limit" | "discovered-limit",
+): void {
+  console.warn("[anthropic-compat-proxy][tool-budget]", {
+    profileId: profile.id,
+    provider: profile.provider ?? "custom",
+    model: profile.model,
+    source,
+    maximumTools: result.maximumTools,
+    originalToolCount: result.originalToolCount,
+    retainedToolCount: result.retainedToolCount,
+    droppedMcpServerCount: result.droppedMcpServers.length,
+  });
 }
 
 function buildUpstreamMessagesUrl(profile: ApiConfig): string {

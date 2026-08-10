@@ -1,0 +1,255 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1280" viewBox="0 0 1920 1280" role="img" aria-labelledby="title desc">
+  <title id="title">tech-cc-hub 全局目标架构</title>
+  <desc id="desc">展示 tech-cc-hub 的接入层、业务功能层、核心能力层、运行与治理层、中台与基础资源层。插件系统和 MCP 系统是两个平台核心，Agent 运行与编排位于公共运行底座，具体业务逻辑封装在独立功能模块中。</desc>
+  <defs>
+    <linearGradient id="pageBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FBFCFF"/>
+      <stop offset="1" stop-color="#F3F6FA"/>
+    </linearGradient>
+    <linearGradient id="titleAccent" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#276C98"/>
+      <stop offset="1" stop-color="#2B3458"/>
+    </linearGradient>
+    <filter id="shadow" x="-15%" y="-15%" width="130%" height="140%">
+      <feDropShadow dx="0" dy="5" stdDeviation="7" flood-color="#243447" flood-opacity="0.10"/>
+    </filter>
+    <filter id="softShadow" x="-12%" y="-12%" width="124%" height="136%">
+      <feDropShadow dx="0" dy="3" stdDeviation="4" flood-color="#243447" flood-opacity="0.08"/>
+    </filter>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="5" refY="5" orient="auto">
+      <path d="M1,1 L9,5 L1,9 Z" fill="#9AA7B4"/>
+    </marker>
+    <style>
+      .font { font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", Arial, sans-serif; }
+      .title { font-size: 38px; font-weight: 700; fill: #20283A; letter-spacing: 1px; }
+      .subtitle { font-size: 17px; font-weight: 400; fill: #677386; }
+      .top-badge { font-size: 13px; font-weight: 700; fill: #36546A; letter-spacing: .8px; }
+      .layer-index { font-size: 13px; font-weight: 700; fill: #8994A3; letter-spacing: 1.5px; }
+      .layer-name { font-size: 22px; font-weight: 700; fill: #252E3D; }
+      .layer-note { font-size: 14px; font-weight: 400; fill: #758092; }
+      .card-title { font-size: 18px; font-weight: 700; fill: #283342; }
+      .card-title-core { font-size: 22px; font-weight: 700; fill: #17623C; }
+      .card-note { font-size: 13px; font-weight: 400; fill: #6D7888; }
+      .core-note { font-size: 14px; font-weight: 400; fill: #547062; }
+      .badge-text { font-size: 12px; font-weight: 700; fill: #6E5712; }
+      .badge-text-blue { font-size: 12px; font-weight: 700; fill: #285D7D; }
+      .stage { font-size: 15px; font-weight: 700; fill: #2C3545; }
+      .stage-note { font-size: 12px; font-weight: 400; fill: #747E8D; }
+      .footer { font-size: 12px; font-weight: 500; fill: #8A94A2; }
+    </style>
+  </defs>
+
+  <rect width="1920" height="1280" fill="url(#pageBg)"/>
+  <rect x="32" y="26" width="1856" height="1228" rx="28" fill="#FFFFFF" stroke="#E4E9EF"/>
+
+  <g class="font">
+    <rect x="76" y="62" width="12" height="70" rx="6" fill="url(#titleAccent)"/>
+    <text x="112" y="94" class="title">TECH-CC-HUB · 全局目标架构</text>
+    <text x="112" y="126" class="subtitle">业务功能模块化｜插件与 MCP 双核心｜本地优先，云端增强</text>
+
+    <g transform="translate(1494 74)">
+      <rect width="142" height="34" rx="17" fill="#EAF5FC"/>
+      <text x="71" y="22" text-anchor="middle" class="top-badge">GLOBAL VIEW</text>
+    </g>
+    <g transform="translate(1650 74)">
+      <rect width="164" height="34" rx="17" fill="#EEF8F2"/>
+      <text x="82" y="22" text-anchor="middle" class="top-badge">TARGET ARCH</text>
+    </g>
+    <text x="1814" y="126" text-anchor="end" class="footer">Architecture v1.0 · 2026-08-06</text>
+  </g>
+
+  <line x1="238" y1="158" x2="238" y2="1114" stroke="#E1E6EC" stroke-width="2"/>
+
+  <!-- Layer 01: Access -->
+  <g class="font">
+    <text x="88" y="192" class="layer-index">LAYER 01</text>
+    <text x="88" y="226" class="layer-name">接入层</text>
+    <text x="88" y="252" class="layer-note">用户工作入口</text>
+
+    <rect x="270" y="156" width="1570" height="138" rx="20" fill="#EAF6FE" stroke="#76B7DC" stroke-width="2"/>
+
+    <g transform="translate(302 181)" filter="url(#softShadow)">
+      <rect width="734" height="88" rx="14" fill="#FFFFFF" stroke="#4A9DCD" stroke-width="2"/>
+      <text x="367" y="36" text-anchor="middle" class="card-title">tech-cc-hub 桌面工作台</text>
+      <text x="367" y="62" text-anchor="middle" class="card-note">项目 · 会话 · 任务 · 浏览器 · 插件 · 功能入口</text>
+    </g>
+
+    <g transform="translate(1072 181)" filter="url(#softShadow)">
+      <rect width="734" height="88" rx="14" fill="#FFFFFF" stroke="#4A9DCD" stroke-width="2"/>
+      <text x="367" y="36" text-anchor="middle" class="card-title">飞书机器人 / 飞书聊天入口</text>
+      <text x="367" y="62" text-anchor="middle" class="card-note">群聊 · 单聊 · @联系人 · 消息与结果接收</text>
+    </g>
+  </g>
+
+  <line x1="1055" y1="299" x2="1055" y2="313" stroke="#9AA7B4" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <!-- Layer 02: Business functions -->
+  <g class="font">
+    <text x="88" y="350" class="layer-index">LAYER 02</text>
+    <text x="88" y="384" class="layer-name">业务功能层</text>
+    <text x="88" y="410" class="layer-note">独立功能模块</text>
+
+    <rect x="270" y="318" width="1570" height="188" rx="20" fill="#FFF7E8" stroke="#E7B65A" stroke-width="2"/>
+
+    <g transform="translate(298 356)" filter="url(#softShadow)">
+      <rect width="350" height="112" rx="14" fill="#FFFFFF" stroke="#DDA13C" stroke-width="2"/>
+      <text x="175" y="39" text-anchor="middle" class="card-title">项目工作台</text>
+      <text x="175" y="66" text-anchor="middle" class="card-note">项目 · 用户 · 任务 · 环境 · 产物</text>
+      <rect x="132" y="80" width="86" height="22" rx="11" fill="#F3F5F7"/>
+      <text x="175" y="95" text-anchor="middle" class="badge-text-blue">持续演进</text>
+    </g>
+
+    <g transform="translate(686 356)" filter="url(#softShadow)">
+      <rect width="350" height="112" rx="14" fill="#FFFFFF" stroke="#DDA13C" stroke-width="2"/>
+      <text x="175" y="39" text-anchor="middle" class="card-title">后台自动化</text>
+      <text x="175" y="66" text-anchor="middle" class="card-note">模板 · Skills · 预览 · 开发交付</text>
+      <rect x="137" y="80" width="76" height="22" rx="11" fill="#FFF1BD"/>
+      <text x="175" y="95" text-anchor="middle" class="badge-text">一期</text>
+    </g>
+
+    <g transform="translate(1074 356)" filter="url(#softShadow)">
+      <rect width="350" height="112" rx="14" fill="#FFFFFF" stroke="#DDA13C" stroke-width="2"/>
+      <text x="175" y="39" text-anchor="middle" class="card-title">飞书协同</text>
+      <text x="175" y="66" text-anchor="middle" class="card-note">联系人 · 消息 · 结果 · 云文档</text>
+      <rect x="127" y="80" width="96" height="22" rx="11" fill="#FFF1BD"/>
+      <text x="175" y="95" text-anchor="middle" class="badge-text">一期 → 二期</text>
+    </g>
+
+    <g transform="translate(1462 356)">
+      <rect width="350" height="112" rx="14" fill="#FFFCF4" stroke="#DDA13C" stroke-width="2" stroke-dasharray="8 6"/>
+      <text x="175" y="39" text-anchor="middle" class="card-title">Sandbox / Dev 环境联动</text>
+      <text x="175" y="66" text-anchor="middle" class="card-note">云端预览 · 用户环境 · 桌面联动</text>
+      <rect x="137" y="80" width="76" height="22" rx="11" fill="#FFF1BD"/>
+      <text x="175" y="95" text-anchor="middle" class="badge-text">二期</text>
+    </g>
+  </g>
+
+  <line x1="1055" y1="511" x2="1055" y2="525" stroke="#9AA7B4" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <!-- Layer 03: Core capabilities -->
+  <g class="font">
+    <text x="88" y="562" class="layer-index">LAYER 03</text>
+    <text x="88" y="596" class="layer-name">核心能力层</text>
+    <text x="88" y="622" class="layer-note">双核心平台</text>
+
+    <rect x="270" y="530" width="1570" height="200" rx="20" fill="#EAF8F0" stroke="#4BAE72" stroke-width="3"/>
+
+    <g transform="translate(314 571)" filter="url(#shadow)">
+      <rect width="720" height="118" rx="16" fill="#FFFFFF" stroke="#2FA661" stroke-width="3"/>
+      <text x="360" y="42" text-anchor="middle" class="card-title-core">插件系统</text>
+      <text x="360" y="72" text-anchor="middle" class="core-note">插件安装与发现 · Skills · 生命周期 · 权限 · 额外兼容 Codex 格式</text>
+      <text x="360" y="96" text-anchor="middle" class="card-note">回答：为用户提供什么功能</text>
+    </g>
+
+    <g transform="translate(1076 571)" filter="url(#shadow)">
+      <rect width="720" height="118" rx="16" fill="#FFFFFF" stroke="#2FA661" stroke-width="3"/>
+      <text x="360" y="42" text-anchor="middle" class="card-title-core">MCP 系统</text>
+      <text x="360" y="72" text-anchor="middle" class="core-note">内部能力接入 · 工具发现 · 凭据隔离 · 权限 · 审计 · 状态</text>
+      <text x="360" y="96" text-anchor="middle" class="card-note">回答：功能可以调用什么能力</text>
+    </g>
+  </g>
+
+  <line x1="1055" y1="735" x2="1055" y2="749" stroke="#9AA7B4" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <!-- Layer 04: Runtime and governance -->
+  <g class="font">
+    <text x="88" y="786" class="layer-index">LAYER 04</text>
+    <text x="88" y="820" class="layer-name">运行内核与横切治理</text>
+    <text x="88" y="846" class="layer-note">Agent 运行 · 公共治理</text>
+
+    <rect x="270" y="754" width="1570" height="168" rx="20" fill="#F5EEFA" stroke="#A478BD" stroke-width="2"/>
+
+    <g transform="translate(296 797)" filter="url(#softShadow)">
+      <rect width="232" height="82" rx="13" fill="#FFFFFF" stroke="#9A6FB3"/>
+      <text x="116" y="34" text-anchor="middle" class="card-title">Agent 运行与编排</text>
+      <text x="116" y="59" text-anchor="middle" class="card-note">理解 · 规划 · 调用 · 反馈</text>
+    </g>
+    <g transform="translate(554 797)" filter="url(#softShadow)">
+      <rect width="232" height="82" rx="13" fill="#FFFFFF" stroke="#9A6FB3"/>
+      <text x="116" y="34" text-anchor="middle" class="card-title">Browser Runtime</text>
+      <text x="116" y="59" text-anchor="middle" class="card-note">浏览 · 预览 · 交互</text>
+    </g>
+    <g transform="translate(812 797)" filter="url(#softShadow)">
+      <rect width="232" height="82" rx="13" fill="#FFFFFF" stroke="#9A6FB3"/>
+      <text x="116" y="34" text-anchor="middle" class="card-title">任务执行</text>
+      <text x="116" y="59" text-anchor="middle" class="card-note">长任务 · 定时 · 恢复</text>
+    </g>
+    <g transform="translate(1070 797)" filter="url(#softShadow)">
+      <rect width="232" height="82" rx="13" fill="#FFFFFF" stroke="#9A6FB3"/>
+      <text x="116" y="34" text-anchor="middle" class="card-title">身份与权限</text>
+      <text x="116" y="59" text-anchor="middle" class="card-note">用户 · 项目 · 数据范围</text>
+    </g>
+    <g transform="translate(1328 797)" filter="url(#softShadow)">
+      <rect width="232" height="82" rx="13" fill="#FFFFFF" stroke="#9A6FB3"/>
+      <text x="116" y="34" text-anchor="middle" class="card-title">审计与观测</text>
+      <text x="116" y="59" text-anchor="middle" class="card-note">Trace · 日志 · 诊断</text>
+    </g>
+    <g transform="translate(1586 797)" filter="url(#softShadow)">
+      <rect width="228" height="82" rx="13" fill="#FFFFFF" stroke="#9A6FB3"/>
+      <text x="114" y="34" text-anchor="middle" class="card-title">存储与产物</text>
+      <text x="114" y="59" text-anchor="middle" class="card-note">SQLite · 文件 · 文档</text>
+    </g>
+  </g>
+
+  <line x1="1055" y1="927" x2="1055" y2="941" stroke="#9AA7B4" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <!-- Layer 05: Foundation -->
+  <g class="font">
+    <text x="88" y="978" class="layer-index">LAYER 05</text>
+    <text x="88" y="1012" class="layer-name">中台与基础资源</text>
+    <text x="88" y="1038" class="layer-note">事实与执行资源</text>
+
+    <rect x="270" y="946" width="1570" height="168" rx="20" fill="#F8F2F6" stroke="#C08BAE" stroke-width="2"/>
+
+    <g transform="translate(296 989)" filter="url(#softShadow)">
+      <rect width="236" height="82" rx="13" fill="#FFFFFF" stroke="#B783A5"/>
+      <text x="118" y="34" text-anchor="middle" class="card-title">中台能力</text>
+      <text x="118" y="59" text-anchor="middle" class="card-note">身份 · 权限 · 审批</text>
+    </g>
+    <g transform="translate(552 989)" filter="url(#softShadow)">
+      <rect width="236" height="82" rx="13" fill="#FFFFFF" stroke="#B783A5"/>
+      <text x="118" y="34" text-anchor="middle" class="card-title">内部系统</text>
+      <text x="118" y="59" text-anchor="middle" class="card-note">业务后台 · 数据 · 接口</text>
+    </g>
+    <g transform="translate(808 989)" filter="url(#softShadow)">
+      <rect width="236" height="82" rx="13" fill="#FFFFFF" stroke="#B783A5"/>
+      <text x="118" y="34" text-anchor="middle" class="card-title">元数据 / SQL</text>
+      <text x="118" y="59" text-anchor="middle" class="card-note">Schema · 查询 · 生成</text>
+    </g>
+    <g transform="translate(1064 989)" filter="url(#softShadow)">
+      <rect width="236" height="82" rx="13" fill="#FFFFFF" stroke="#B783A5"/>
+      <text x="118" y="34" text-anchor="middle" class="card-title">模型与网关</text>
+      <text x="118" y="59" text-anchor="middle" class="card-note">推理 · 路由 · 额度</text>
+    </g>
+    <g transform="translate(1320 989)" filter="url(#softShadow)">
+      <rect width="236" height="82" rx="13" fill="#FFFFFF" stroke="#B783A5"/>
+      <text x="118" y="34" text-anchor="middle" class="card-title">飞书 CLI / API</text>
+      <text x="118" y="59" text-anchor="middle" class="card-note">当前 CLI · 服务端 API</text>
+    </g>
+    <g transform="translate(1576 989)">
+      <rect width="236" height="82" rx="13" fill="#FFFCFE" stroke="#B783A5" stroke-width="2" stroke-dasharray="8 6"/>
+      <text x="118" y="34" text-anchor="middle" class="card-title">本地 / 云端环境</text>
+      <text x="118" y="59" text-anchor="middle" class="card-note">桌面 · Sandbox · Dev</text>
+    </g>
+  </g>
+
+  <!-- Roadmap legend -->
+  <g class="font">
+    <rect x="270" y="1140" width="1570" height="82" rx="16" fill="#F7F9FB" stroke="#DFE5EB"/>
+    <g transform="translate(298 1156)">
+      <rect width="470" height="50" rx="12" fill="#FFF7E0"/>
+      <text x="22" y="22" class="stage">一期 0 → 1</text>
+      <text x="22" y="40" class="stage-note">插件 / MCP 基础 · 后台预览 · 预编译 · 云文档交付</text>
+    </g>
+    <g transform="translate(796 1156)">
+      <rect width="470" height="50" rx="12" fill="#EEF6FF"/>
+      <text x="22" y="22" class="stage">二期 1 → 2</text>
+      <text x="22" y="40" class="stage-note">云端 Sandbox · Dev 环境联动 · 飞书服务端 API</text>
+    </g>
+    <g transform="translate(1294 1156)">
+      <rect width="518" height="50" rx="12" fill="#EEF8F2"/>
+      <text x="22" y="22" class="stage">三期 2 → 3</text>
+      <text x="22" y="40" class="stage-note">更多模板与 Skills · 产品打磨 · 策划工作适配</text>
+    </g>
+  </g>
+</svg>

@@ -5,7 +5,7 @@ doc_type: "index"
 layer: "L2"
 status: "active"
 version: "1.0.0"
-last_updated: "2026-05-01"
+last_updated: "2026-08-06"
 owners:
   - "tech-cc-hub Core"
 audience:
@@ -64,6 +64,7 @@ tags:
 | [events/spec.md](events/spec.md) | 应用事件与 Agent 执行事件类型定义 |
 | [session-lifecycle/spec.md](session-lifecycle/spec.md) | 会话/消息/事件状态机 |
 | [config/spec.md](config/spec.md) | 全局配置 schema、API profiles、Skill inventory、环境变量 |
+| [../10-architecture/tech-cc-hub-plugin-platform.md](../10-architecture/tech-cc-hub-plugin-platform.md) | 插件平台唯一事实来源：包格式、Codex 兼容、现有 `window.techcc` 可视化 bridge、规划中的 `window.openai` 交互契约、权限、生命周期与旧 Workspace 兼容 |
 
 ## 关联目录
 

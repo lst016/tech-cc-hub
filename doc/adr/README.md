@@ -1,11 +1,11 @@
 ---
 doc_id: "ADR-README"
-title: "CLAW ADR"
+title: "tech-cc-hub ADR"
 doc_type: "readme"
 layer: "adr"
 status: "active"
 version: "1.0.0"
-last_updated: "2026-04-19"
+last_updated: "2026-08-06"
 owners:
   - "CLAW Core"
 tags:
@@ -16,7 +16,7 @@ tags:
   - "readme"
 ---
 
-# CLAW ADR
+# tech-cc-hub ADR
 
 本目录用于存放正式的架构决策记录。
 
@@ -28,3 +28,4 @@ tags:
 - [ADR-003-递归任务图预算与停止策略.md](./ADR-003-%E9%80%92%E5%BD%92%E4%BB%BB%E5%8A%A1%E5%9B%BE%E9%A2%84%E7%AE%97%E4%B8%8E%E5%81%9C%E6%AD%A2%E7%AD%96%E7%95%A5.md)
 - [ADR-004-RuntimeAsset真相来源.md](./ADR-004-RuntimeAsset%E7%9C%9F%E7%9B%B8%E6%9D%A5%E6%BA%90.md)
 - [ADR-005-SpecAsset版本治理策略.md](./ADR-005-SpecAsset%E7%89%88%E6%9C%AC%E6%B2%BB%E7%90%86%E7%AD%96%E7%95%A5.md)
+- [ADR-006-技术一组业务支撑AI工作台定位与能力集成策略.md](./ADR-006-%E6%8A%80%E6%9C%AF%E4%B8%80%E7%BB%84%E4%B8%9A%E5%8A%A1%E6%94%AF%E6%92%91AI%E5%B7%A5%E4%BD%9C%E5%8F%B0%E5%AE%9A%E4%BD%8D%E4%B8%8E%E8%83%BD%E5%8A%9B%E9%9B%86%E6%88%90%E7%AD%96%E7%95%A5.md)

@@ -5,7 +5,7 @@ doc_type: "overview"
 layer: "root"
 status: "active"
 version: "2.0.0"
-last_updated: "2026-07-23"
+last_updated: "2026-08-06"
 owners:
   - "tech-cc-hub Core"
 audience:
@@ -43,6 +43,7 @@ tags:
 
 | 文档 | 状态 |
 |------|------|
+| [产品定义](00-overview/00-产品定义.md) | **当前定位**：面向需求人的支撑型 AI 工作台；基于中台能力通过 MCP 连接所有可接入的内部系统，并提供部门特化处理 |
 | [40-产品开发文档索引](40-product/40-产品开发文档索引.md) | 旧版索引（CLAW 体系） |
 
 > 产品层迁移尚未开始。当前 PRD、用户故事、需求追踪仍在 `doc/40-product/1.0.0/` 下以旧编号体系存在。
@@ -54,7 +55,10 @@ tags:
 | 文档 | 说明 |
 |------|------|
 | [当前代码技术架构全景与演进路线](10-architecture/17-当前代码技术架构全景与演进路线.md) | **当前实现事实来源**：Electron 全景、关键链路、数据、部署与后续路线 |
+| [tech-cc-hub 全局目标架构](10-architecture/tech-cc-hub-global-architecture.md) | **目标架构**：全局分层、模块边界、插件与 MCP 双核心、软件架构及三阶段演进 |
 | [Open Connector Electron 本地运行时接入方案](10-architecture/18-Open-Connector-Electron-本地运行时接入方案.md) | **提案**：自托管 runtime、Electron 生命周期与 MCP 接入路线 |
+| [AI 后台自动化与 JNEL 执行引擎集成技术方案](10-architecture/ai-backoffice-automation-jnel-integration.md) | **提案**：以已发布 JNEL Method 为受控执行面，以 Browser Workbench 补位并验真 |
+| [tech-cc-hub 插件平台架构](10-architecture/tech-cc-hub-plugin-platform.md) | **当前插件架构事实来源**：以 Codex 包格式为兼容基座，并扩展 tech-cc-hub 自有的 UI、命令、Hook、权限与运行时能力 |
 | [10-系统上下文图](10-architecture/10-系统上下文图.md) | C1 系统边界 |
 | [11-系统容器图](10-architecture/11-系统容器图.md) | C2 容器层级 |
 | [12-控制平面组件图](10-architecture/12-控制平面组件图.md) | C3 控制平面 |
@@ -62,7 +66,7 @@ tags:
 | [14-数据与智能平面组件图](10-architecture/14-数据与智能平面组件图.md) | C3 数据平面 |
 | [15-核心流程图](10-architecture/15-核心流程图.md) | 核心流程 |
 
-> `10`-`15` 保留早期 CLAW 概念架构；理解当前代码时以“当前代码技术架构全景与演进路线”为准。
+> `10`-`15` 保留早期 CLAW 概念架构；理解当前代码时以“当前代码技术架构全景与演进路线”为准。产品目标、模块归属与后续建设以“tech-cc-hub 全局目标架构”为准，具体业务逻辑进入独立功能架构文档。
 
 ---
 
@@ -71,6 +75,7 @@ tags:
 | 文档 | 说明 |
 |------|------|
 | [20-Contracts 索引](20-contracts/INDEX.md) | IPC、事件、状态机、数据模型、配置模型 |
+| [tech-cc-hub 插件平台](10-architecture/tech-cc-hub-plugin-platform.md) | **插件唯一事实来源**：Codex 兼容包、现有 `window.techcc` 可视化 bridge、规划中的 `window.openai` Surface 契约、自定义清单、权限、生命周期与兼容规则 |
 
 ---
 
