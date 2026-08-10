@@ -1,0 +1,21 @@
+{
+  "id": "task-board",
+  "label": "任务",
+  "surface": "browser-view",
+  "start": {
+    "command": "node",
+    "args": [
+      "bin/task-board.mjs",
+      "start",
+      "--host",
+      "127.0.0.1",
+      "--port",
+      "{port}"
+    ],
+    "urlTemplate": "http://127.0.0.1:{port}/?sessionId={sessionId}"
+  },
+  "permissions": [
+    "session.snapshot",
+    "session.send"
+  ]
+}

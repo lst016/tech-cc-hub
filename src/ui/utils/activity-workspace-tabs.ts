@@ -2,11 +2,13 @@ import { getWorkspacePluginTabId, type WorkspacePluginDescriptor } from "../../s
 
 export type WorkflowAgentRailTab = `workflow-agent:${string}`;
 export type PluginRailTab = `plugin:${string}`;
-export type ActivityRailTab = "trace" | "usage" | "preview" | "tasks" | "sidechat" | "git" | "terminal" | WorkflowAgentRailTab | PluginRailTab;
+export type ActivityRailTab = "trace" | "usage" | "preview" | "sidechat" | "git" | "terminal" | WorkflowAgentRailTab | PluginRailTab;
 export type ActivityWorkspaceTab = "browser" | ActivityRailTab;
 export type ActivityOptionalWorkspaceTab = "sidechat" | "git" | "terminal" | PluginRailTab;
 
 export const DEFAULT_ACTIVITY_RAIL_TAB: ActivityRailTab = "usage";
+export const TASK_BOARD_PLUGIN_ID = "task-board";
+export const TASK_BOARD_PLUGIN_TAB_ID = getWorkspacePluginTabId(TASK_BOARD_PLUGIN_ID);
 
 export type ActivityWorkspaceTabItem = {
   id: ActivityWorkspaceTab;
@@ -35,6 +37,8 @@ export type ActivityWorkspaceCreateOption = {
 
 export function normalizeActivityRailTab(tab: string | undefined): ActivityRailTab {
   if (!tab || tab === "trace" || tab === "workflow") return DEFAULT_ACTIVITY_RAIL_TAB;
+  // 旧内置任务栏迁移到 task-board 插件 Surface
+  if (tab === "tasks") return TASK_BOARD_PLUGIN_TAB_ID;
   return tab as ActivityRailTab;
 }
 
@@ -98,7 +102,6 @@ export function buildWorkflowAgentWorkspaceTabs(input: {
 export function buildActivityWorkspaceTabs(input: {
   activeTab: ActivityWorkspaceTab;
   showBrowserTab: boolean;
-  showTasksTab?: boolean;
   showSidechatTab?: boolean;
   showGitTab?: boolean;
   showTerminalTab?: boolean;
@@ -143,13 +146,6 @@ export function buildActivityWorkspaceTabs(input: {
       title: "Usage",
       visible: true,
       active: input.activeTab === "usage",
-    },
-    {
-      id: "tasks",
-      label: "任务",
-      title: "任务（Teambition / 飞书项目）",
-      visible: input.showTasksTab === true,
-      active: input.activeTab === "tasks",
     },
     {
       id: "sidechat",

@@ -27,7 +27,7 @@ type PluginBridgeSession = {
 
 type PluginBridgeSource = {
   pluginId: string;
-  action: "send-to-chat" | "mention-file";
+  action: "send-to-chat" | "mention-file" | "execute-task";
 };
 
 type SessionSendRequest = {
@@ -36,6 +36,22 @@ type SessionSendRequest = {
   imagePath: string;
   source: PluginBridgeSource;
 };
+
+type SessionStartRequest = {
+  title: string;
+  prompt: string;
+  cwd?: string;
+  source: PluginBridgeSource;
+};
+
+export type WorkspacePluginWooCredentials = {
+  universalUserId: string;
+  accessToken: string;
+};
+
+export type WorkspacePluginFeishuMcpConfig =
+  | { kind: "http" | "sse"; name: string; url: string; headers?: Record<string, string> }
+  | { kind: "stdio"; name: string; command: string; args: string[]; env?: Record<string, string> };
 
 export type WorkspacePluginImageGenerationRequest = {
   sessionId: string;
@@ -56,7 +72,7 @@ export type WorkspacePluginImageGenerator = (
 ) => Promise<WorkspacePluginImageGenerationResult>;
 
 export type WorkspacePluginDispatchEvent = Extract<ClientEvent, {
-  type: "session.continue" | "session.append";
+  type: "session.continue" | "session.append" | "session.start";
 }>;
 
 export type WorkspacePluginBridgeInput = {
@@ -67,6 +83,10 @@ export type WorkspacePluginBridgeInput = {
   };
   dispatch(event: WorkspacePluginDispatchEvent): Promise<void> | void;
   generateImage?: WorkspacePluginImageGenerator;
+  getWooCredentials?: () => WorkspacePluginWooCredentials | null;
+  getFeishuProjectMcpConfig?: () => WorkspacePluginFeishuMcpConfig | null;
+  selectDirectory?: () => Promise<string | null>;
+  exportProjectBindings?: () => Promise<unknown>;
 };
 
 export type WorkspacePluginBridge = {
@@ -105,8 +125,26 @@ async function readJson(request: IncomingMessage): Promise<unknown> {
 
 function parseSource(value: unknown): PluginBridgeSource | null {
   if (!isRecord(value) || typeof value.pluginId !== "string" || !PLUGIN_ID_PATTERN.test(value.pluginId)) return null;
-  if (value.action !== "send-to-chat" && value.action !== "mention-file") return null;
+  if (value.action !== "send-to-chat" && value.action !== "mention-file" && value.action !== "execute-task") {
+    return null;
+  }
   return { pluginId: value.pluginId, action: value.action };
+}
+
+function parseSessionStartRequest(value: unknown): SessionStartRequest | null {
+  if (!isRecord(value) || typeof value.title !== "string" || typeof value.prompt !== "string") return null;
+  const source = parseSource(value.source);
+  if (!source) return null;
+  const title = value.title.trim();
+  const prompt = value.prompt.trim();
+  if (!title || !prompt) return null;
+  const cwd = typeof value.cwd === "string" ? value.cwd.trim() : "";
+  return {
+    title,
+    prompt,
+    ...(cwd ? { cwd } : {}),
+    source,
+  };
 }
 
 function parseSessionSendRequest(value: unknown): SessionSendRequest | null {
@@ -146,8 +184,14 @@ function isPathInsideRoot(rootPath: string, candidatePath: string): boolean {
 }
 
 function buildPluginPrompt(source: PluginBridgeSource, prompt: string): string {
+  if (source.action === "execute-task") return prompt;
   const message = prompt || "请将选中的画布图片作为当前任务的上下文。";
-  return `[来自 ${source.pluginId === "codex-canvas" ? "Codex-Canvas" : source.pluginId}：${source.action}]\n${message}`;
+  const label = source.pluginId === "codex-canvas"
+    ? "Codex-Canvas"
+    : source.pluginId === "task-board"
+      ? "任务"
+      : source.pluginId;
+  return `[来自 ${label}：${source.action}]\n${message}`;
 }
 
 async function createImageAttachment(input: {
@@ -210,6 +254,76 @@ async function handleRequest(request: IncomingMessage, response: ServerResponse,
         lastPrompt: session.lastPrompt ?? "",
       },
     });
+    return;
+  }
+
+  if (request.method === "GET" && request.url === "/v1/host/woo-credentials") {
+    const credentials = input.getWooCredentials?.() ?? null;
+    writeJson(response, 200, {
+      authed: Boolean(credentials),
+      credentials,
+    });
+    return;
+  }
+
+  if (request.method === "GET" && request.url === "/v1/host/feishu-mcp-config") {
+    const config = input.getFeishuProjectMcpConfig?.() ?? null;
+    writeJson(response, 200, {
+      configured: Boolean(config),
+      config,
+    });
+    return;
+  }
+
+  if (request.method === "GET" && request.url === "/v1/host/project-bindings") {
+    if (!input.exportProjectBindings) {
+      writeJson(response, 404, { error: "Project binding export is unavailable." });
+      return;
+    }
+    try {
+      const bindings = await input.exportProjectBindings();
+      writeJson(response, 200, { bindings });
+    } catch (error) {
+      writeJson(response, 500, { error: error instanceof Error ? error.message : "Failed to export project bindings." });
+    }
+    return;
+  }
+
+  if (request.method === "POST" && request.url === "/v1/host/select-directory") {
+    if (!input.selectDirectory) {
+      writeJson(response, 403, { error: "Directory selection is not available for this plugin." });
+      return;
+    }
+    try {
+      await readJson(request);
+      const path = await input.selectDirectory();
+      writeJson(response, 200, { path });
+    } catch (error) {
+      writeJson(response, 500, { error: error instanceof Error ? error.message : "Directory selection failed." });
+    }
+    return;
+  }
+
+  if (request.method === "POST" && request.url === "/v1/session/start") {
+    try {
+      const body = parseSessionStartRequest(await readJson(request));
+      if (!body) {
+        writeJson(response, 400, { error: "Invalid workspace plugin session start request." });
+        return;
+      }
+      await input.dispatch({
+        type: "session.start",
+        payload: {
+          title: body.title,
+          prompt: body.prompt,
+          ...(body.cwd ? { cwd: body.cwd } : {}),
+          allowedTools: "*",
+        },
+      });
+      writeJson(response, 202, { status: "accepted" });
+    } catch (error) {
+      writeJson(response, 500, { error: error instanceof Error ? error.message : "Plugin session start failed." });
+    }
     return;
   }
 

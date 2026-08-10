@@ -754,16 +754,17 @@ function MDContent({
   let paragraphCounter = 0;
   const nextParagraphIndex = () => paragraphCounter++;
   const markdownComponents = {
-    h1: (props) => <h1 className="mt-4 text-xl font-semibold text-ink-900" {...props} />,
-    h2: (props) => <h2 className="mt-4 text-lg font-semibold text-ink-900" {...props} />,
-    h3: (props) => <h3 className="mt-3 text-base font-semibold text-ink-800" {...props} />,
+    h1: (props) => <h1 className="mt-4 text-[17px] font-semibold text-ink-900" {...props} />,
+    h2: (props) => <h2 className="mt-4 text-[16px] font-semibold text-ink-900" {...props} />,
+    h3: (props) => <h3 className="mt-3 text-[15px] font-semibold text-ink-800" {...props} />,
+    h4: (props) => <h4 className="mt-3 text-[14px] font-semibold text-ink-800" {...props} />,
     p: (props) => {
       const paragraphIndex = nextParagraphIndex();
       const { children, ...rest } = props;
       return (
         <p
           data-annotation-paragraph={paragraphIndex}
-          className="mt-2 min-w-0 text-base leading-relaxed text-ink-700 [overflow-wrap:anywhere]"
+          className="mt-2 min-w-0 text-[14px] leading-[1.75] text-ink-700 [overflow-wrap:anywhere]"
           {...rest}
         >
           {children}
@@ -771,8 +772,8 @@ function MDContent({
         </p>
       );
     },
-    ul: (props) => <ul className="mt-2 ml-4 grid min-w-0 list-disc gap-1 has-[:checked]:list-none has-[:checked]:ml-0" {...props} />,
-    ol: (props) => <ol className="mt-2 ml-4 grid min-w-0 list-decimal gap-1" {...props} />,
+    ul: (props) => <ul className="mt-2 ml-4 grid min-w-0 list-disc gap-1 text-[14px] leading-[1.75] has-[:checked]:list-none has-[:checked]:ml-0" {...props} />,
+    ol: (props) => <ol className="mt-2 ml-4 grid min-w-0 list-decimal gap-1 text-[14px] leading-[1.75]" {...props} />,
     li: (props) => {
       const paragraphIndex = nextParagraphIndex();
       const { children, ...rest } = props;
@@ -796,8 +797,8 @@ function MDContent({
     strong: (props) => <strong className="text-ink-900 font-semibold" {...props} />,
     em: (props) => <em className="text-ink-800" {...props} />,
     table: (props) => {
-      const table = <table className="min-w-full border-collapse text-sm" {...props} />;
-      const expandedTable = <table className="min-w-full border-collapse text-sm" {...props} />;
+      const table = <table className="min-w-full border-collapse text-[12.5px]" {...props} />;
+      const expandedTable = <table className="min-w-full border-collapse text-[12.5px]" {...props} />;
       return (
         <ExpandableMarkdownBlock
           title="表格预览"
@@ -830,7 +831,7 @@ function MDContent({
           copyText={code}
           expandedChildren={(
             <pre
-              className="m-0 max-w-none whitespace-pre-wrap rounded-lg bg-surface-tertiary p-4 text-sm leading-6 text-ink-700 [overflow-wrap:anywhere]"
+              className="m-0 max-w-none whitespace-pre-wrap rounded-lg bg-surface-tertiary p-4 text-[12.5px] leading-[1.65] text-ink-700 [overflow-wrap:anywhere]"
               {...props}
             >
               {children}
@@ -838,7 +839,7 @@ function MDContent({
           )}
         >
           <pre
-            className="max-w-full overflow-x-auto whitespace-pre-wrap p-3 pr-20 text-sm text-ink-700 [overflow-wrap:anywhere]"
+            className="max-w-full overflow-x-auto whitespace-pre-wrap p-3 pr-20 text-[12.5px] leading-[1.65] text-ink-700 [overflow-wrap:anywhere]"
             {...props}
           >
             {children}
@@ -857,7 +858,7 @@ function MDContent({
         sourceFile ? (
           <button
             type="button"
-            className="inline rounded bg-surface-tertiary px-1.5 py-0.5 text-left font-mono text-base text-accent underline-offset-2 transition [overflow-wrap:anywhere] hover:bg-accent/10 hover:underline"
+            className="inline rounded bg-surface-tertiary px-1.5 py-0.5 text-left font-mono text-[0.92em] text-accent underline-offset-2 transition [overflow-wrap:anywhere] hover:bg-accent/10 hover:underline"
             onClick={(event) => handleInlineCodeClick(event, sourceFile, openSourceFile)}
             aria-label={`打开源码文件 ${rawCode}`}
             title="打开源码文件"
@@ -865,7 +866,7 @@ function MDContent({
             <code {...rest}>{children}</code>
           </button>
         ) : (
-          <code className="rounded bg-surface-tertiary px-1.5 py-0.5 text-accent font-mono text-base [overflow-wrap:anywhere]" {...rest}>
+          <code className="rounded bg-surface-tertiary px-1.5 py-0.5 text-accent font-mono text-[0.92em] [overflow-wrap:anywhere]" {...rest}>
             {children}
           </code>
         )

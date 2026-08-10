@@ -1,5 +1,5 @@
 // 执行前补齐需求正文：格式化 Phase 1 markdown，并判断是否过瘦（方案 C 弹框）。
-// 具体拉取由 tb-mcp-client / fp-mcp-client 完成。
+// 具体拉取由飞书项目 / 任务插件侧客户端完成。
 
 import type { TaskBoardProvider } from "./task-board-types.js";
 

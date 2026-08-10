@@ -40,6 +40,7 @@ import { shouldShowChatThinkingPlaceholder } from "./utils/chat-thinking-state";
 import { keepLatestApiRetryPerTurn } from "./utils/api-retry-messages";
 import {
   DEFAULT_ACTIVITY_RAIL_TAB,
+  TASK_BOARD_PLUGIN_ID,
   buildWorkflowAgentWorkspaceTabs,
   getActivityRailTabAfterClosingWorkflowAgent,
   getWorkspacePluginIdFromTab,
@@ -51,7 +52,6 @@ import {
   type PluginRailTab,
   type WorkflowAgentRailTab,
 } from "./utils/activity-workspace-tabs";
-import { resolveEnabledBuiltinMcpServerNames } from "../shared/builtin-mcp-registry";
 import { buildConversationTurns } from "./utils/conversation-turn-timeline";
 import { appendTurnFileChangeEntries, type TurnFileChangesEntry } from "./utils/turn-file-changes";
 import { buildWorkflowAgentSummaries } from "./utils/workflow-agent-transcripts";
@@ -334,7 +334,6 @@ function App() {
   const [showSessionAnalysis, setShowSessionAnalysis] = useState(false);
   const [showCronPage, setShowCronPage] = useState(false);
   const [showTaskPanel, setShowTaskPanel] = useState(false);
-  const [taskBoardMcpEnabled, setTaskBoardMcpEnabled] = useState(false);
   const [sessionPendingDeletion, setSessionPendingDeletion] = useState<{ id: string; title: string } | null>(null);
   const [isLoadingHistory, setIsLoadingHistory] = useState(false);
   const [showSidebar, setShowSidebar] = useState(true);
@@ -351,6 +350,7 @@ function App() {
   const [browserOpenRequestVersion, setBrowserOpenRequestVersion] = useState(0);
   const [workspacePlugins, setWorkspacePlugins] = useState<WorkspacePluginDescriptor[]>([]);
   const [openWorkspacePluginIdsBySessionId, setOpenWorkspacePluginIdsBySessionId] = useState<Record<string, string[]>>({});
+  const autoPinnedTaskBoardSessionIdsRef = useRef(new Set<string>());
   const [runtimeSource, setRuntimeSource] = useState<DevElectronRuntimeSource>(() => getDevElectronRuntimeSource());
   const [appUpdateStatus, setAppUpdateStatus] = useState<AppUpdateStatus | null>(null);
   const [appUpdateActionBusy, setAppUpdateActionBusy] = useState(false);
@@ -741,12 +741,6 @@ function App() {
       setShowTaskPanel(target.type === "task" && !hasSessionTarget);
       setShowCronPage(target.type === "cron" && !hasSessionTarget);
     }
-    if (event.type === "mcp.list") {
-      const enabled = event.payload.builtin.some(
-        (server) => server.name === "tech-cc-hub-task" && server.enabled,
-      );
-      setTaskBoardMcpEnabled(enabled);
-    }
     if (event.type === "model.catalog.updated") {
       const modelNames = event.payload.addedModels.map((item) => item.modelName);
       const visibleNames = modelNames.slice(0, 4).join("、");
@@ -1070,35 +1064,24 @@ function App() {
   }, [setApiConfigSettings]);
 
   useEffect(() => {
-    let cancelled = false;
-    const syncTaskBoardMcpEnabled = async () => {
-      try {
-        if (typeof window.electron.getGlobalConfig === "function") {
-          const config = await window.electron.getGlobalConfig();
-          if (cancelled) return;
-          setTaskBoardMcpEnabled(
-            resolveEnabledBuiltinMcpServerNames(config).includes("tech-cc-hub-task"),
-          );
-        }
-      } catch (error) {
-        console.error("Failed to load task board MCP setting:", error);
-      }
-    };
-    void syncTaskBoardMcpEnabled();
-    return () => {
-      cancelled = true;
-    };
-  }, [runtimeSource]);
-
-  useEffect(() => {
     if (!connected) return;
     sendEvent({ type: "mcp.list" });
   }, [connected, sendEvent]);
 
   useEffect(() => {
-    if (taskBoardMcpEnabled || activityRailTab !== "tasks") return;
-    setActiveSessionActivityRailTab(DEFAULT_ACTIVITY_RAIL_TAB);
-  }, [activityRailTab, setActiveSessionActivityRailTab, taskBoardMcpEnabled]);
+    if (!activeSessionId) return;
+    if (!workspacePlugins.some((plugin) => plugin.id === TASK_BOARD_PLUGIN_ID)) return;
+    if (autoPinnedTaskBoardSessionIdsRef.current.has(activeSessionId)) return;
+    autoPinnedTaskBoardSessionIdsRef.current.add(activeSessionId);
+    setOpenWorkspacePluginIdsBySessionId((prev) => {
+      const current = prev[activeSessionId] ?? [];
+      if (current.includes(TASK_BOARD_PLUGIN_ID)) return prev;
+      return {
+        ...prev,
+        [activeSessionId]: [...current, TASK_BOARD_PLUGIN_ID],
+      };
+    });
+  }, [activeSessionId, workspacePlugins]);
 
   useEffect(() => {
     if (!connected) return;
@@ -1812,8 +1795,7 @@ function App() {
     workspaceView !== "browser" &&
     activeHasGitTab &&
     activityRailTab === "git";
-  // 任务面板与 Usage/浏览器一致：只在右侧栏内渲染并填满栏宽，不展开为整宽、不挤压中间会话。
-  // 栏宽由 effectiveActivityRailWidth（默认 520，可拖动分隔条）决定，TaskBoardPanel 内部 w-full 自适应。
+  // 任务面板已迁至 plugins/task-board Surface；右侧栏宽仍由 effectiveActivityRailWidth 控制。
   const expandedActivityWorkspaceActive = gitWorkspaceActive;
   const workspaceSidebarVisible = showSidebar;
   const sidebarOffset = workspaceSidebarVisible ? sidebarWidth : 0;
@@ -2418,7 +2400,6 @@ function App() {
             <ActivityWorkspaceTabs
               activeTab={workspaceView === "browser" ? "browser" : activityRailTab}
               showBrowserTab={activeHasBrowserTab}
-              showTasksTab={taskBoardMcpEnabled}
               showSidechatTab={activeHasSidechatTab}
               showGitTab={activeHasGitTab}
               showTerminalTab={activeHasTerminalTab}

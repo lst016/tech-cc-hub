@@ -1290,13 +1290,13 @@ const CollapsibleText = ({
       {renderMarkdown ? (
         <MDContent text={visibleText} larkMentionTone={larkMentionTone} />
       ) : (
-        <pre className="m-0 max-w-full whitespace-pre-wrap break-words font-mono text-[12px] leading-5 [overflow-wrap:anywhere]">{visibleText}</pre>
+        <pre className="m-0 max-w-full whitespace-pre-wrap break-words font-mono text-[11px] leading-[1.55] [overflow-wrap:anywhere]">{visibleText}</pre>
       )}
       {hasMore && (
         <button
           type="button"
           onClick={() => setExpanded((value) => !value)}
-          className="mt-3 inline-flex items-center gap-1 rounded-full border border-accent/20 bg-white/80 px-3 py-1 text-xs font-semibold text-accent transition hover:bg-accent/8"
+          className="mt-2 inline-flex items-center gap-1 rounded-full border border-accent/20 bg-white/80 px-2.5 py-0.5 text-[11px] font-semibold text-accent transition hover:bg-accent/8"
         >
           <span>{expandLabel}</span>
         </button>
@@ -1706,8 +1706,8 @@ const AssistantTextCard = ({
   const hasRichContent = hasCharts || hasVisualizations;
   const plainAssistantText = stripChartBlocks(stripVisualizationDirectives(visibleAssistantText));
   const textSurfaceClass = presentation === "agent"
-    ? "text-ink-800"
-    : "rounded-[14px] rounded-tl-[5px] border border-[#dce1e7] bg-white px-4 py-3.5 text-ink-800 shadow-[0_1px_3px_rgba(30,38,52,0.05)]";
+    ? "text-[14px] leading-[1.75] text-ink-800"
+    : "rounded-[14px] rounded-tl-[5px] border border-[#dce1e7] bg-white px-4 py-3.5 text-[14px] leading-[1.75] text-ink-800 shadow-[0_1px_3px_rgba(30,38,52,0.05)]";
   const submitPromptToAgent = useCallback((prompt: string) => {
     appendTextToComposer(prompt);
     window.setTimeout(() => {
@@ -2014,7 +2014,7 @@ const ToolUseCard = ({
 
   return (
     <div className={cx(
-      "mt-3 overflow-hidden rounded-[22px] border shadow-[0_10px_22px_rgba(30,38,52,0.035)]",
+      "mt-2 overflow-hidden rounded-[16px] border shadow-[0_10px_22px_rgba(30,38,52,0.035)]",
       isAgentTool
         ? "border-accent/18 bg-[linear-gradient(180deg,rgba(255,248,244,0.94),rgba(255,255,255,0.86))]"
         : "border-black/6 bg-[#f4f7fb]",
@@ -2022,36 +2022,36 @@ const ToolUseCard = ({
       <button
         type="button"
         onClick={() => setExpanded((value) => !value)}
-        className="flex w-full items-center gap-3 px-4 py-3 text-left"
+        className="flex w-full items-center gap-2 px-3 py-2 text-left"
       >
         <StatusDot variant={status === "error" ? "error" : status === "success" ? "success" : "accent"} active={isPending && showIndicator} />
-        <span className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-white/80 px-2.5 py-1 text-sm font-semibold text-accent">
-          {toolMeta.iconUrl && <img src={toolMeta.iconUrl} alt="" className="h-4 w-4 rounded" />}
+        <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-white/80 px-2 py-0.5 text-[12px] font-semibold text-accent">
+          {toolMeta.iconUrl && <img src={toolMeta.iconUrl} alt="" className="h-3.5 w-3.5 rounded" />}
           <span>{toolLabel}</span>
         </span>
-        <span className="min-w-0 flex-1 truncate text-sm text-ink-700">
+        <span className="min-w-0 flex-1 truncate text-[12px] text-ink-700">
           {[toolMeta.mcpServerName, summary || messageContent.name].filter(Boolean).join(" · ")}
         </span>
-        <span className={cx("shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-semibold", statusClass)}>
+        <span className={cx("shrink-0 rounded-full border px-1.5 py-0.5 text-[10px] font-semibold", statusClass)}>
           {statusText}
         </span>
       </button>
       {isAgentTool && summary && (
-        <div className="border-t border-accent/10 px-4 pb-3 text-xs leading-5 text-muted">
+        <div className="border-t border-accent/10 px-3 pb-2 text-[11px] leading-[1.5] text-muted">
           子 Agent 会在后台执行这个子任务；需要看完整链路时，可以切到右侧「执行轨迹」。
         </div>
       )}
       {expanded && (
-        <div className="border-t border-black/6 bg-white/52 px-4 py-3">
+        <div className="border-t border-black/6 bg-white/52 px-3 py-2.5">
           {messageContent.name === "Bash" && command && (
-            <div className="mb-3 rounded-2xl border border-black/6 bg-white px-3 py-2">
-              <div className="mb-1 text-[11px] font-semibold text-muted">命令</div>
-              <code className="block whitespace-pre-wrap break-words rounded-xl bg-[#f6f8fb] px-3 py-2 font-mono text-xs text-ink-800">{command}</code>
-              {cwd && <div className="mt-2 text-[11px] text-muted">cwd: {cwd}</div>}
+            <div className="mb-2 rounded-xl border border-black/6 bg-white px-2.5 py-1.5">
+              <div className="mb-0.5 text-[10px] font-semibold text-muted">命令</div>
+              <code className="block whitespace-pre-wrap break-words rounded-lg bg-[#f6f8fb] px-2.5 py-1.5 font-mono text-[11px] leading-[1.55] text-ink-800">{command}</code>
+              {cwd && <div className="mt-1.5 text-[10px] text-muted">cwd: {cwd}</div>}
             </div>
           )}
           {["Read", "Write", "Edit", "MultiEdit"].includes(messageContent.name) && filePath && (
-            <div className="mb-3 flex items-center gap-2 rounded-2xl border border-black/6 bg-white px-3 py-2 text-xs text-ink-700">
+            <div className="mb-2 flex items-center gap-1.5 rounded-xl border border-black/6 bg-white px-2.5 py-1.5 text-[11px] text-ink-700">
               <span className="rounded-full bg-accent/10 px-2 py-0.5 font-semibold text-accent">文件</span>
               <span className="min-w-0 flex-1 truncate" title={filePath}>{filePath}</span>
               <button
@@ -2064,8 +2064,8 @@ const ToolUseCard = ({
             </div>
           )}
           {patch && (
-            <div className="mb-3 rounded-2xl border border-black/6 bg-white px-3 py-2">
-              <div className="mb-1 flex items-center justify-between text-[11px] font-semibold text-muted">
+            <div className="mb-2 rounded-xl border border-black/6 bg-white px-2.5 py-1.5">
+              <div className="mb-0.5 flex items-center justify-between text-[10px] font-semibold text-muted">
                 <span>Patch / Diff</span>
                 <span>{patch.split("\n").filter((line) => line.startsWith("+")).length} 新增 · {patch.split("\n").filter((line) => line.startsWith("-")).length} 删除</span>
               </div>
@@ -2073,7 +2073,7 @@ const ToolUseCard = ({
             </div>
           )}
           {(messageContent.name === "WebSearch" || messageContent.name === "WebFetch") && (query || url) && (
-            <div className="mb-3 rounded-2xl border border-black/6 bg-white px-3 py-2 text-xs text-ink-700">
+            <div className="mb-2 rounded-xl border border-black/6 bg-white px-2.5 py-1.5 text-[11px] text-ink-700">
               <span className="mr-2 rounded-full bg-accent/10 px-2 py-0.5 font-semibold text-accent">
                 {messageContent.name === "WebSearch" ? "搜索" : "网页"}
               </span>
@@ -2081,11 +2081,11 @@ const ToolUseCard = ({
             </div>
           )}
           {(TASK_TOOL_NAMES as readonly string[]).includes(messageContent.name) && taskItems.length > 0 && (
-            <div className="mb-3 rounded-2xl border border-black/6 bg-white px-3 py-2">
-              <div className="mb-2 text-[11px] font-semibold text-muted">任务清单</div>
+            <div className="mb-2 rounded-xl border border-black/6 bg-white px-2.5 py-1.5">
+              <div className="mb-1 text-[10px] font-semibold text-muted">任务清单</div>
               <div className="grid gap-1">
                 {taskItems.slice(0, 12).map((item, index) => (
-                  <div key={index} className="flex items-center gap-2 rounded-xl bg-[#f6f8fb] px-2 py-1.5 text-xs text-ink-700">
+                  <div key={index} className="flex items-center gap-2 rounded-lg bg-[#f6f8fb] px-2 py-1 text-[11px] text-ink-700">
                     <span className={cx("h-2 w-2 rounded-full", item.status === "completed" ? "bg-emerald-500" : item.status === "in_progress" ? "bg-accent" : "bg-slate-300")} />
                     <span className="min-w-0 flex-1 truncate">{item.step}</span>
                     {item.status && <span className="shrink-0 text-muted">{item.status}</span>}
@@ -2094,11 +2094,11 @@ const ToolUseCard = ({
               </div>
             </div>
           )}
-          <div className="mb-2 flex items-center justify-between gap-2">
-            <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted">输入参数</div>
+          <div className="mb-1.5 flex items-center justify-between gap-2">
+            <div className="text-[10px] font-semibold uppercase tracking-[0.12em] text-muted">输入参数</div>
             <button
               type="button"
-              className="rounded-full border border-black/8 bg-white px-2 py-0.5 text-[11px] font-semibold text-muted transition hover:border-accent/30 hover:text-accent"
+              className="rounded-full border border-black/8 bg-white px-1.5 py-0.5 text-[10px] font-semibold text-muted transition hover:border-accent/30 hover:text-accent"
               onClick={() => void copyText(rawInput)}
             >
               复制 JSON
@@ -2131,20 +2131,20 @@ const ToolProcessGroup = ({
     <div className="mt-2 overflow-hidden rounded-[14px] border border-[#dfe4ea] bg-[#fbfcfe]">
       <button
         type="button"
-        className="flex w-full items-center gap-2.5 px-4 py-2.5 text-left transition hover:bg-[#f5f7f9]"
+        className="flex w-full items-center gap-2 px-3 py-2 text-left transition hover:bg-[#f5f7f9]"
         onClick={() => setExpanded((value) => !value)}
       >
         <StatusDot variant="accent" active={showIndicator && !expanded} />
-        <span className="shrink-0 text-xs font-semibold text-ink-700">过程明细</span>
-        <span className="min-w-0 flex-1 truncate text-xs text-muted">
+        <span className="shrink-0 text-[11px] font-semibold text-ink-700">过程明细</span>
+        <span className="min-w-0 flex-1 truncate text-[11px] text-muted">
           {contents.length} 个工具调用 · {shortLabel}
         </span>
-        <span className="rounded-lg border border-black/8 bg-white px-2 py-0.5 text-[11px] font-semibold text-muted">
+        <span className="rounded-md border border-black/8 bg-white px-1.5 py-0.5 text-[10px] font-semibold text-muted">
           {expanded ? "收起" : "查看"}
         </span>
       </button>
       {expanded && (
-        <div className="border-t border-black/6 px-3 pb-3">
+        <div className="border-t border-black/6 px-2.5 pb-2.5">
           {contents.map((content, index) => (
             <ToolUseCard
               key={content.id || index}
@@ -2243,11 +2243,11 @@ const ToolResult = ({ messageContent }: { messageContent: ToolResultContent }) =
   }
 
   return (
-    <div className="mt-3 rounded-[22px] border border-black/6 bg-[#f4f7fb] px-4 py-3">
+    <div className="mt-2 rounded-[16px] border border-black/6 bg-[#f4f7fb] px-3 py-2">
       <div className="flex items-center gap-2">
         <StatusDot variant={isError ? "error" : "success"} />
-        <span className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted">工具输出</span>
-        <span className="min-w-0 flex-1 truncate text-[11px] normal-case tracking-normal text-muted">{preview}</span>
+        <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted">工具输出</span>
+        <span className="min-w-0 flex-1 truncate text-[10px] normal-case tracking-normal text-muted">{preview}</span>
         <button
           type="button"
           className="shrink-0 grid h-5 w-5 place-items-center rounded-full border border-black/8 bg-white text-muted transition hover:border-accent/30 hover:text-accent"
@@ -2267,7 +2267,7 @@ const ToolResult = ({ messageContent }: { messageContent: ToolResultContent }) =
         </button>
       </div>
       {isError && (
-        <div className="mt-3 flex flex-wrap items-center gap-2 rounded-2xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+        <div className="mt-2 flex flex-wrap items-center gap-1.5 rounded-xl border border-red-200 bg-red-50 px-2.5 py-1.5 text-[11px] text-red-700">
           <span className="font-semibold">工具失败</span>
           <span className="min-w-0 flex-1">优先看失败步骤的上下文和错误正文，再决定是否让 Agent 修复。</span>
           <button
@@ -2290,7 +2290,7 @@ const ToolResult = ({ messageContent }: { messageContent: ToolResultContent }) =
         </div>
       )}
       {expanded && (
-        <div className="mt-3 border-t border-black/6 pt-3">
+        <div className="mt-2 border-t border-black/6 pt-2">
           <CollapsibleText
             text={renderedContent}
             renderMarkdown={!contentTruncated && !isError && isMarkdown(renderedContent)}
@@ -2299,7 +2299,7 @@ const ToolResult = ({ messageContent }: { messageContent: ToolResultContent }) =
             referenceSourceLabel="工具输出"
           />
           {contentTruncated && (
-            <div className="mt-3 rounded-2xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-5 text-amber-800">
+            <div className="mt-2 rounded-xl border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] leading-[1.5] text-amber-800">
               输出较大，这里只渲染前 {TOOL_RESULT_RENDER_CHAR_LIMIT.toLocaleString()} 个字符；需要完整内容可使用复制。
             </div>
           )}
@@ -2348,25 +2348,25 @@ const StructuredToolResultDetails = ({ result }: { result: unknown }) => {
   return (
     <div className="mt-2 space-y-2 border-t border-black/6 pt-2">
       {hasAgentSummary && (
-        <div className="rounded-xl border border-violet-100 bg-violet-50/65 px-3 py-2 text-xs text-violet-800">
+        <div className="rounded-lg border border-violet-100 bg-violet-50/65 px-2.5 py-1.5 text-[11px] text-violet-800">
           <div className="font-semibold">子 Agent 执行摘要</div>
           {agentMetrics.length > 0 && <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1">{agentMetrics.map((item) => <span key={item}>{item}</span>)}</div>}
           {statLabels.length > 0 && <div className="mt-1 text-violet-700/80">{statLabels.join(" · ")}</div>}
         </div>
       )}
       {timedOutAfterMs !== undefined && (
-        <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+        <div className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-800">
           命令在 {formatDurationMs(timedOutAfterMs)} 后超时并转入后台；这不等同于执行失败。
         </div>
       )}
       {oldSource !== undefined && (
         <div className="grid gap-2 md:grid-cols-2">
-          <div className="min-w-0 rounded-xl border border-red-100 bg-red-50/60 px-3 py-2">
-            <div className="mb-1 text-[11px] font-semibold text-red-700">Notebook 原单元格</div>
+          <div className="min-w-0 rounded-lg border border-red-100 bg-red-50/60 px-2.5 py-1.5">
+            <div className="mb-0.5 text-[10px] font-semibold text-red-700">Notebook 原单元格</div>
             <CollapsibleText text={oldSource || "（空）"} maxLines={8} />
           </div>
-          <div className="min-w-0 rounded-xl border border-emerald-100 bg-emerald-50/60 px-3 py-2">
-            <div className="mb-1 text-[11px] font-semibold text-emerald-700">Notebook 新单元格</div>
+          <div className="min-w-0 rounded-lg border border-emerald-100 bg-emerald-50/60 px-2.5 py-1.5">
+            <div className="mb-0.5 text-[10px] font-semibold text-emerald-700">Notebook 新单元格</div>
             <CollapsibleText text={newSource || "（已删除）"} maxLines={8} />
           </div>
         </div>
@@ -2408,18 +2408,18 @@ const ToolResultGroup = ({ contents, structuredResult }: { contents: ToolResultC
 
   return (
     <div className={cx(
-      "mt-2 overflow-hidden rounded-[14px] border px-4 py-2.5",
+      "mt-2 overflow-hidden rounded-[12px] border px-3 py-2",
       hasError ? "border-red-200 bg-red-50" : "border-[#dfe4ea] bg-[#f8fafc]",
     )}>
       <div className="flex items-center gap-2">
         <StatusDot variant={hasError ? "error" : "success"} />
-        <span className="text-xs font-semibold text-ink-700">过程输出</span>
-        <span className="min-w-0 flex-1 truncate text-[11px] normal-case tracking-normal text-muted">
+        <span className="text-[11px] font-semibold text-ink-700">过程输出</span>
+        <span className="min-w-0 flex-1 truncate text-[10px] normal-case tracking-normal text-muted">
           {toolResults.length} 条工具返回{hasError ? " · 有失败" : ""}{preview ? ` · ${preview}` : ""}
         </span>
         <button
           type="button"
-          className="shrink-0 rounded-full border border-black/8 bg-white px-2 py-0.5 text-[11px] font-semibold text-muted transition hover:border-accent/30 hover:text-accent"
+          className="shrink-0 rounded-full border border-black/8 bg-white px-1.5 py-0.5 text-[10px] font-semibold text-muted transition hover:border-accent/30 hover:text-accent"
           onClick={() => setExpanded((value) => !value)}
         >
           {expanded ? "收起" : "查看"}
@@ -2427,7 +2427,7 @@ const ToolResultGroup = ({ contents, structuredResult }: { contents: ToolResultC
       </div>
       <StructuredToolResultDetails result={structuredResult} />
       {expanded && (
-        <div className="mt-3 border-t border-black/6 pt-1">
+        <div className="mt-2 border-t border-black/6 pt-1">
           {toolResults.map((content, index) => (
             <ToolResult key={`${content.tool_use_id ?? "tool-result"}-${index}`} messageContent={content} />
           ))}

@@ -5,6 +5,7 @@ import type { WorkspacePluginLaunch } from "../../../electron/libs/workspace-plu
 type WorkspacePluginViewPaneProps = {
   plugin: WorkspacePluginDescriptor;
   sessionId?: string;
+  hidden?: boolean;
 };
 
 function canUsePluginBrowserView() {
@@ -14,7 +15,7 @@ function canUsePluginBrowserView() {
     typeof window.electron?.setBrowserWorkbenchBounds === "function";
 }
 
-export function WorkspacePluginViewPane({ plugin, sessionId }: WorkspacePluginViewPaneProps) {
+export function WorkspacePluginViewPane({ plugin, sessionId, hidden = false }: WorkspacePluginViewPaneProps) {
   const surfaceRef = useRef<HTMLDivElement>(null);
   const [launch, setLaunch] = useState<WorkspacePluginLaunch | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -30,14 +31,18 @@ export function WorkspacePluginViewPane({ plugin, sessionId }: WorkspacePluginVi
     const element = surfaceRef.current;
     if (!element) return;
     const rect = element.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) return;
+    // 面板被折叠或切到浏览器工作台时，必须把原生视图收成 0 尺寸，否则它会继续浮在上层。
+    if (hidden || rect.width <= 0 || rect.height <= 0) {
+      void window.electron.setBrowserWorkbenchBounds({ x: 0, y: 0, width: 0, height: 0 }, surfaceId);
+      return;
+    }
     void window.electron.setBrowserWorkbenchBounds({
       x: rect.x,
       y: rect.y,
       width: rect.width,
       height: rect.height,
     }, surfaceId);
-  }, [surfaceId]);
+  }, [hidden, surfaceId]);
 
   useEffect(() => {
     if (unavailableError || !sessionId || !surfaceId) return;
