@@ -324,6 +324,47 @@ function syncPackagedCodeGraphRuntimeDeps() {
   log(`synced CodeGraph bundled runtime deps: ${path.relative(cwd, targetDeps)}`);
 }
 
+function syncPackagedTaskBoardRuntimeDeps() {
+  const sourceDeps = path.join(cwd, "plugins", "task-board", "node_modules");
+  const targetDeps = path.join(
+    distDir,
+    "win-unpacked",
+    "resources",
+    "plugins",
+    "task-board",
+    "node_modules",
+  );
+
+  if (!existsSync(sourceDeps)) {
+    failPackaging(`task-board runtime dependencies are missing from source: ${path.relative(cwd, sourceDeps)}`);
+  }
+
+  mkdirSync(path.dirname(targetDeps), { recursive: true });
+  rmSync(targetDeps, { recursive: true, force: true });
+  cpSync(sourceDeps, targetDeps, { recursive: true });
+  log(`synced task-board runtime deps: ${path.relative(cwd, targetDeps)}`);
+}
+
+function validatePackagedTaskBoardRuntime() {
+  assertNonEmptyFile(
+    path.join(
+      distDir,
+      "win-unpacked",
+      "resources",
+      "plugins",
+      "task-board",
+      "node_modules",
+      "@modelcontextprotocol",
+      "sdk",
+      "dist",
+      "esm",
+      "client",
+      "index.js",
+    ),
+    "task-board MCP SDK runtime",
+  );
+}
+
 function validatePackagedCanvasRuntime() {
   const canvasRoot = path.join(distDir, "win-unpacked", "resources", "plugins", "codex-canvas");
   assertNonEmptyFile(path.join(canvasRoot, "dist", "codex-canvas.mjs"), "Canvas bundled runtime entry");
@@ -440,7 +481,9 @@ function runWithFallback(strategyLabel, commands) {
     if (command.includes("--dir")) {
       ensureWindowsAppUpdateConfig();
       syncPackagedCodeGraphRuntimeDeps();
+      syncPackagedTaskBoardRuntimeDeps();
       validatePackagedCodeGraphRuntime();
+      validatePackagedTaskBoardRuntime();
       validatePackagedCanvasRuntime();
       validatePackagedCodexLoginRuntime();
     }

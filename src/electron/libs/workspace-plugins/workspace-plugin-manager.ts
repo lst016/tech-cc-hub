@@ -30,6 +30,7 @@ type WorkspacePluginSessionHistory = {
 
 type PluginProcess = {
   kill(signal?: NodeJS.Signals | number): boolean;
+  diagnostics?(): string;
 };
 
 type SpawnPluginProcessInput = {
@@ -99,12 +100,23 @@ function expandTemplate(template: string, values: { port: number; sessionId: str
 }
 
 function defaultSpawnProcess(input: SpawnPluginProcessInput): PluginProcess {
-  return spawn(input.command, input.args, {
+  let output = "";
+  const appendOutput = (chunk: unknown) => {
+    output = `${output}${String(chunk)}`.slice(-8_192);
+  };
+  const child = spawn(input.command, input.args, {
     cwd: input.cwd,
     env: input.env,
-    stdio: "ignore",
+    stdio: ["ignore", "pipe", "pipe"],
     windowsHide: true,
   });
+  child.stdout?.on("data", appendOutput);
+  child.stderr?.on("data", appendOutput);
+  child.on("error", appendOutput);
+  return {
+    kill: (signal) => child.kill(signal),
+    diagnostics: () => output.trim(),
+  };
 }
 
 async function waitForLocalPage(url: string): Promise<void> {
@@ -206,12 +218,22 @@ export class WorkspacePluginManager {
     const sessionImageAddUrl = plugin.hooks?.["session.image.add"]?.urlTemplate
       ? expandTemplate(plugin.hooks["session.image.add"]!.urlTemplate, values, true)
       : undefined;
+    const processEnvironment: NodeJS.ProcessEnv = { ...process.env };
+    if (plugin.start.command === "node") {
+      // Windows environment variable names are case-insensitive. A differently
+      // cased inherited value can override this flag and make Electron launch
+      // the full GUI instead of the plugin's Node entrypoint.
+      for (const key of Object.keys(processEnvironment)) {
+        if (key.toUpperCase() === "ELECTRON_RUN_AS_NODE") delete processEnvironment[key];
+      }
+      processEnvironment.ELECTRON_RUN_AS_NODE = "1";
+    }
     const processHandle = this.spawnProcess({
       command,
       args: plugin.start.args.map((arg) => expandTemplate(arg, values, false)),
       cwd: plugin.rootPath,
       env: {
-        ...process.env,
+        ...processEnvironment,
         TECH_CC_HUB_BRIDGE_URL: bridge.url,
         TECH_CC_HUB_BRIDGE_TOKEN: bridge.token,
         TECH_CC_HUB_SESSION_ID: input.sessionId,
@@ -219,7 +241,6 @@ export class WorkspacePluginManager {
         TECH_CC_HUB_APP_PATH: process.env.TECH_CC_HUB_APP_PATH || process.cwd(),
         TECH_CC_HUB_PLUGIN_ID: plugin.id,
         TECH_CC_HUB_PLUGIN_DATA: join(plugin.rootPath, ".data"),
-        ...(plugin.start.command === "node" ? { ELECTRON_RUN_AS_NODE: "1" } : {}),
         ...environment,
       },
     });
@@ -233,6 +254,10 @@ export class WorkspacePluginManager {
     } catch (error) {
       processHandle.kill();
       await bridge.close();
+      const diagnostics = processHandle.diagnostics?.();
+      if (diagnostics) {
+        throw new Error(`${error instanceof Error ? error.message : String(error)}\nPlugin process output:\n${diagnostics}`);
+      }
       throw error;
     }
   }

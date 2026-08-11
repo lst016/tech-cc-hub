@@ -1,7 +1,7 @@
 {
 	"name": "tech-cc-hub",
 	"private": true,
-  "version": "0.1.76",
+  "version": "0.1.73",
 	"type": "module",
 	"main": "dist-electron/electron/main.js",
 	"scripts": {
@@ -43,7 +43,7 @@
 		"test:dev-production-snapshot": "node --test test/scripts/dev-production-snapshot.test.mjs",
 		"test:electron:all": "npm run test:electron:build && cross-env CRON_TEST_FILES=\"dist-test/test/electron/*cron*.test.js\" electron --no-sandbox scripts/test-electron.mjs",
 		"transpile:electron": "tsc --project src/electron/tsconfig.json",
-		"prepare:workspace-plugins": "node scripts/build-canvas-plugin-runtime.mjs",
+		"prepare:workspace-plugins": "node scripts/build-canvas-plugin-runtime.mjs && node scripts/prepare-task-board-runtime.mjs",
 		"package:mac": "npm run prepare:workspace-plugins && bun run transpile:electron && bun run build && electron-builder --mac dmg zip --arm64 --publish never",
 		"package:mac:fast": "npm run prepare:workspace-plugins && bun run transpile:electron && bun run build && node scripts/package-mac-fast.mjs",
 		"package:win": "node scripts/package-win-safe.mjs",

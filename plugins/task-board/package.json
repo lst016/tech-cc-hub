@@ -4,6 +4,9 @@
   "private": true,
   "type": "module",
   "description": "Tech CC Hub task board plugin for Teambition and Feishu Project.",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.29.0"
+  },
   "bin": {
     "task-board": "./bin/task-board.mjs"
   },
