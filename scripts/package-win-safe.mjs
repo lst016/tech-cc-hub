@@ -12,6 +12,15 @@ const noSignEnv = {
   SIGNTOOL_PATH: "",
   WCT_CSC_KEY_PASSWORD: "",
 };
+const packagedSqliteRelativePath = path.join(
+  "resources",
+  "app.asar.unpacked",
+  "node_modules",
+  "better-sqlite3",
+  "build",
+  "Release",
+  "better_sqlite3.node",
+);
 
 function log(message) {
   console.log(`[tech-cc-hub-packager] ${message}`);
@@ -26,7 +35,7 @@ function run(cmd, args, options = {}) {
   const useShell = shouldUseShellForCommand(cmd);
   log(`run: ${cmd} ${args.join(" ")}`);
   const result = spawnSync(cmd, args, {
-    cwd,
+    cwd: options.cwd ?? cwd,
     stdio: "inherit",
     env: { ...process.env, ...options.env },
     shell: useShell,
@@ -40,6 +49,81 @@ function run(cmd, args, options = {}) {
 
 function shouldUseShellForCommand(cmd) {
   return process.platform === "win32" && (cmd === "npm" || cmd === "npx");
+}
+
+function getElectronVersion() {
+  const electronPackagePath = path.join(cwd, "node_modules", "electron", "package.json");
+  if (!existsSync(electronPackagePath)) {
+    failPackaging("Electron package metadata is missing; cannot rebuild native SQLite dependency");
+  }
+
+  const version = JSON.parse(readFileSync(electronPackagePath, "utf8")).version;
+  if (typeof version !== "string" || !/^\d+\.\d+\.\d+/.test(version)) {
+    failPackaging("Electron package metadata does not declare a valid version");
+  }
+  return version;
+}
+
+function rebuildSqliteForPackagedElectron() {
+  const electronVersion = getElectronVersion();
+  const prebuiltResult = run("npx", [
+    "prebuild-install",
+    "--runtime",
+    "electron",
+    "--target",
+    electronVersion,
+    "--arch",
+    "x64",
+    "--platform",
+    "win32",
+    "--force",
+  ], {
+    cwd: path.join(cwd, "node_modules", "better-sqlite3"),
+  });
+  if (prebuiltResult.ok) {
+    log(`installed better-sqlite3 prebuilt binary for Electron ${electronVersion}`);
+    return;
+  }
+
+  log(`Electron ${electronVersion} prebuilt SQLite binary was unavailable; rebuilding from source`);
+  const sourceResult = run("npx", [
+    "electron-rebuild",
+    "--force",
+    "--build-from-source",
+    "--version",
+    electronVersion,
+    "--arch",
+    "x64",
+    "--which-module",
+    "better-sqlite3",
+  ]);
+  if (!sourceResult.ok) {
+    failPackaging(`failed to rebuild better-sqlite3 for Electron ${electronVersion}`);
+  }
+  log(`rebuilt better-sqlite3 for Electron ${electronVersion}`);
+}
+
+function validatePackagedSqliteNativeModule() {
+  const appExecutable = path.join(distDir, "win-unpacked", "tech-cc-hub.exe");
+  const nativeModule = path.join(distDir, "win-unpacked", packagedSqliteRelativePath);
+  assertNonEmptyFile(appExecutable, "packaged Electron executable");
+  assertNonEmptyFile(nativeModule, "packaged SQLite native module");
+
+  const probe = [
+    "try {",
+    "  require(process.argv[1]);",
+    "  console.log(`[tech-cc-hub-packager] SQLite native module loaded for Electron ABI ${process.versions.modules}`);",
+    "} catch (error) {",
+    "  console.error(`[tech-cc-hub-packager] SQLite native module failed to load: ${error instanceof Error ? error.message : String(error)}`);",
+    "  process.exitCode = 1;",
+    "}",
+  ].join("\n");
+  const result = run(appExecutable, ["-e", probe, nativeModule], {
+    env: { ELECTRON_RUN_AS_NODE: "1" },
+  });
+  if (!result.ok) {
+    failPackaging("packaged SQLite native module is incompatible with the bundled Electron runtime");
+  }
 }
 
 function cleanOldArtifacts() {
@@ -369,6 +453,11 @@ function runWithFallback(strategyLabel, commands) {
 async function main() {
   cleanOldArtifacts();
 
+  // electron-builder may retain the host Node prebuilt binary. Rebuild against
+  // the exact packaged Electron version first, then explicitly prevent its
+  // non-source rebuild from replacing that binary during staging.
+  rebuildSqliteForPackagedElectron();
+
   const pluginRuntime = run("npm", ["run", "prepare:workspace-plugins"]);
   if (!pluginRuntime.ok) {
     log("workspace plugin runtime preparation failed, stop.");
@@ -391,12 +480,12 @@ async function main() {
     [
       "Primary-dir-prepackaged",
       [
-        ["npx", "electron-builder", "--win", "--x64", "--dir", "--config.win.forceCodeSigning=false", "--config.win.signAndEditExecutable=false"],
-        ["npx", "electron-builder", "--win", "--x64", "--prepackaged", path.join("dist", "win-unpacked"), "--config.win.forceCodeSigning=false", "--config.win.signAndEditExecutable=false"],
+        ["npx", "electron-builder", "--win", "--x64", "--dir", "--config.win.forceCodeSigning=false", "--config.win.signAndEditExecutable=false", "--config.npmRebuild=false"],
+        ["npx", "electron-builder", "--win", "--x64", "--prepackaged", path.join("dist", "win-unpacked"), "--config.win.forceCodeSigning=false", "--config.win.signAndEditExecutable=false", "--config.npmRebuild=false"],
       ],
     ],
-    ["Fallback-dir", [["npx", "electron-builder", "--win", "--x64", "--dir", "--config.win.forceCodeSigning=false", "--config.win.signAndEditExecutable=false"]]],
-    ["Fallback-no-sign-flag", [["npx", "electron-builder", "--win", "--x64", "--dir", "--config.asar=true"]]],
+    ["Fallback-dir", [["npx", "electron-builder", "--win", "--x64", "--dir", "--config.win.forceCodeSigning=false", "--config.win.signAndEditExecutable=false", "--config.npmRebuild=false"]]],
+    ["Fallback-no-sign-flag", [["npx", "electron-builder", "--win", "--x64", "--dir", "--config.asar=true", "--config.npmRebuild=false"]]],
   ];
 
   let built = false;
@@ -425,6 +514,7 @@ async function main() {
   validateUpdaterArtifacts();
   validatePackagedCodeGraphRuntime();
   validatePackagedCanvasRuntime();
+  validatePackagedSqliteNativeModule();
   log("packaging done.");
 }
 

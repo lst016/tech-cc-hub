@@ -1,7 +1,7 @@
 {
   "name": "com.techcchub.loginbridge",
   "description": "tech-cc-hub 登录态助手 native messaging bridge",
-  "path": "D:\\workSpace\\server\\tech-cc-hub\\extensions\\login-state-assistant\\bridge\\login-bridge-host.cmd",
+  "path": "D:\\tool\\tech-cc-hub\\extensions\\login-state-assistant\\bridge\\login-bridge-host.cmd",
   "type": "stdio",
   "allowed_origins": [
     "chrome-extension://dklbacnjedjnefologlkbbppaggodjmi/"

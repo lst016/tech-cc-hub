@@ -148,6 +148,7 @@ export function ChatTranscript({
               <MessageCard
                 message={entry.message}
                 sessionId={sessionId}
+                workspace={workspace}
                 isLast={isLastMessage}
                 isRunning={isRunning}
                 presentation={presentation}

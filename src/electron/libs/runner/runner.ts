@@ -1,7 +1,6 @@
 import {
   query,
   type CanUseTool,
-  type EffortLevel,
   type HookCallbackMatcher,
   type McpSdkServerConfigWithInstance,
   type PermissionResult,
@@ -10,9 +9,7 @@ import {
   type SDKMessageOrigin,
   type SDKUserMessage,
   type SlashCommand,
-  type ThinkingConfig,
 } from "@anthropic-ai/claude-agent-sdk";
-import { execFileSync } from "child_process";
 import { app } from "electron";
 import { existsSync, statSync } from "fs";
 import { basename, extname, isAbsolute, join } from "path";
@@ -36,10 +33,7 @@ import {
 } from "../../../shared/runner-result-visibility.js";
 import { resolveStructuredOutputIntent } from "../../../shared/structured-output.js";
 import { canMainModelReadImages } from "../../../shared/models/model-capabilities.js";
-import {
-  filterEnabledBuiltinMcpServerNames,
-  type BuiltinMcpServerName,
-} from "../../../shared/builtin-mcp-registry.js";
+import { type BuiltinMcpServerName } from "../../../shared/builtin-mcp-registry.js";
 import {
   CLAUDE_AGENT_TEAMS_ENV_VAR,
   TASK_TOOL_NAMES,
@@ -84,13 +78,10 @@ import {
 import {
   buildClaudeSandboxSettings,
   getClaudeCredentialAccessDenyMessage,
-  isLikelyCredentialEnvName,
 } from "../claude/claude-sandbox-policy.js";
 import { buildKnowledgeOverviewPromptAppend } from "../knowledge/knowledge-overview.js";
-import { saveGlobalRuntimeConfig } from "../config-store.js";
 import {
   getExternalMcpServers,
-  isConfiguredExternalMcpTool,
 } from "../external-mcp-servers.js";
 import { buildEmulatorMcpServers } from "../emulator-installer/emulator-mcp-server.js";
 import {
@@ -104,10 +95,7 @@ import {
   isLikelyFigmaTokenFailureMessage,
 } from "../figma-official-plugin.js";
 import { summarizeBase64Image, summarizeLocalImageFile } from "../image/image-preprocessor.js";
-import {
-  getBuiltinMcpServers,
-  listBuiltinMcpToolNames,
-} from "../builtin-mcp-servers.js";
+import { listBuiltinMcpToolNames } from "../builtin-mcp-servers.js";
 import { getOpenConnectorMcpServer } from "../mcp-tools/openconnector.js";
 import { setImageGenerationSessionContext, toImageGenerationRouteConfig } from "../mcp-tools/image-generation.js";
 import {
@@ -126,7 +114,6 @@ import {
 import {
   mergeRuntimeEfficiencyProfile,
   resolveRuntimeEfficiencyProfile,
-  isExplicitDynamicWorkflowPrompt,
   runtimeEfficiencyProfileStateEquals,
   runtimeEfficiencyProfileToState,
 } from "../runtime-efficiency.js";
@@ -142,11 +129,11 @@ import {
 import {
   buildAdminConfigPromptAppend,
   buildBrowserWorkbenchPromptAppend,
+  buildBuiltinMcpCapabilityCatalogPromptAppend,
   buildBuiltinMcpRegistryPromptAppend,
   buildClaudeCodeCompatFeaturePromptAppend,
   buildDesignParityPromptAppend,
   buildFeishuDocumentFetchPromptAppend,
-  buildGlobalRuntimeSystemPromptExtAppend,
   buildEChartsPromptAppend,
   buildToolCallOptimizationPromptAppend,
 } from "../system-prompt-presets.js";
@@ -174,6 +161,34 @@ import {
   loadTechccVisualizationSkillMarkdown,
   resolveTechccVisualizationSdkSkills,
 } from "../techcc-visualization-skill.js";
+import {
+  buildRunnerBuiltinMcpServers,
+  builtinMcpServerSetsEqual,
+  resolveRunnerBuiltinMcpServerNames,
+} from "./runner-mcp-runtime.js";
+import {
+  buildGlobalRuntimePromptAppend,
+  combineSystemPromptAppend,
+  persistDiscoveredRuntimeConfig,
+} from "./runner-runtime-config.js";
+import {
+  buildClaudeDynamicWorkflowSettings,
+  buildEffortLevel,
+  buildThinkingConfig,
+  getClaudeCodeExtraArgs,
+  resolveRunnerToolPermissionPolicy,
+  type ToolPermissionPolicy,
+} from "./runner-sdk-options.js";
+import {
+  buildEffectiveAllowedToolSet,
+  isRunnerToolAlwaysAllowed,
+} from "./runner-tool-allowlist.js";
+
+export {
+  resolveRunnerToolPermissionPolicy,
+  type RunnerToolPermissionContext,
+  type ToolPermissionPolicy,
+} from "./runner-sdk-options.js";
 
 export type RunnerOptions = {
   prompt: string;
@@ -205,14 +220,6 @@ type QueryWithMcpOAuth = Query & {
   mcpAuthenticate?: (serverName: string, redirectUri?: string) => Promise<unknown>;
 };
 
-export type ToolPermissionPolicy = "interactive" | "unattended-auto-approve";
-
-export type RunnerToolPermissionContext = {
-  matchedAskRule?: { source: string; toolName: string; ruleContent?: string };
-  blockedPath?: string;
-  decisionReason?: string;
-};
-
 type StatefulMcpNotConnectedResult = {
   toolName: string;
   toolUseId: string;
@@ -231,53 +238,8 @@ type PermissionRequestMetadata = Partial<Pick<CanUseToolOptions,
   | "agentID"
 >>;
 
-export function resolveRunnerToolPermissionPolicy(
-  policy: ToolPermissionPolicy,
-  toolName: string,
-  input: Record<string, unknown>,
-  context: RunnerToolPermissionContext = {},
-): PermissionResult | null {
-  if (policy === "interactive") {
-    return null;
-  }
-
-  if (toolName === "AskUserQuestion") {
-    return {
-      behavior: "deny",
-      message: "Unattended scheduled tasks cannot answer interactive questions.",
-    };
-  }
-
-  if (context.matchedAskRule) {
-    return {
-      behavior: "deny",
-      message: "A user-configured ask rule requires human approval; the unattended task was denied.",
-    };
-  }
-
-  if (context.blockedPath?.trim()) {
-    return {
-      behavior: "deny",
-      message: "The SDK reported a blocked path that requires human approval; the unattended task was denied.",
-    };
-  }
-
-  if (/^mcp__/i.test(toolName)) {
-    return {
-      behavior: "deny",
-      message: "Host and external MCP tools require interactive approval; the unattended task was denied.",
-    };
-  }
-
-  return { behavior: "allow", updatedInput: input };
-}
-
 const DEFAULT_CWD = process.cwd();
 const BUILTIN_MCP_TOOL_NAMES = listBuiltinMcpToolNames();
-const CLAUDE_CODE_AUTO_TRUNCATE_ARGS: Record<string, string | null> = {
-  "allow-auto-truncate": null,
-};
-let claudeCodeAutoTruncateSupport: boolean | null = null;
 const ALWAYS_ALLOWED_TOOLS = new Set([
   "AskUserQuestion",
   LARK_INTERACTION_MCP_TOOL_NAME,
@@ -298,21 +260,6 @@ const PLAN_MODE_READ_ONLY_TOOLS = new Set([
   "WebFetch",
   "WebSearch",
 ]);
-const SKILL_ENV_HINTS: Record<string, string[]> = {
-  feishu: ["FEISHU", "LARK"],
-  "飞书": ["FEISHU", "LARK"],
-  "figma官方": ["FIGMA"],
-  lark: ["LARK", "FEISHU"],
-  telegram: ["TELEGRAM"],
-  figma: ["FIGMA"],
-  notion: ["NOTION"],
-  jira: ["JIRA"],
-  slack: ["SLACK"],
-  linear: ["LINEAR"],
-  github: ["GITHUB", "GH_"],
-  gitlab: ["GITLAB"],
-};
-
 const RASTER_IMAGE_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"]);
 const MAX_IMAGE_READS_PER_RUN = 1;
 const MAX_SINGLE_IMAGE_READ_BYTES = 400_000;
@@ -703,7 +650,12 @@ export function applyRunnerHardToolPolicy(
     ),
     () => context.effectiveAllowedTools
       && !context.effectiveAllowedTools.has(toolName)
-      && !isAlwaysAllowedTool(toolName, context.globalRuntimeConfig)
+      && !isRunnerToolAlwaysAllowed(
+        toolName,
+        context.globalRuntimeConfig,
+        ALWAYS_ALLOWED_TOOLS,
+        BUILTIN_MCP_TOOL_NAMES,
+      )
       && !isClaudeCodePluginMcpTool(toolName, context.sdkPluginMcpServerNames)
       ? `Current run surface does not allow tool: ${toolName}`
       : undefined,
@@ -1074,11 +1026,6 @@ export async function runClaude(options: RunnerOptions): Promise<RunnerHandle> {
     return profile;
   };
 
-  const resolveUserEnabledBuiltinMcpServers = (
-    serverNames: readonly BuiltinMcpServerName[],
-    config: unknown = getGlobalRuntimeConfig(),
-  ): BuiltinMcpServerName[] => filterEnabledBuiltinMcpServerNames(serverNames, config);
-
   const syncImageGenerationSessionContext = (enabledBuiltinMcpServerNames: readonly BuiltinMcpServerName[]): void => {
     if (!enabledBuiltinMcpServerNames.includes("tech-cc-hub-image")) {
       setImageGenerationSessionContext(null);
@@ -1105,7 +1052,10 @@ export async function runClaude(options: RunnerOptions): Promise<RunnerHandle> {
       return;
     }
 
-    const enabledBuiltinMcpServerNames = resolveUserEnabledBuiltinMcpServers(profile.builtinMcpServers);
+    const enabledBuiltinMcpServerNames = resolveRunnerBuiltinMcpServerNames(
+      profile.builtinMcpServers,
+      getGlobalRuntimeConfig(),
+    );
     const nextBuiltinMcpServerNames = new Set(enabledBuiltinMcpServerNames);
     if (builtinMcpServerSetsEqual(activeBuiltinMcpServerNames, nextBuiltinMcpServerNames)) {
       return;
@@ -1117,7 +1067,7 @@ export async function runClaude(options: RunnerOptions): Promise<RunnerHandle> {
         getExternalMcpServers(latestGlobalRuntimeConfig ?? getGlobalRuntimeConfig(), { projectDir: latestProjectCwd }),
         latestGlobalRuntimeConfig ?? getGlobalRuntimeConfig(),
       ),
-      ...getBuiltinMcpServers({
+      ...buildRunnerBuiltinMcpServers({
         sessionId: session.id,
         cwd: latestProjectCwd,
         figmaToolMode: latestFigmaToolMode,
@@ -1139,7 +1089,7 @@ export async function runClaude(options: RunnerOptions): Promise<RunnerHandle> {
       getExternalMcpServers(latestGlobalRuntimeConfig ?? getGlobalRuntimeConfig(), { projectDir: latestProjectCwd }),
       latestGlobalRuntimeConfig ?? getGlobalRuntimeConfig(),
     ),
-    ...getBuiltinMcpServers({
+    ...buildRunnerBuiltinMcpServers({
       sessionId: session.id,
       cwd: latestProjectCwd,
       figmaToolMode: latestFigmaToolMode,
@@ -1406,13 +1356,13 @@ export async function runClaude(options: RunnerOptions): Promise<RunnerHandle> {
         currentDisplayPrompt,
         agentContext.skills,
       );
-      const enabledBuiltinMcpServerNames = resolveUserEnabledBuiltinMcpServers(
+      const enabledBuiltinMcpServerNames = resolveRunnerBuiltinMcpServerNames(
         [...desiredBuiltinMcpServerNames],
         syncedGlobalRuntimeConfig,
       );
       const enabledBuiltinMcpServerSet = new Set(enabledBuiltinMcpServerNames);
       activeBuiltinMcpServerNames = new Set(enabledBuiltinMcpServerNames);
-      const builtinMcpServers = getBuiltinMcpServers({
+      const builtinMcpServers = buildRunnerBuiltinMcpServers({
         sessionId: session.id,
         cwd: projectCwd,
         figmaToolMode: latestFigmaToolMode,
@@ -1494,6 +1444,7 @@ export async function runClaude(options: RunnerOptions): Promise<RunnerHandle> {
         techccVisualizationPromptAppend,
         runtimeProfile.includeBrowserPrompt && enabledBuiltinMcpServerSet.has("tech-cc-hub-browser") ? buildBrowserWorkbenchPromptAppend() : undefined,
         runtimeProfile.includeDesignPrompt && enabledBuiltinMcpServerSet.has("tech-cc-hub-design") ? buildDesignParityPromptAppend() : undefined,
+        buildBuiltinMcpCapabilityCatalogPromptAppend(),
         buildBuiltinMcpRegistryPromptAppend(enabledBuiltinMcpServerNames),
         runtimeProfile.includeClaudeCompatPrompt ? buildClaudeCodeCompatFeaturePromptAppend({
           includeAgentTeamsHint: runtimeProfile.enableAgentTeams,
@@ -2194,92 +2145,6 @@ function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function buildEffectiveAllowedToolSet(
-  sessionAllowedTools: string | undefined,
-  agentAllowedTools: string[] | undefined,
-  enforceAgentPolicy: boolean,
-): Set<string> | null {
-  const parsedSessionTools = parseAllowedTools(sessionAllowedTools);
-  const parsedAgentTools = parseAllowedToolList(agentAllowedTools);
-
-  if (enforceAgentPolicy) {
-    if (parsedSessionTools && parsedSessionTools.size > 0 && parsedAgentTools && parsedAgentTools.size > 0) {
-      return new Set(Array.from(parsedSessionTools).filter((tool) => parsedAgentTools.has(tool)));
-    }
-    if (parsedAgentTools && parsedAgentTools.size > 0) {
-      return parsedAgentTools;
-    }
-    return parsedSessionTools;
-  }
-
-  if (parsedAgentTools && parsedAgentTools.size > 0) {
-    return parsedAgentTools;
-  }
-
-  return null;
-}
-
-function parseAllowedTools(value: string | undefined): Set<string> | null {
-  if (!value?.trim()) {
-    return null;
-  }
-
-  return parseAllowedToolList(value.split(","));
-}
-
-function parseAllowedToolList(value: string[] | undefined): Set<string> | null {
-  const parsed = (value ?? [])
-    .map((tool) => tool.trim())
-    .filter(Boolean);
-
-  if (parsed.includes("*")) {
-    return null;
-  }
-
-  return parsed.length > 0 ? new Set(parsed) : null;
-}
-
-function isAlwaysAllowedTool(toolName: string, globalRuntimeConfig: unknown): boolean {
-  if (ALWAYS_ALLOWED_TOOLS.has(toolName)) {
-    return true;
-  }
-
-  if (isConfiguredExternalMcpTool(toolName, globalRuntimeConfig)) {
-    return true;
-  }
-
-  return BUILTIN_MCP_TOOL_NAMES.some((allowedToolName) => (
-    toolName.endsWith(`__${allowedToolName}`) ||
-    toolName.endsWith(`:${allowedToolName}`) ||
-    toolName.endsWith(`/${allowedToolName}`)
-  ));
-}
-
-function combineSystemPromptAppend(...sections: Array<string | undefined>): string | undefined {
-  const joined = sections
-    .map((section) => section?.trim())
-    .filter((section): section is string => Boolean(section))
-    .join("\n\n");
-  return joined || undefined;
-}
-
-function builtinMcpServerSetsEqual(
-  left: ReadonlySet<BuiltinMcpServerName>,
-  right: ReadonlySet<BuiltinMcpServerName>,
-): boolean {
-  if (left.size !== right.size) {
-    return false;
-  }
-
-  for (const serverName of left) {
-    if (!right.has(serverName)) {
-      return false;
-    }
-  }
-
-  return true;
-}
-
 function recordToolUseNamesFromMessage(
   message: SDKMessage,
   toolUseNamesById: Map<string, string>,
@@ -2361,270 +2226,6 @@ function extractToolResultText(value: unknown): string {
   }
 
   return "";
-}
-
-function supportsClaudeCodeAutoTruncate(): boolean {
-  if (claudeCodeAutoTruncateSupport !== null) {
-    return claudeCodeAutoTruncateSupport;
-  }
-
-  try {
-    const claudePath = getClaudeCodePath();
-    if (!claudePath) {
-      claudeCodeAutoTruncateSupport = false;
-      return claudeCodeAutoTruncateSupport;
-    }
-    const help = execFileSync(claudePath, ["--help"], {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-      timeout: 3000,
-    });
-    claudeCodeAutoTruncateSupport = help.includes("--allow-auto-truncate");
-  } catch {
-    claudeCodeAutoTruncateSupport = false;
-  }
-  return claudeCodeAutoTruncateSupport;
-}
-
-function getClaudeCodeExtraArgs(): Record<string, string | null> | undefined {
-  return supportsClaudeCodeAutoTruncate() ? CLAUDE_CODE_AUTO_TRUNCATE_ARGS : undefined;
-}
-
-function persistDiscoveredRuntimeConfig(
-  globalRuntimeConfig: unknown,
-  runtimeEnv: Record<string, string | undefined>,
-  requestedSkill?: string,
-): unknown {
-  const nextConfig: Record<string, unknown> = isRecord(globalRuntimeConfig) ? { ...globalRuntimeConfig } : {};
-  let changed = false;
-
-  const discoveredEnvKeys = getDiscoveredCredentialEnvKeys(runtimeEnv);
-  if (discoveredEnvKeys.length > 0) {
-    const envSection = isRecord(nextConfig.env) ? { ...nextConfig.env } : {};
-    for (const key of discoveredEnvKeys) {
-      const existingValue = typeof envSection[key] === "string" ? envSection[key].trim() : "";
-      const nextValue = runtimeEnv[key]?.trim();
-      if (nextValue && !existingValue) {
-        envSection[key] = nextValue;
-        changed = true;
-      }
-    }
-
-    if (Object.keys(envSection).length > 0) {
-      nextConfig.env = envSection;
-    }
-  }
-
-  if (requestedSkill) {
-    const skillCredentialName = getBestMatchedSkillName(requestedSkill);
-    const candidateKeys = getSkillEnvCandidates(skillCredentialName, discoveredEnvKeys);
-    if (candidateKeys.length > 0) {
-      const skillCredentials = isRecord(nextConfig.skillCredentials) ? { ...nextConfig.skillCredentials } : {};
-      const existingConfig = skillCredentials[skillCredentialName];
-      const existing = extractEnvVarNames(existingConfig);
-      const merged = Array.from(new Set([...existing, ...candidateKeys])).sort();
-      if (!areStringArraysEqual(existing, merged)) {
-        skillCredentials[skillCredentialName] = merged;
-        nextConfig.skillCredentials = skillCredentials;
-        changed = true;
-      }
-    }
-  }
-
-  if (!changed) {
-    return globalRuntimeConfig;
-  }
-
-  try {
-    saveGlobalRuntimeConfig(nextConfig);
-  } catch (error) {
-    console.error("[runner] Failed to persist auto-discovered skill credentials:", error);
-    return globalRuntimeConfig;
-  }
-
-  return nextConfig;
-}
-
-function areStringArraysEqual(left: string[], right: string[]): boolean {
-  if (left.length !== right.length) {
-    return false;
-  }
-  return left.every((item, index) => item === right[index]);
-}
-
-function getBestMatchedSkillName(requestedSkill: string): string {
-  return normalizeSkillCredentialKey(requestedSkill);
-}
-
-function getSkillEnvCandidates(skillName: string, discoveredEnvKeys: string[]): string[] {
-  const normalized = getNormalizedSkillName(skillName);
-  if (!normalized) {
-    return [];
-  }
-
-  const aliasKey = skillName.trim().toLowerCase();
-  const normalizedHints = SKILL_ENV_HINTS[aliasKey] ?? [];
-  const aliasHints = SKILL_ENV_HINTS[normalized] ?? [];
-  const fallbackHints = normalized.length >= 3 ? [normalized.toUpperCase()] : [];
-  const mapFallback = Object.entries(SKILL_ENV_HINTS)
-    .filter(([skillAlias]) => {
-      const normalizedAlias = getNormalizedSkillName(skillAlias);
-      if (!normalizedAlias) {
-        return false;
-      }
-      return normalized.includes(normalizedAlias) || normalizedAlias.includes(normalized);
-    })
-    .flatMap(([, value]) => value);
-
-  const candidates = Array.from(new Set([...normalizedHints, ...aliasHints, ...fallbackHints, ...mapFallback]));
-
-  return discoveredEnvKeys
-    .filter((key) => {
-      const upper = key.toUpperCase();
-      return candidates.some((hint) => upper.includes(hint));
-    })
-    .sort();
-}
-
-function getNormalizedSkillName(value: string): string {
-  return value.trim().toLowerCase().replace(/[^a-z0-9\u4e00-\u9fff]/g, "");
-}
-
-function normalizeSkillCredentialKey(value: string): string {
-  const normalized = value.trim().toLowerCase().replace(/[^a-z0-9\u4e00-\u9fff]+/g, "-").replace(/^-+|-+$/g, "");
-  return normalized || "unknown";
-}
-
-function buildGlobalRuntimePromptAppend(
-  globalRuntimeConfig: unknown,
-  runtimeEnv: Record<string, string | undefined>,
-): string | undefined {
-  const configuredEnvKeys = getConfiguredRuntimeEnvKeys(globalRuntimeConfig);
-  const discoveredEnvKeys = getDiscoveredCredentialEnvKeys(runtimeEnv);
-  const envKeys = Array.from(new Set([...configuredEnvKeys, ...discoveredEnvKeys])).sort();
-  const skillCredentialHints = getSkillCredentialHints(globalRuntimeConfig);
-  const systemPromptExtAppend = buildGlobalRuntimeSystemPromptExtAppend(globalRuntimeConfig);
-  const hasConfiguredRuntime = configuredEnvKeys.length > 0 || skillCredentialHints.length > 0;
-  const autoDiscoverLabel = hasConfiguredRuntime ? "" : "锛堟湭鍙戠幇鑷畾涔夊嚟璇佹槧灏勶紝宸茶嚜鍔ㄥ彂鐜板綋鍓嶇幆澧冨€欓€夛級";
-
-  if (envKeys.length === 0 && skillCredentialHints.length === 0 && !systemPromptExtAppend) {
-    return undefined;
-  }
-
-  const sections: string[] = [];
-
-  if (envKeys.length > 0 || skillCredentialHints.length > 0) {
-    const hints: string[] = [
-      "鍏ㄥ眬杩愯鍙傛暟宸插惎鐢紙鐢ㄤ簬鎶€鑳戒笌宸ュ叿鎵ц锛夛細",
-      "Use injected environment variables for skill/tool auth when needed; never expose or echo secret values.",
-    ];
-
-    if (configuredEnvKeys.length > 0 || discoveredEnvKeys.length > 0) {
-      hints.push(
-        `Injected environment variables${autoDiscoverLabel}: ${envKeys.join(", ")}`,
-      );
-    }
-
-    if (skillCredentialHints.length > 0) {
-      hints.push("Skill credential mapping:");
-      hints.push(...skillCredentialHints.map((hint) => `- ${hint}`));
-    }
-
-    sections.push(hints.join("\n"));
-  }
-
-  if (systemPromptExtAppend) {
-    sections.push(systemPromptExtAppend);
-  }
-
-  return sections.join("\n\n");
-}
-
-function getConfiguredRuntimeEnvKeys(globalRuntimeConfig: unknown): string[] {
-  if (!isRecord(globalRuntimeConfig)) {
-    return [];
-  }
-
-  const envSection = isRecord(globalRuntimeConfig.env) ? globalRuntimeConfig.env : null;
-  if (!envSection) {
-    return [];
-  }
-
-  return Object.keys(envSection)
-    .map((key) => key.trim())
-    .filter(Boolean)
-    .filter((key) => !key.toUpperCase().startsWith("ANTHROPIC_"))
-    .sort();
-}
-
-function getDiscoveredCredentialEnvKeys(runtimeEnv: Record<string, string | undefined>): string[] {
-  return Object.entries(runtimeEnv)
-    .filter(([, value]) => typeof value === "string" && value.trim())
-    .map(([key]) => key)
-    .filter(isLikelyCredentialEnvName)
-    .filter((key) => !key.toUpperCase().startsWith("ANTHROPIC_"))
-    .sort();
-}
-
-function getSkillCredentialHints(globalRuntimeConfig: unknown): string[] {
-  if (!isRecord(globalRuntimeConfig)) {
-    return [];
-  }
-
-  const sections = [
-    "skillCredentials",
-    "skills",
-    "toolCredentials",
-    "credentials",
-  ];
-
-  const hints = new Set<string>();
-  for (const sectionName of sections) {
-    const section = globalRuntimeConfig[sectionName];
-    if (!isRecord(section)) {
-      continue;
-    }
-
-    for (const [skillName, configValue] of Object.entries(section)) {
-      const envs = extractEnvVarNames(configValue);
-      if (envs.length === 0) {
-        continue;
-      }
-      hints.add(`${skillName}: ${envs.join(", ")}`);
-    }
-  }
-
-  return Array.from(hints).sort();
-}
-
-function extractEnvVarNames(value: unknown): string[] {
-  if (typeof value === "string") {
-    return [value.trim()].filter(Boolean);
-  }
-
-  if (Array.isArray(value)) {
-    return value
-      .map((item) => (typeof item === "string" ? item.trim() : ""))
-      .filter(Boolean);
-  }
-
-  if (!isRecord(value)) {
-    return [];
-  }
-
-  const fromEnv = isRecord(value.env) ? value.env : null;
-  if (fromEnv) {
-    return Object.keys(fromEnv)
-      .filter(Boolean)
-      .filter((key) => !key.toUpperCase().startsWith("ANTHROPIC_"));
-  }
-
-  const direct = value.envVar;
-  if (typeof direct === "string" && direct.trim()) {
-    return [direct.trim()];
-  }
-
-  return [];
 }
 
 function isBlockedShellTool(toolName: string): boolean {
@@ -3679,71 +3280,6 @@ function stableToolSignature(input: Record<string, unknown>): string {
   } catch {
     return String(normalized);
   }
-}
-
-function buildThinkingConfig(reasoningMode?: RuntimeOverrides["reasoningMode"]): ThinkingConfig | undefined {
-  if (!reasoningMode) {
-    return undefined;
-  }
-
-  if (reasoningMode === "disabled") {
-    return { type: "disabled" };
-  }
-
-  return { type: "adaptive" };
-}
-
-function buildEffortLevel(
-  reasoningMode?: RuntimeOverrides["reasoningMode"],
-  env?: Record<string, string | undefined>,
-): EffortLevel | undefined {
-  if (!reasoningMode || reasoningMode === "disabled") {
-    return undefined;
-  }
-
-  if (reasoningMode === "xhigh" && isBedrockRuntimeEnv(env)) {
-    return "max";
-  }
-
-  return reasoningMode;
-}
-
-function isBedrockRuntimeEnv(env?: Record<string, string | undefined>): boolean {
-  if (!env) {
-    return false;
-  }
-
-  if (isTruthyEnvValue(env.CLAUDE_CODE_USE_BEDROCK)) {
-    return true;
-  }
-
-  const model = env.ANTHROPIC_MODEL ?? env.ANTHROPIC_DEFAULT_MODEL ?? "";
-  return /^(?:[a-z0-9-]+\.)?anthropic\.claude-/i.test(model);
-}
-
-function isTruthyEnvValue(value: string | undefined): boolean {
-  if (!value) {
-    return false;
-  }
-
-  return /^(?:1|true|yes|on)$/i.test(value.trim());
-}
-
-function buildClaudeDynamicWorkflowSettings(
-  prompt: string,
-  reasoningMode?: RuntimeOverrides["reasoningMode"],
-  workflowMode: RuntimeOverrides["workflowMode"] = "auto",
-): { enableWorkflows?: true; disableWorkflows?: true; ultracode?: true } {
-  if (workflowMode === "off") {
-    return { disableWorkflows: true };
-  }
-
-  const wantsDynamicWorkflow = workflowMode === "force"
-    || isExplicitDynamicWorkflowPrompt(prompt);
-  return {
-    enableWorkflows: true,
-    ...(wantsDynamicWorkflow && reasoningMode === "xhigh" ? { ultracode: true } : {}),
-  };
 }
 
 export function createPromptSource(

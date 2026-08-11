@@ -7,6 +7,8 @@ import {
   buildNextBuiltinMcpServerEnabledConfig,
   buildBuiltinMcpPromptHints,
   filterEnabledBuiltinMcpServerNames,
+  listBuiltinMcpCapabilities,
+  listConfigurableBuiltinMcpServerInfos,
   listBuiltinMcpServerInfos,
   listBuiltinMcpToolNames,
   resolveEnabledBuiltinMcpServerNames,
@@ -19,6 +21,61 @@ test("built-in MCP registry drives the settings list", () => {
   assert.deepEqual(serverInfos.map((server) => server.name), registryNames);
   assert.equal(registryNames.includes("tech-cc-hub-idea"), true);
   assert.equal(serverInfos.every((server) => server.type === "builtin" && server.command === "builtin"), true);
+});
+
+test("internally managed login MCP stays enabled but is hidden from settings", () => {
+  const configurableServerNames = listConfigurableBuiltinMcpServerInfos().map((server) => server.name);
+  const enabledNames = resolveEnabledBuiltinMcpServerNames({
+    mcp: {
+      builtin: {
+        schemaVersion: 3,
+        enabledServers: ["tech-cc-hub-browser"],
+      },
+    },
+  });
+  const nextConfig = buildNextBuiltinMcpServerEnabledConfig(
+    {},
+    "tech-cc-hub-login",
+    false,
+  );
+
+  assert.equal(configurableServerNames.includes("tech-cc-hub-login"), false);
+  assert.equal(enabledNames.includes("tech-cc-hub-login"), true);
+  assert.equal(resolveEnabledBuiltinMcpServerNames(nextConfig).includes("tech-cc-hub-login"), true);
+});
+
+test("capability catalog is registry-derived and distinguishes disabled from on-demand tools", () => {
+  const config = {
+    mcp: {
+      builtin: {
+        schemaVersion: 3,
+        enabledServers: ["tech-cc-hub-browser"],
+      },
+    },
+  };
+  const catalog = listBuiltinMcpCapabilities(config, { platform: "win32" });
+  const browser = catalog.find((capability) => capability.name === "tech-cc-hub-browser");
+  const figma = catalog.find((capability) => capability.name === "tech-cc-hub-figma");
+  const login = catalog.find((capability) => capability.name === "tech-cc-hub-login");
+
+  assert.equal(catalog.some((capability) => capability.name === "tech-cc-hub-capability-catalog"), false);
+  assert.equal(browser?.enabled, true);
+  assert.equal(browser?.availability, "available_on_demand");
+  assert.ok((browser?.toolCount ?? 0) > 0);
+  assert.equal(browser?.toolNames, undefined);
+  assert.equal(figma?.enabled, false);
+  assert.equal(figma?.availability, "disabled");
+  assert.equal(login?.enabled, true);
+  assert.equal(login?.alwaysEnabled, true);
+  assert.equal(login?.authentication.kind, "browser_session");
+
+  const selected = listBuiltinMcpCapabilities(config, {
+    platform: "win32",
+    serverNames: ["tech-cc-hub-browser"],
+    includeToolNames: true,
+  });
+  assert.deepEqual(selected.map((capability) => capability.name), ["tech-cc-hub-browser"]);
+  assert.equal(selected[0]?.toolNames?.includes("browser_open_page"), true);
 });
 
 test("built-in MCP defaults keep heavy optional servers opt-in", () => {
@@ -71,7 +128,10 @@ test("built-in MCP migration applies the current defaults to an unversioned lega
     },
   });
 
-  assert.deepEqual(enabledNames, [...DEFAULT_ENABLED_BUILTIN_MCP_SERVER_NAMES]);
+  assert.deepEqual(enabledNames, [
+    "tech-cc-hub-capability-catalog",
+    ...DEFAULT_ENABLED_BUILTIN_MCP_SERVER_NAMES,
+  ]);
   assert.equal(enabledNames.includes("tech-cc-hub-admin"), false);
 });
 
@@ -93,7 +153,10 @@ test("built-in MCP migration adds Woo to the previous version default", () => {
     },
   });
 
-  assert.deepEqual(enabledNames, [...DEFAULT_ENABLED_BUILTIN_MCP_SERVER_NAMES]);
+  assert.deepEqual(enabledNames, [
+    "tech-cc-hub-capability-catalog",
+    ...DEFAULT_ENABLED_BUILTIN_MCP_SERVER_NAMES,
+  ]);
 });
 
 test("versioned built-in MCP config preserves an explicit image tool disable", () => {

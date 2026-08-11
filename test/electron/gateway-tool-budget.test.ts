@@ -3,6 +3,7 @@ import test from "node:test";
 
 import {
   applyAnthropicToolBudget,
+  BROWSER_WORKING_SET_TOOL_NAMES,
   parseGatewayToolArrayMaximum,
 } from "../../src/electron/libs/anthropic/gateway-tool-budget.js";
 
@@ -10,6 +11,15 @@ function mcpTool(server: string, name: string, description = ""): Record<string,
   return {
     name: `mcp__${server}__${name}`,
     description,
+    input_schema: { type: "object", properties: {} },
+  };
+}
+
+function deferredMcpTool(toolName: string): Record<string, unknown> {
+  return {
+    name: toolName,
+    description: `Deferred ${toolName}`,
+    defer_loading: true,
     input_schema: { type: "object", properties: {} },
   };
 }
@@ -77,4 +87,40 @@ test("extracts the explicit tools array ceiling from gateway errors", () => {
     error: { message: "Invalid 'tools': array too long. Expected an array with maximum length 128, but got 166." },
   }), 128);
   assert.equal(parseGatewayToolArrayMaximum("validation failed"), null);
+});
+
+test("keeps a materialized browser and image-recognition working set after BrowserView is used", () => {
+  const browserWorkingSet = BROWSER_WORKING_SET_TOOL_NAMES.map(deferredMcpTool);
+  const result = applyAnthropicToolBudget({
+    tools: [
+      { name: "ToolSearch", input_schema: { type: "object", properties: {} } },
+      ...browserWorkingSet,
+      ...Array.from({ length: 20 }, (_, index) => mcpTool("noise", `tool_${index}`)),
+    ],
+    messages: [
+      {
+        role: "assistant",
+        content: [{ type: "tool_use", name: "mcp__tech-cc-hub-browser__browser_get_state", input: {} }],
+      },
+      { role: "user", content: "continue" },
+    ],
+  }, BROWSER_WORKING_SET_TOOL_NAMES.length + 1) as {
+    payload: { tools: Array<Record<string, unknown>> };
+    applied: boolean;
+    browserWorkingSetActive: boolean;
+    materializedToolNames: string[];
+  };
+
+  assert.equal(result.applied, true);
+  assert.equal(result.browserWorkingSetActive, true);
+  assert.deepEqual(result.materializedToolNames, [...BROWSER_WORKING_SET_TOOL_NAMES]);
+  assert.deepEqual(result.payload.tools.map((tool) => tool.name), [
+    "ToolSearch",
+    ...BROWSER_WORKING_SET_TOOL_NAMES,
+  ]);
+  for (const tool of result.payload.tools) {
+    if (typeof tool.name === "string" && BROWSER_WORKING_SET_TOOL_NAMES.includes(tool.name as typeof BROWSER_WORKING_SET_TOOL_NAMES[number])) {
+      assert.equal("defer_loading" in tool, false);
+    }
+  }
 });

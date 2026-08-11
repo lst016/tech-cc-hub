@@ -95,6 +95,58 @@ test("anthropic compatibility proxy normalizes invalid required keywords recursi
   }
 });
 
+test("anthropic compatibility proxy materializes only ToolSearch references for third-party gateways", () => {
+  const payload = sanitizeAnthropicMessagesPayload({
+    model: "gpt-5.6-sol",
+    messages: [
+      {
+        role: "assistant",
+        content: [{ type: "tool_use", id: "tool-search-1", name: "ToolSearch", input: { query: "open page" } }],
+      },
+      {
+        role: "user",
+        content: [{
+          type: "tool_result",
+          tool_use_id: "tool-search-1",
+          content: JSON.stringify({
+            type: "tool_reference",
+            tool_name: "mcp__tech-cc-hub-browser__browser_open_page",
+          }),
+          is_error: false,
+        }],
+      },
+    ],
+    tools: [
+      {
+        name: "mcp__tech-cc-hub-browser__browser_open_page",
+        description: "Open a BrowserView URL.",
+        defer_loading: true,
+        input_schema: { type: "object", properties: { url: { type: "string" } }, required: ["url"] },
+      },
+      {
+        name: "mcp__tech-cc-hub-browser__browser_get_state",
+        description: "Read the BrowserView state.",
+        defer_loading: true,
+        input_schema: { type: "object", properties: {} },
+      },
+    ],
+  }) as {
+    messages: Array<{ content: Array<{ type: string; content?: string }> }>;
+    tools: Array<{ name: string; defer_loading?: boolean }>;
+  };
+
+  const promotedTool = payload.tools.find((tool) => tool.name.endsWith("browser_open_page"));
+  const deferredTool = payload.tools.find((tool) => tool.name.endsWith("browser_get_state"));
+  assert.ok(promotedTool);
+  assert.ok(deferredTool);
+  assert.equal("defer_loading" in promotedTool, false);
+  assert.equal(deferredTool.defer_loading, true);
+  assert.match(
+    payload.messages[1]?.content[0]?.content ?? "",
+    /ToolSearch loaded mcp__tech-cc-hub-browser__browser_open_page/,
+  );
+});
+
 test("anthropic compatibility proxy is used for third-party gateways only", () => {
   const baseConfig: ApiConfig = {
     id: "profile",

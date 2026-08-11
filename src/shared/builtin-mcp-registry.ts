@@ -1,6 +1,7 @@
 import { FIGMA_COMPONENT_DEVELOPMENT_WORKFLOW_HINTS } from "./figma-development-workflow.js";
 
 export type BuiltinMcpServerName =
+  | "tech-cc-hub-capability-catalog"
   | "tech-cc-hub-browser"
   | "tech-cc-hub-admin"
   | "tech-cc-hub-design"
@@ -49,6 +50,12 @@ export type BuiltinMcpServerDefinition = {
   args: string[];
   envKeys: string[];
   enabled: boolean;
+  /** Whether this server is shown in MCP settings. Defaults to true. */
+  visibleInSettings?: boolean;
+  /** Whether this server is managed internally and cannot be disabled by configuration. */
+  alwaysEnabled?: boolean;
+  /** Whether this server is included in the Agent-facing capability inventory. Defaults to true. */
+  visibleInCapabilityCatalog?: boolean;
   category: BuiltinMcpCategory;
   iconKey: BuiltinMcpIconKey;
   description: string;
@@ -89,7 +96,49 @@ const LEGACY_DEFAULT_ENABLED_BUILTIN_MCP_SERVER_NAMES: readonly BuiltinMcpServer
   .filter((name) => name !== "tech-cc-hub-image");
 const WINDOWS_ONLY_BUILTIN_MCP_TOOL_NAMES = new Set(["idea_restart", "idea_read_logs"]);
 
+export type BuiltinMcpCapabilityAuth = {
+  kind: "none" | "browser_session" | "configuration";
+  hint?: string;
+};
+
+export type BuiltinMcpCapabilityInfo = {
+  name: BuiltinMcpServerName;
+  category: BuiltinMcpCategory;
+  description: string;
+  highlights: string[];
+  enabled: boolean;
+  availability: "available_on_demand" | "disabled";
+  alwaysEnabled: boolean;
+  toolCount: number;
+  authentication: BuiltinMcpCapabilityAuth;
+  toolNames?: string[];
+};
+
 export const BUILTIN_MCP_SERVERS: readonly BuiltinMcpServerDefinition[] = [
+  {
+    name: "tech-cc-hub-capability-catalog",
+    type: "builtin",
+    command: "builtin",
+    args: [],
+    envKeys: [],
+    enabled: true,
+    visibleInSettings: false,
+    visibleInCapabilityCatalog: false,
+    alwaysEnabled: true,
+    category: "general",
+    iconKey: "list",
+    description: "Authoritative built-in MCP capability inventory for enabled state, tool counts, authentication requirements, and on-demand availability.",
+    iconClassName: "border-indigo-500/15 bg-indigo-50 text-indigo-700",
+    highlights: ["Capability catalog", "Always available"],
+    toolGroups: [
+      {
+        title: "Capability inventory",
+        tools: [
+          { name: "list_builtin_capabilities", description: "List the authoritative built-in MCP capability catalog; use this for capability inventory, not ToolSearch or claude mcp list." },
+        ],
+      },
+    ],
+  },
   {
     name: "tech-cc-hub-browser",
     type: "builtin",
@@ -548,6 +597,8 @@ export const BUILTIN_MCP_SERVERS: readonly BuiltinMcpServerDefinition[] = [
     args: [],
     envKeys: [],
     enabled: true,
+    visibleInSettings: false,
+    alwaysEnabled: true,
     iconKey: "session",
     description: "浏览器会话桥：通过 Chrome 扩展采集用户已登录站点（cookies + localStorage）并实时继承登录态，供 Agent 以用户身份访问已登录站点。",
     iconClassName: "border-clay-500/15 bg-clay-50 text-clay-700",
@@ -600,15 +651,29 @@ export function listBuiltinMcpServerInfos(
   }));
 }
 
+export function listConfigurableBuiltinMcpServerInfos(
+  enabledServerNames: readonly BuiltinMcpServerName[] = DEFAULT_ENABLED_BUILTIN_MCP_SERVER_NAMES,
+): Array<Pick<BuiltinMcpServerDefinition, "name" | "type" | "command" | "args" | "envKeys" | "enabled">> {
+  return listBuiltinMcpServerInfos(enabledServerNames)
+    .filter((server) => getBuiltinMcpServerDefinition(server.name)?.visibleInSettings !== false);
+}
+
+export function isAlwaysEnabledBuiltinMcpServerName(
+  serverName: BuiltinMcpServerName,
+): boolean {
+  return getBuiltinMcpServerDefinition(serverName)?.alwaysEnabled === true;
+}
+
 export function resolveEnabledBuiltinMcpServerNames(config: unknown): BuiltinMcpServerName[] {
   const configured = getConfiguredEnabledBuiltinMcpServerNames(config);
   if (!configured) {
-    return [...DEFAULT_ENABLED_BUILTIN_MCP_SERVER_NAMES];
+    return withAlwaysEnabledBuiltinMcpServers(DEFAULT_ENABLED_BUILTIN_MCP_SERVER_NAMES);
   }
   const enabledNames = normalizeBuiltinMcpServerConfigNames(configured);
-  return shouldMigrateLegacyDefaultEnabledServers(config, enabledNames)
+  const resolvedNames = shouldMigrateLegacyDefaultEnabledServers(config, enabledNames)
     ? [...DEFAULT_ENABLED_BUILTIN_MCP_SERVER_NAMES]
     : enabledNames;
+  return withAlwaysEnabledBuiltinMcpServers(resolvedNames);
 }
 
 export function filterEnabledBuiltinMcpServerNames(
@@ -631,13 +696,14 @@ export function buildNextBuiltinMcpServerEnabledConfig(
   } else {
     currentEnabledNames.delete(serverName);
   }
+  const nextEnabledNames = new Set(withAlwaysEnabledBuiltinMcpServers([...currentEnabledNames]));
 
   const mcp = isRecord(nextConfig.mcp) ? { ...nextConfig.mcp } : {};
   const builtin = isRecord(mcp.builtin) ? { ...mcp.builtin } : {};
   builtin.schemaVersion = BUILTIN_MCP_ENABLED_SERVERS_SCHEMA_VERSION;
   builtin.enabledServers = BUILTIN_MCP_SERVERS
     .map((server) => server.name)
-    .filter((name) => currentEnabledNames.has(name));
+    .filter((name) => nextEnabledNames.has(name));
   mcp.builtin = builtin;
   nextConfig.mcp = mcp;
 
@@ -672,6 +738,17 @@ function normalizeBuiltinMcpServerConfigNames(value: unknown[]): BuiltinMcpServe
   return BUILTIN_MCP_SERVERS
     .map((server) => server.name)
     .filter((serverName) => names.has(serverName));
+}
+
+export function withAlwaysEnabledBuiltinMcpServers(
+  serverNames: readonly BuiltinMcpServerName[],
+): BuiltinMcpServerName[] {
+  const names = new Set(serverNames);
+  return BUILTIN_MCP_SERVERS
+    .map((server) => server.name)
+    .filter((serverName) => (
+      names.has(serverName) || isAlwaysEnabledBuiltinMcpServerName(serverName)
+    ));
 }
 
 function shouldMigrateLegacyDefaultEnabledServers(
@@ -734,6 +811,60 @@ export function listBuiltinMcpToolNames(options: BuiltinMcpPlatformOptions = {})
       .filter((tool) => isToolAvailableOnPlatform(tool, platform))
       .map((tool) => tool.name))
   ));
+}
+
+export function listBuiltinMcpCapabilities(
+  config: unknown,
+  options: BuiltinMcpPlatformOptions & {
+    serverNames?: readonly string[];
+    includeToolNames?: boolean;
+  } = {},
+): BuiltinMcpCapabilityInfo[] {
+  const enabledNames = new Set(resolveEnabledBuiltinMcpServerNames(config));
+  const requestedNames = options.serverNames && options.serverNames.length > 0
+    ? new Set(options.serverNames)
+    : null;
+  const platform = options.platform ?? process.platform;
+
+  return BUILTIN_MCP_SERVERS
+    .filter((server) => server.visibleInCapabilityCatalog !== false)
+    .filter((server) => !requestedNames || requestedNames.has(server.name))
+    .map((server) => {
+      const toolNames = server.toolGroups
+        .flatMap((group) => group.tools)
+        .filter((tool) => isToolAvailableOnPlatform(tool, platform))
+        .map((tool) => tool.name);
+      const enabled = enabledNames.has(server.name);
+      return {
+        name: server.name,
+        category: server.category,
+        description: server.description,
+        highlights: [...server.highlights],
+        enabled,
+        availability: enabled ? "available_on_demand" : "disabled",
+        alwaysEnabled: server.alwaysEnabled === true,
+        toolCount: toolNames.length,
+        authentication: getBuiltinMcpCapabilityAuth(server),
+        ...(options.includeToolNames ? { toolNames } : {}),
+      };
+    });
+}
+
+function getBuiltinMcpCapabilityAuth(server: BuiltinMcpServerDefinition): BuiltinMcpCapabilityAuth {
+  switch (server.name) {
+    case "tech-cc-hub-woo":
+      return { kind: "browser_session", hint: "Requires the current Tech CC Hub Woo login session." };
+    case "tech-cc-hub-dbmanage":
+      return { kind: "browser_session", hint: "Requires an authenticated DBM BrowserView session." };
+    case "tech-cc-hub-login":
+      return { kind: "browser_session", hint: "Requires the Chrome login-state bridge to be connected." };
+    case "tech-cc-hub-figma":
+      return { kind: "configuration", hint: "Requires a configured Figma access token or connected Figma mode." };
+    case "tech-cc-hub-image":
+      return { kind: "configuration", hint: "Requires a configured image-generation route." };
+    default:
+      return { kind: "none" };
+  }
 }
 
 export function buildBuiltinMcpPromptHints(

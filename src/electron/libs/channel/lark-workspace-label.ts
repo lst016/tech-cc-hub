@@ -159,27 +159,41 @@ export async function resolveLarkConversationDisplayNameWithCli(
 function getLarkWorkspaceRoot(workspaceRoot: string, channelsRoot: string): string | undefined {
   const requestedLarkRoot = resolve(channelsRoot, "lark");
   const requestedWorkspaceRoot = resolve(workspaceRoot);
-  if (!existsSync(requestedLarkRoot) || !existsSync(requestedWorkspaceRoot)) return undefined;
+  if (!existsSync(requestedLarkRoot)) return undefined;
 
   let larkRoot: string;
-  let absoluteWorkspaceRoot: string;
   try {
     larkRoot = realpathSync(requestedLarkRoot);
-    absoluteWorkspaceRoot = realpathSync(requestedWorkspaceRoot);
   } catch {
     return undefined;
   }
-  const relativeWorkspaceRoot = relative(larkRoot, absoluteWorkspaceRoot);
-  if (
-    !relativeWorkspaceRoot
-    || relativeWorkspaceRoot === ".."
-    || relativeWorkspaceRoot.startsWith(`..${sep}`)
-    || isAbsolute(relativeWorkspaceRoot)
-    || relativeWorkspaceRoot.includes(sep)
-  ) {
+
+  const isDirectWorkspace = (candidate: string): boolean => {
+    const relativeWorkspaceRoot = relative(larkRoot, candidate);
+    return Boolean(
+      relativeWorkspaceRoot
+      && relativeWorkspaceRoot !== ".."
+      && !relativeWorkspaceRoot.startsWith(`..${sep}`)
+      && !isAbsolute(relativeWorkspaceRoot)
+      && !relativeWorkspaceRoot.includes(sep),
+    );
+  };
+
+  try {
+    const absoluteWorkspaceRoot = realpathSync(requestedWorkspaceRoot);
+    if (isDirectWorkspace(absoluteWorkspaceRoot)) return absoluteWorkspaceRoot;
+  } catch {
+    // A development snapshot can retain the source profile's CWD in sessions.db.
+  }
+
+  // Resolve that stale CWD by its stable channel workspace directory in this profile.
+  // Only the current profile's lark directory is read, never the caller-provided path.
+  try {
+    const copiedWorkspaceRoot = realpathSync(join(larkRoot, basename(requestedWorkspaceRoot)));
+    return isDirectWorkspace(copiedWorkspaceRoot) ? copiedWorkspaceRoot : undefined;
+  } catch {
     return undefined;
   }
-  return absoluteWorkspaceRoot;
 }
 
 function readLastInboundConversation(workspaceRoot: string): LarkWorkspaceConversation {

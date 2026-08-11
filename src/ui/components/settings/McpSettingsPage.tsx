@@ -499,6 +499,8 @@ export function McpSettingsPage() {
     activeBuiltinCategory === "all"
       || getBuiltinMcpCategory(server.name) === activeBuiltinCategory
   ));
+  const enabledBuiltinCount = builtin.filter((server) => server.enabled).length;
+  const disabledBuiltinCount = builtin.length - enabledBuiltinCount;
 
   return (
     <div>
@@ -540,6 +542,11 @@ export function McpSettingsPage() {
           <section>
             {activeTab === "builtin" ? (
               <div className="space-y-3">
+                <div className="rounded-xl border border-accent/15 bg-accent/5 px-3 py-2 text-xs leading-5 text-ink-600">
+                  <span className="font-medium text-ink-700">已启用 {enabledBuiltinCount} 个工具包</span>
+                  {disabledBuiltinCount > 0 ? <span>，{disabledBuiltinCount} 个已禁用</span> : null}
+                  <span>。这里是权威能力目录；Agent 首轮显示的工具仅是已展开 schema，其他已启用工具会按需加载。</span>
+                </div>
                 <div className="flex flex-wrap gap-2" role="tablist" aria-label="内置 MCP 分类">
                   {BUILTIN_MCP_CATEGORY_FILTERS.map((category) => {
                     const count = category.id === "all"

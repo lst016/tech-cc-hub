@@ -5,9 +5,22 @@ import { join } from "node:path";
 import test from "node:test";
 
 import {
+  buildEnvForConfig,
   getClaudeCodePath,
   resolveSdkBundledClaudePath,
 } from "../../src/electron/libs/claude/claude-settings.js";
+import type { ApiConfig } from "../../src/electron/libs/config-store.js";
+
+const CUSTOM_PROFILE: ApiConfig = {
+  id: "custom-tool-search",
+  name: "Custom tool search",
+  apiKey: "test-key",
+  baseURL: "https://gateway.example.com/v1",
+  model: "claude-sonnet-4-5",
+  enabled: true,
+  provider: "custom",
+  apiType: "anthropic",
+};
 
 test("CLAUDE_PATH remains an explicit override ahead of the SDK bundled CLI", () => {
   const directory = mkdtempSync(join(tmpdir(), "techcc-claude-path-"));
@@ -45,6 +58,22 @@ test("bare executable overrides are forwarded to the SDK for PATH resolution", (
     else process.env.CLAUDE_CODE_PATH = previousClaudeCodePath;
     if (previousClaudePath === undefined) delete process.env.CLAUDE_PATH;
     else process.env.CLAUDE_PATH = previousClaudePath;
+  }
+});
+
+test("custom Anthropic-compatible providers explicitly keep MCP Tool Search enabled", () => {
+  const previousToolSearch = process.env.ENABLE_TOOL_SEARCH;
+
+  try {
+    process.env.ENABLE_TOOL_SEARCH = "false";
+    assert.equal(buildEnvForConfig(CUSTOM_PROFILE).ENABLE_TOOL_SEARCH, "true");
+    assert.equal(buildEnvForConfig({
+      ...CUSTOM_PROFILE,
+      baseURL: "https://api.anthropic.com",
+    }).ENABLE_TOOL_SEARCH, "false");
+  } finally {
+    if (previousToolSearch === undefined) delete process.env.ENABLE_TOOL_SEARCH;
+    else process.env.ENABLE_TOOL_SEARCH = previousToolSearch;
   }
 });
 

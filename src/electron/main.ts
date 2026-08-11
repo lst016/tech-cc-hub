@@ -1787,12 +1787,9 @@ ipcMain.handle("lark:send-shared-message", async (_event, input: unknown) => sen
 ipcMain.handle("channel:resolve-workspace-labels", async (_event, input: unknown) => (
   resolveChannelWorkspaceDisplayNames(input, getChannelsRoot())
 ));
-ipcMain.handle("sessions:list", (_event, payload?: { archived?: boolean; limit?: number }) => ({
-  sessions: listStoredSessionsForRenderer(Boolean(payload?.archived), {
-    limit: typeof payload?.limit === "number" ? payload.limit : undefined,
-  }),
-  archived: Boolean(payload?.archived),
-}));
+ipcMain.handle("sessions:list", (_event, payload?: { archived?: boolean; limit?: number }) => (
+  listRendererSessionPayload(payload)
+));
 ipcMain.handle("slash-commands:list", (_event, payload?: { cwd?: string }) => ({
   commands: buildSessionSlashCommandItems({ cwd: payload?.cwd }) ?? [],
 }));
@@ -2365,6 +2362,48 @@ type ApiConfigTestPayload = {
 function loadApiConfigSettingsForRenderer(): ApiConfigSettings {
     return redactApiConfigSettingsForRenderer(loadApiConfigSettings());
 }
+
+type RendererSessionListPayload = { archived?: boolean; limit?: number };
+
+function listRendererSessionPayload(payload?: RendererSessionListPayload) {
+    const archived = Boolean(payload?.archived);
+    const limit = typeof payload?.limit === "number" ? payload.limit : undefined;
+    const sessionList = listStoredSessionsForRenderer(archived, { limit });
+    log.info("[sessions:list] renderer hydration", {
+        archived,
+        limit: limit ?? 80,
+        count: sessionList.length,
+    });
+    return { sessions: sessionList, archived };
+}
+
+function registerCoreRendererIpcHandlers(): void {
+    ipcMainHandle("get-api-config", () => loadApiConfigSettingsForRenderer());
+    ipcMainHandle("check-api-config", () => {
+        const config = getCurrentApiConfig();
+        const rendererConfig = config
+            ? redactApiConfigSettingsForRenderer({ profiles: [config] }).profiles[0] ?? null
+            : null;
+        return { hasConfig: rendererConfig !== null, config: rendererConfig };
+    });
+    ipcMainHandle("get-global-config", () => loadGlobalRuntimeConfig());
+    ipcMainHandle("save-global-config", (_: IpcMainInvokeEvent, config: unknown) => {
+        try {
+            saveGlobalRuntimeConfig(config as Record<string, unknown>);
+            return { success: true };
+        } catch (error) {
+            return {
+                success: false,
+                error: error instanceof Error ? error.message : String(error),
+            };
+        }
+    });
+}
+
+// These APIs are consumed during the renderer's first React effects. Register
+// them before loading the window so a cold packaged launch cannot be mistaken
+// for an empty model configuration.
+registerCoreRendererIpcHandlers();
 
 function saveApiConfigSettingsFromRenderer(config: ApiConfigSettings): void {
     saveApiConfigSettings(mergeRendererApiConfigSettings(config, loadApiConfigSettings()));
@@ -3144,20 +3183,18 @@ app.on("ready", async () => {
             ...captureRuntimeDiagnostics(),
         });
     });
-    if (isDev()) {
-        mainWindow.webContents.on("console-message", (details) => {
-            const { level, message, lineNumber, sourceId } = details;
-            if (level !== "warning" && level !== "error" && !/error|exception|failed|uncaught/i.test(message)) {
-                return;
-            }
-            console.error("[renderer][console-message]", {
-                level,
-                message,
-                line: lineNumber,
-                sourceId,
-            });
+    mainWindow.webContents.on("console-message", (details) => {
+        const { level, message, lineNumber, sourceId } = details;
+        if (level !== "warning" && level !== "error" && !/error|exception|failed|uncaught/i.test(message)) {
+            return;
+        }
+        log.error("[renderer][console-message]", {
+            level,
+            message,
+            line: lineNumber,
+            sourceId,
         });
-    }
+    });
     mainWindow.webContents.on("before-input-event", (event, input) => {
         const key = input.key.toLowerCase();
         const usesPrimaryModifier = input.meta || input.control;
@@ -3836,12 +3873,7 @@ app.on("ready", async () => {
             }
             return { success: true, events: emittedEvents };
           },
-          listSessions: (payload?: { archived?: boolean; limit?: number }) => ({
-            sessions: listStoredSessionsForRenderer(Boolean(payload?.archived), {
-              limit: typeof payload?.limit === "number" ? payload.limit : undefined,
-            }),
-            archived: Boolean(payload?.archived),
-          }),
+          listSessions: (payload?: { archived?: boolean; limit?: number }) => listRendererSessionPayload(payload),
           listSlashCommands: (payload?: { cwd?: string }) => ({
             commands: buildSessionSlashCommandItems({ cwd: payload?.cwd }) ?? [],
           }),
@@ -3928,12 +3960,7 @@ app.on("ready", async () => {
             }
             if (channel === "sessions:list") {
               const payload = args[0] as { archived?: boolean; limit?: number } | undefined;
-              return {
-                sessions: listStoredSessionsForRenderer(Boolean(payload?.archived), {
-                  limit: typeof payload?.limit === "number" ? payload.limit : undefined,
-                }),
-                archived: Boolean(payload?.archived),
-              };
+              return listRendererSessionPayload(payload);
             }
             if (channel === "slash-commands:list") {
               const payload = args[0] as { cwd?: string } | undefined;
@@ -4162,11 +4189,6 @@ app.on("ready", async () => {
         return ensureSystemWorkspace();
     });
 
-    // Handle API config
-    ipcMainHandle("get-api-config", () => {
-        return loadApiConfigSettingsForRenderer();
-    });
-
     ipcMainHandle("openconnector:get-summary", async (): Promise<OpenConnectorSummary | null> => {
         return await openConnectorRuntimeManager?.getSummary() ?? null;
     });
@@ -4227,14 +4249,6 @@ app.on("ready", async () => {
         } catch (error) {
             return { success: false, error: getErrorMessage(error) };
         }
-    });
-
-    ipcMainHandle("check-api-config", () => {
-        const config = getCurrentApiConfig();
-        const rendererConfig = config
-            ? redactApiConfigSettingsForRenderer({ profiles: [config] }).profiles[0] ?? null
-            : null;
-        return { hasConfig: rendererConfig !== null, config: rendererConfig };
     });
 
     ipcMainHandle("save-api-config", (_: IpcMainInvokeEvent, config: unknown) => {
@@ -4317,22 +4331,6 @@ app.on("ready", async () => {
 
     ipcMainHandle("app-update-install", () => {
         return appAutoUpdater.quitAndInstall();
-    });
-
-    ipcMainHandle("get-global-config", () => {
-        return loadGlobalRuntimeConfig();
-    });
-
-    ipcMainHandle("save-global-config", (_: IpcMainInvokeEvent, config: unknown) => {
-        try {
-            saveGlobalRuntimeConfig(config as Record<string, unknown>);
-            return { success: true };
-        } catch (error) {
-            return {
-                success: false,
-                error: error instanceof Error ? error.message : String(error),
-            };
-        }
     });
 
     ipcMainHandle("get-agent-rule-documents", () => {

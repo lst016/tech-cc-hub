@@ -19,6 +19,8 @@ export function buildBrowserWorkbenchPromptAppend(): string {
     "Authenticated URL rule: when the user gives a URL that may depend on saved login state, cookies, SSO, internal/enterprise access, or task/doc systems, the first retrieval attempt must use browser_open_page or browser_get_state plus BrowserView inspection. Do not use WebFetch first for these URLs.",
     "WebFetch fallback rule: if WebFetch reports login required, 401/403, redirect to another host, SSO/OAuth/login, or asks to follow an auth redirect, immediately switch to browser_open_page and inspect the page with browser_extract_page/browser_snapshot_interactive instead of asking the user to paste task details.",
     "Current BrowserView first: before starting a dev server, opening localhost, or launching external browser automation, call browser_get_state. If the right-side BrowserView already has an active URL/title, reuse that page and inspect it with browser_extract_page/browser_query_nodes/browser_fetch_logs/browser_capture_visible.",
+    "Evidence hierarchy rule: browser_extract_page and a successful browser_click_element only prove a text snapshot or dispatched DOM event. They do not prove a route transition, completed business action, or authenticated session. Verify those claims with browser_wait_for plus a target DOM/text condition, browser_fetch_logs, browser_http_request, or visual evidence from design_capture_current_view/design_inspect_image.",
+    "BrowserView login rule: an external Chrome window and BrowserView do not share a login session by default. Treat 401/403, login redirects, or token-expired responses from browser_http_request/browser_fetch_logs as BrowserView unauthenticated even if the rendered page looks logged in; do not silently switch to computer-use automation.",
     "Do not run npm run dev or open a new local page just to inspect an already-open BrowserView. Start or reopen only after browser_get_state/http_ping/diagnose_port shows there is no usable page, the current URL is wrong, or the user explicitly asked to launch a service.",
     "Use focused browser helpers when possible: http_ping/diagnose_port for service checks, browser_console_logs(waitFor) for HMR/build waits, browser_fetch_logs for API request/response evidence after page interactions, browser_http_request for credentialed direct API probes from the current BrowserView session, browser_query_nodes/browser_get_element/browser_inspect_styles for DOM/style evidence, browser_query_nodes/browser_inspect_styles(fields) for compact output, and browser_apply_styles for temporary CSS preview.",
     "Rendered surface rule: when meaningful content lives in Canvas/WebGL/SVG, use browser_extract_canvas before screenshots or OCR. Inspect the returned accessibility, chart, scene, terminal, text, or custom provider semantics without assuming one business type. Reuse its fingerprint with browser_wait_canvas to wait for provider changes, matching text, or stable content. Use pixel capture only when the tool reports that no semantic provider matched.",
@@ -145,6 +147,14 @@ export function buildBuiltinMcpRegistryPromptAppend(enabledServerNames?: readonl
   return buildBuiltinMcpPromptHints(enabledServerNames);
 }
 
+export function buildBuiltinMcpCapabilityCatalogPromptAppend(): string {
+  return [
+    "Built-in MCP inventory rule: when the user asks which built-in MCPs, tools, integrations, or product capabilities are available, you MUST call mcp__tech-cc-hub-capability-catalog__list_builtin_capabilities before answering.",
+    "The capability catalog is the authoritative source for enabled state, disabled state, tool counts, authentication requirements, and on-demand availability. The initial tool table only shows schemas expanded for this turn; it is not an inventory.",
+    "Do not use ToolSearch, claude mcp list, or an external-MCP health check to answer an inventory question. Use ToolSearch only after the catalog identifies an enabled capability and you need to load a concrete tool for a specific task.",
+  ].join("\n");
+}
+
 export function buildClaudeCodeCompatFeaturePromptAppend(
   options?: ClaudeCodeCompatPromptAppendOptions,
 ): string {
@@ -218,6 +228,12 @@ export function buildTechCCHubSystemPromptSources(): PromptLedgerSource[] {
       label: "tech-cc-hub built-in MCP registry preset",
       sourceKind: "system",
       text: buildBuiltinMcpRegistryPromptAppend(),
+    },
+    {
+      id: "tech-cc-hub-builtin-mcp-capability-catalog-preset",
+      label: "tech-cc-hub built-in MCP capability catalog preset",
+      sourceKind: "system",
+      text: buildBuiltinMcpCapabilityCatalogPromptAppend(),
     },
     {
       id: "tech-cc-hub-claude-code-compat-preset",

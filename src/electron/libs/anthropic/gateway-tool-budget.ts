@@ -1,4 +1,42 @@
 const TOOL_SEARCH_NAMES = new Set(["toolsearch", "tool_search", "tool-search"]);
+const BROWSER_TOOL_PREFIX = "mcp__tech-cc-hub-browser__";
+const BROWSER_WORKING_SET_SCORE = 840_000;
+
+/**
+ * Once a turn has started using BrowserView, these are the tools needed to
+ * complete a normal inspect -> interact -> verify loop without repeatedly
+ * falling back to ToolSearch. The visual evidence trio deliberately lives in
+ * the same working set: DOM/text alone cannot prove a rendered state.
+ */
+export const BROWSER_WORKING_SET_TOOL_NAMES = [
+  "mcp__tech-cc-hub-browser__browser_open_page",
+  "mcp__tech-cc-hub-browser__browser_get_state",
+  "mcp__tech-cc-hub-browser__browser_navigate",
+  "mcp__tech-cc-hub-browser__browser_snapshot_interactive",
+  "mcp__tech-cc-hub-browser__browser_extract_page",
+  "mcp__tech-cc-hub-browser__browser_query_nodes",
+  "mcp__tech-cc-hub-browser__browser_get_element",
+  "mcp__tech-cc-hub-browser__browser_get_dom_stats",
+  "mcp__tech-cc-hub-browser__browser_click_element",
+  "mcp__tech-cc-hub-browser__browser_dblclick_element",
+  "mcp__tech-cc-hub-browser__browser_fill_element",
+  "mcp__tech-cc-hub-browser__browser_select_element",
+  "mcp__tech-cc-hub-browser__browser_check_element",
+  "mcp__tech-cc-hub-browser__browser_uncheck_element",
+  "mcp__tech-cc-hub-browser__browser_press_key",
+  "mcp__tech-cc-hub-browser__browser_scroll_into_view",
+  "mcp__tech-cc-hub-browser__browser_scroll_page",
+  "mcp__tech-cc-hub-browser__browser_wait_for",
+  "mcp__tech-cc-hub-browser__browser_fetch_logs",
+  "mcp__tech-cc-hub-browser__browser_console_logs",
+  "mcp__tech-cc-hub-browser__browser_http_request",
+  "mcp__tech-cc-hub-browser__browser_capture_visible",
+  "mcp__tech-cc-hub-design__design_capture_current_view",
+  "mcp__tech-cc-hub-design__design_inspect_image",
+  "mcp__tech-cc-hub-design__design_compare_current_view",
+] as const;
+
+const BROWSER_WORKING_SET_TOOL_NAME_SET = new Set<string>(BROWSER_WORKING_SET_TOOL_NAMES);
 
 export type ToolBudgetResult = {
   payload: unknown;
@@ -7,6 +45,8 @@ export type ToolBudgetResult = {
   retainedToolCount: number;
   maximumTools: number;
   droppedMcpServers: string[];
+  browserWorkingSetActive: boolean;
+  materializedToolNames: string[];
 };
 
 /**
@@ -23,31 +63,47 @@ export function applyAnthropicToolBudget(payload: unknown, maximumTools: number)
   }
 
   const normalizedMaximum = normalizeMaximumTools(maximumTools);
-  if (payload.tools.length <= normalizedMaximum) {
-    return noBudgetResult(payload, normalizedMaximum, payload.tools.length);
-  }
-
   const latestUserText = extractLatestUserText(payload.messages);
   const usedToolNames = extractUsedToolNames(payload.messages);
+  const browserWorkingSetActive = hasBrowserWorkingSetActivity(usedToolNames);
+  const { tools: materializedTools, materializedToolNames } = browserWorkingSetActive
+    ? materializeWorkingSetTools(payload.tools)
+    : { tools: payload.tools, materializedToolNames: [] };
+  const payloadWithWorkingSet = materializedTools === payload.tools
+    ? payload
+    : { ...payload, tools: materializedTools };
+
+  if (materializedTools.length <= normalizedMaximum) {
+    return noBudgetResult(
+      payloadWithWorkingSet,
+      normalizedMaximum,
+      materializedTools.length,
+      browserWorkingSetActive,
+      materializedToolNames,
+    );
+  }
+
   const promptTerms = extractPromptTerms(latestUserText);
-  const rankedTools = payload.tools
+  const rankedTools = materializedTools
     .map((tool, index) => ({
       index,
       tool,
-      score: scoreTool(tool, usedToolNames, latestUserText, promptTerms),
+      score: scoreTool(tool, usedToolNames, latestUserText, promptTerms, browserWorkingSetActive),
     }))
     .sort((left, right) => right.score - left.score || left.index - right.index);
   const retainedIndexes = new Set(rankedTools.slice(0, normalizedMaximum).map((entry) => entry.index));
-  const retainedTools = payload.tools.filter((_, index) => retainedIndexes.has(index));
-  const droppedMcpServers = collectDroppedMcpServers(payload.tools, retainedIndexes);
+  const retainedTools = materializedTools.filter((_, index) => retainedIndexes.has(index));
+  const droppedMcpServers = collectDroppedMcpServers(materializedTools, retainedIndexes);
 
   return {
     payload: { ...payload, tools: retainedTools },
     applied: true,
-    originalToolCount: payload.tools.length,
+    originalToolCount: materializedTools.length,
     retainedToolCount: retainedTools.length,
     maximumTools: normalizedMaximum,
     droppedMcpServers,
+    browserWorkingSetActive,
+    materializedToolNames,
   };
 }
 
@@ -62,14 +118,22 @@ export function parseGatewayToolArrayMaximum(errorPayload: unknown): number | nu
   return Number.isSafeInteger(maximum) && maximum > 0 ? maximum : null;
 }
 
-function noBudgetResult(payload: unknown, maximumTools: number, toolCount = 0): ToolBudgetResult {
+function noBudgetResult(
+  payload: unknown,
+  maximumTools: number,
+  toolCount = 0,
+  browserWorkingSetActive = false,
+  materializedToolNames: string[] = [],
+): ToolBudgetResult {
   return {
     payload,
-    applied: false,
+    applied: materializedToolNames.length > 0,
     originalToolCount: toolCount,
     retainedToolCount: toolCount,
     maximumTools: normalizeMaximumTools(maximumTools),
     droppedMcpServers: [],
+    browserWorkingSetActive,
+    materializedToolNames,
   };
 }
 
@@ -82,6 +146,7 @@ function scoreTool(
   usedToolNames: ReadonlySet<string>,
   latestUserText: string,
   promptTerms: readonly string[],
+  browserWorkingSetActive: boolean,
 ): number {
   if (!isRecord(tool)) {
     // 无法识别的 Provider 内置工具不能被随意裁掉。
@@ -102,6 +167,9 @@ function scoreTool(
   }
   if (TOOL_SEARCH_NAMES.has(normalizedName)) {
     score += 850_000;
+  }
+  if (browserWorkingSetActive && BROWSER_WORKING_SET_TOOL_NAME_SET.has(normalizedName)) {
+    score += BROWSER_WORKING_SET_SCORE;
   }
   if (!mcpServer) {
     // Claude Code 内置工具是新任务的基础能力；外部 MCP 工具按相关性竞争
@@ -130,6 +198,41 @@ function scoreTool(
   }
 
   return score;
+}
+
+function hasBrowserWorkingSetActivity(usedToolNames: ReadonlySet<string>): boolean {
+  for (const toolName of usedToolNames) {
+    if (toolName.startsWith(BROWSER_TOOL_PREFIX)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function materializeWorkingSetTools(tools: readonly unknown[]): {
+  tools: readonly unknown[];
+  materializedToolNames: string[];
+} {
+  const materializedToolNames: string[] = [];
+  let changed = false;
+  const nextTools = tools.map((tool) => {
+    if (!isRecord(tool)) {
+      return tool;
+    }
+
+    const toolName = stringValue(tool.name).toLowerCase();
+    if (!BROWSER_WORKING_SET_TOOL_NAME_SET.has(toolName) || !("defer_loading" in tool)) {
+      return tool;
+    }
+
+    const nextTool = { ...tool };
+    delete nextTool.defer_loading;
+    materializedToolNames.push(toolName);
+    changed = true;
+    return nextTool;
+  });
+
+  return { tools: changed ? nextTools : tools, materializedToolNames };
 }
 
 function extractLatestUserText(messages: unknown): string {

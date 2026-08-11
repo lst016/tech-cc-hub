@@ -958,6 +958,7 @@ const CollapsibleText = ({
   larkMentionTone = "rich-text",
   referenceSourceRole = "assistant",
   referenceSourceLabel = "聊天选区",
+  sourceRoot,
   referenceCapturedAt,
 }: {
   text: string;
@@ -969,6 +970,7 @@ const CollapsibleText = ({
   larkMentionTone?: LarkMentionTone;
   referenceSourceRole?: "user" | "assistant" | "tool" | "system";
   referenceSourceLabel?: string;
+  sourceRoot?: string;
   referenceCapturedAt?: number;
 }) => {
   const [expanded, setExpanded] = useState(defaultExpanded);
@@ -1288,7 +1290,7 @@ const CollapsibleText = ({
         document.body,
       )}
       {renderMarkdown ? (
-        <MDContent text={visibleText} larkMentionTone={larkMentionTone} />
+        <MDContent text={visibleText} sourceRoot={sourceRoot} larkMentionTone={larkMentionTone} />
       ) : (
         <pre className="m-0 max-w-full whitespace-pre-wrap break-words font-mono text-[11px] leading-[1.55] [overflow-wrap:anywhere]">{visibleText}</pre>
       )}
@@ -1680,6 +1682,7 @@ const AssistantTextCard = ({
   tone = "normal",
   forkTarget,
   presentation = "default",
+  workspace,
   timestamp,
 }: {
   title: string;
@@ -1688,6 +1691,7 @@ const AssistantTextCard = ({
   tone?: "normal" | "thinking";
   forkTarget?: ForkAssistantMessageDetail;
   presentation?: "default" | "agent";
+  workspace?: string;
   timestamp?: string;
 }) => {
   const [expanded, setExpanded] = useState(tone !== "thinking");
@@ -1743,6 +1747,7 @@ const AssistantTextCard = ({
             defaultExpanded
             referenceSourceRole="assistant"
             referenceSourceLabel={title}
+            sourceRoot={workspace}
           />
         </div>
       ) : null;
@@ -1763,6 +1768,7 @@ const AssistantTextCard = ({
             defaultExpanded
             referenceSourceRole="assistant"
             referenceSourceLabel={title}
+            sourceRoot={workspace}
           />
         </div>
       ) : null
@@ -1806,6 +1812,7 @@ const AssistantTextCard = ({
               renderMarkdown={isMarkdown(text)}
               referenceSourceRole="assistant"
               referenceSourceLabel={title}
+              sourceRoot={workspace}
             />
           </div>
         )}
@@ -1845,6 +1852,7 @@ const AssistantTextCard = ({
               defaultExpanded
               referenceSourceRole="assistant"
               referenceSourceLabel={title}
+              sourceRoot={workspace}
             />
           )}
         </div>
@@ -2773,9 +2781,11 @@ function MessageCardBase({
   onPermissionResult,
   onReviseUserPrompt,
   presentation = "default",
+  workspace,
 }: {
   message: StreamMessage;
   sessionId?: string;
+  workspace?: string;
   isLast?: boolean;
   isRunning?: boolean;
   permissionRequest?: PermissionRequest;
@@ -2894,6 +2904,7 @@ function MessageCardBase({
                 title="思考"
                 text={content.thinking}
                 tone="thinking"
+                workspace={workspace}
                 showIndicator={isLastContent && showIndicator}
                 presentation={presentation}
               />
@@ -2908,6 +2919,7 @@ function MessageCardBase({
                 showIndicator={isLastContent && showIndicator}
                 forkTarget={forkTarget}
                 presentation={presentation}
+                workspace={workspace}
                 timestamp={sdkMessage.timestamp}
               />
             );

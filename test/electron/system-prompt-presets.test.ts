@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 
 import {
   buildBrowserWorkbenchPromptAppend,
+  buildBuiltinMcpCapabilityCatalogPromptAppend,
   buildClaudeCodeCompatFeaturePromptAppend,
   buildClaudeCode2139FeaturePromptAppend,
   buildConnectorPromptAppend,
@@ -44,6 +45,11 @@ test("browser prompt encourages fetch log capture for API evidence", () => {
   assert.match(prompt, /browser_fetch_logs/);
   assert.match(prompt, /browser_http_request/);
   assert.match(prompt, /API request\/response evidence/);
+  assert.match(prompt, /Evidence hierarchy rule/);
+  assert.match(prompt, /successful browser_click_element/);
+  assert.match(prompt, /design_capture_current_view\/design_inspect_image/);
+  assert.match(prompt, /BrowserView login rule/);
+  assert.match(prompt, /do not share a login session by default/);
   assert.match(prompt, /Save\/display mismatch rule/);
   assert.match(prompt, /responseJsonFields/);
   assert.match(prompt, /browser_extract_canvas/);
@@ -66,6 +72,22 @@ test("tool optimization prompt keeps tool calls sparse, batched, and bounded", (
   assert.match(prompt, /MCP calls are direct tool calls/);
   assert.match(prompt, /never.*MCP tool.*Bash/i);
   assert.match(prompt, /ToolSearch once/);
+});
+
+test("built-in MCP inventory prompt routes catalog questions to the authoritative tool", () => {
+  const prompt = buildBuiltinMcpCapabilityCatalogPromptAppend();
+
+  assert.match(prompt, /mcp__tech-cc-hub-capability-catalog__list_builtin_capabilities/);
+  assert.match(prompt, /MUST call/);
+  assert.match(prompt, /Do not use ToolSearch/i);
+  assert.match(prompt, /claude mcp list/i);
+  assert.match(prompt, /inventory question/i);
+
+  const runnerSource = readFileSync("src/electron/libs/runner/runner.ts", "utf8");
+  assert.match(runnerSource, /buildBuiltinMcpCapabilityCatalogPromptAppend\(\)/);
+
+  const mcpRuntimeSource = readFileSync("src/electron/libs/runner/runner-mcp-runtime.ts", "utf8");
+  assert.match(mcpRuntimeSource, /withAlwaysEnabledBuiltinMcpServers/);
 });
 
 test("connector prompt teaches the OpenConnector inventory, inspect, and action flow", () => {

@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  remapSnapshotWorkspacePaths,
   resolveProductionUserDataDir,
   snapshotProductionUserData,
 } from "./dev-production-snapshot.mjs";
@@ -68,6 +69,8 @@ const sharedApiConfigDir = path.resolve(
 );
 const productionUserDataDir = resolveProductionUserDataDir();
 const shouldRefreshProductionSnapshot = process.env.TECH_CC_HUB_DEV_SNAPSHOT_PRODUCTION_DATA !== "0";
+// 原生 SQLite 模块不可用时，允许复用已有快照而不触发数据库路径修复。
+const shouldRemapSnapshotWorkspacePaths = process.env.TECH_CC_HUB_DEV_REMAP_SNAPSHOT_WORKSPACE_PATHS !== "0";
 const ports = {
   renderer: readPort("TECH_CC_HUB_DEV_PORT", 4183),
   bridge: readPort("TECH_CC_HUB_DEV_BACKEND_BRIDGE_PORT", 4327),
@@ -92,6 +95,13 @@ const snapshot = shouldRefreshProductionSnapshot
     })
   : null;
 if (!snapshot) mkdirSync(userDataDir, { recursive: true });
+if (!snapshot && shouldRemapSnapshotWorkspacePaths) {
+  remapSnapshotWorkspacePaths({
+    snapshotDir: userDataDir,
+    sourceDir: productionUserDataDir,
+    destinationDir: userDataDir,
+  });
+}
 
 const sharedLocalState = path.join(sharedApiConfigDir, "Local State");
 const isolatedLocalState = path.join(sessionDataDir, "Local State");

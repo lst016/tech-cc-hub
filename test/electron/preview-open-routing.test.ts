@@ -68,7 +68,18 @@ test("turn-level changed-file cards stay separate from collapsed process details
   assert.doesNotMatch(processGroupBody, /buildProcessChangedFiles\(messages, workspace\)/);
 });
 
-test("main and shared transcripts append the same turn-level file-change entries", () => {
+test("Markdown source links inherit the chat workspace before dispatching a preview-open request", () => {
+  const eventCardSource = readFileSync("src/ui/components/EventCard.tsx", "utf8");
+  const transcriptSource = readFileSync("src/ui/components/chat/ChatTranscript.tsx", "utf8");
+
+  assert.match(transcriptSource, /<MessageCard[\s\S]{0,180}workspace=\{workspace\}/);
+  assert.match(eventCardSource, /function MessageCardBase\(\{[\s\S]{0,400}workspace,/);
+  assert.match(eventCardSource, /<AssistantTextCard[\s\S]{0,600}workspace=\{workspace\}/);
+  assert.match(eventCardSource, /<CollapsibleText[\s\S]{0,300}sourceRoot=\{workspace\}/);
+  assert.match(eventCardSource, /<MDContent text=\{visibleText\} sourceRoot=\{sourceRoot\}/);
+});
+
+
   const appSource = readFileSync("src/ui/App.tsx", "utf8");
   const transcriptSource = readFileSync("src/ui/components/chat/ChatTranscript.tsx", "utf8");
 

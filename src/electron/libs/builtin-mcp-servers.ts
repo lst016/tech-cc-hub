@@ -16,6 +16,7 @@ import { IMAGE_GENERATION_TOOL_NAMES, getImageGenerationMcpServer } from "./mcp-
 import { WOO_TOOL_NAMES, getWooMcpServer } from "./mcp-tools/woo/index.js";
 import { DBMANAGE_TOOL_NAMES, getDbmanageMcpServer } from "./mcp-tools/dbmanage.js";
 import { LOGIN_STATE_TOOL_NAMES, getLoginStateMcpServer } from "./mcp-tools/login-state.js";
+import { CAPABILITY_CATALOG_TOOL_NAMES, getCapabilityCatalogMcpServer } from "./mcp-tools/capability-catalog.js";
 
 type BuiltinMcpFactoryContext = {
   sessionId: string;
@@ -28,6 +29,7 @@ type BuiltinMcpFactory = (context: BuiltinMcpFactoryContext) => McpSdkServerConf
 // Agent SDK MCP server instances are connection-scoped. Factories must return
 // fresh instances for each run; shared state belongs in the tool host modules.
 export const BUILTIN_MCP_SERVER_FACTORIES: Record<BuiltinMcpServerName, BuiltinMcpFactory> = {
+  "tech-cc-hub-capability-catalog": () => getCapabilityCatalogMcpServer(),
   "tech-cc-hub-browser": ({ sessionId }) => getBrowserMcpServer(sessionId),
   "tech-cc-hub-admin": () => getAdminMcpServer(),
   "tech-cc-hub-design": ({ sessionId }) => getDesignMcpServer(sessionId),
@@ -43,6 +45,7 @@ export const BUILTIN_MCP_SERVER_FACTORIES: Record<BuiltinMcpServerName, BuiltinM
 };
 
 export const BUILTIN_MCP_TOOL_NAMES: Record<BuiltinMcpServerName, readonly string[]> = {
+  "tech-cc-hub-capability-catalog": CAPABILITY_CATALOG_TOOL_NAMES,
   "tech-cc-hub-browser": BROWSER_TOOL_NAMES,
   "tech-cc-hub-admin": ADMIN_TOOL_NAMES,
   "tech-cc-hub-design": DESIGN_TOOL_NAMES,

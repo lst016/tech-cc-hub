@@ -312,6 +312,8 @@ const DEFAULT_QA_ASSISTANT_MARKDOWN = [
   "刷新页面后转人工次数应该正常显示数值了。",
 ].join("\n");
 
+const SESSION_STARTUP_RETRY_DELAY_MS = 800;
+
 function App() {
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
@@ -1084,32 +1086,43 @@ function App() {
   }, [activeSessionId, workspacePlugins]);
 
   useEffect(() => {
-    if (!connected) return;
     let cancelled = false;
+    let retryTimer: number | undefined;
+    const invokeSessionList = (window.electron as {
+      invoke: (channel: string, ...args: unknown[]) => Promise<{ sessions: unknown[]; archived: boolean }>;
+    }).invoke;
 
-    const loadSessionsDirectly = () => {
-      void (window.electron as typeof window.electron & {
-        invoke: (channel: string, ...args: unknown[]) => Promise<{ sessions: unknown[]; archived: boolean }>;
-      }).invoke("sessions:list", { limit: 80 })
+    const loadSessionsDirectly = (allowEmptyRetry = true) => {
+      void invokeSessionList("sessions:list", { limit: 80 })
         .then((payload) => {
           if (cancelled) return;
+          if (!Array.isArray(payload.sessions)) {
+            throw new Error("Session list IPC returned an invalid payload.");
+          }
           handleServerEvent({
             type: "session.list",
             payload,
           } as ServerEvent);
+          if (allowEmptyRetry && payload.sessions.length === 0) {
+            retryTimer = window.setTimeout(() => {
+              if (!cancelled) loadSessionsDirectly(false);
+            }, SESSION_STARTUP_RETRY_DELAY_MS);
+          }
         })
         .catch((error) => {
           console.error("Failed to invoke session list:", error);
         });
     };
 
+    const handleDevBridgeReady = () => loadSessionsDirectly();
     loadSessionsDirectly();
-    window.addEventListener(DEV_BRIDGE_READY_EVENT, loadSessionsDirectly);
+    window.addEventListener(DEV_BRIDGE_READY_EVENT, handleDevBridgeReady);
     return () => {
       cancelled = true;
-      window.removeEventListener(DEV_BRIDGE_READY_EVENT, loadSessionsDirectly);
+      if (retryTimer !== undefined) window.clearTimeout(retryTimer);
+      window.removeEventListener(DEV_BRIDGE_READY_EVENT, handleDevBridgeReady);
     };
-  }, [connected, handleServerEvent]);
+  }, [handleServerEvent]);
 
   useEffect(() => {
     if (!activeSessionId || !connected) return;
@@ -2231,12 +2244,18 @@ function App() {
                   )}
 
                   {renderEntries.length === 0 ? (
-                    <div className="flex flex-col items-center justify-center py-24 text-center">
-                      <div className="rounded-full border border-black/6 bg-[#f4f7fb] px-4 py-1 text-[11px] font-semibold tracking-[0.16em] text-muted">
-                        CHAT FIRST
+                    <div className="flex min-h-[440px] flex-col items-center justify-center px-5 py-16 text-center sm:min-h-[500px]">
+                      <img
+                        src="/chat-start-robot.png"
+                        alt="正在准备交流的机器人插画"
+                        className="h-40 w-40 object-contain drop-shadow-[0_16px_22px_rgba(22,24,29,0.14)] sm:h-48 sm:w-48"
+                      />
+                      <div className="mt-5 text-[28px] font-semibold tracking-[-0.03em] text-ink-800 sm:text-[32px]">
+                        想聊点什么？
                       </div>
-                      <div className="mt-5 text-2xl font-semibold text-ink-800">直接开始聊天</div>
-                      <p className="mt-3 max-w-md text-sm leading-7 text-muted">在下方输入需求就会自动开启新会话；只有需要切换工作目录时，再去左侧新建。</p>
+                      <p className="mt-3 max-w-[30rem] text-sm leading-7 text-muted sm:text-[15px]">
+                        把问题、任务或灵感发到下方，我会在当前工作区和你一起把它推进下去。
+                      </p>
                     </div>
                   ) : (
                     renderEntries.map((entry, idx) => {

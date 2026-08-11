@@ -115,6 +115,7 @@ test("resolves existing channel logs once and reuses the persisted label cache",
   });
   const channelsRoot = join(tempRoot, "channels");
   const workspaceRoot = join(channelsRoot, "lark", "oc_cached");
+  const staleSnapshotWorkspaceRoot = join(tempRoot, "production", "channels", "lark", "oc_cached");
   const channelMetadataRoot = join(workspaceRoot, ".channel");
   mkdirSync(channelMetadataRoot, { recursive: true });
   writeFileSync(join(channelMetadataRoot, "messages.jsonl"), `${JSON.stringify({
@@ -149,6 +150,15 @@ test("resolves existing channel logs once and reuses the persisted label cache",
 
   assert.deepEqual(first, { [workspaceRoot]: "飞书-缓存联系人" });
   assert.deepEqual(second, first);
+  assert.equal(resolutionCount, 1);
+  const fromStaleSnapshot = await resolveChannelWorkspaceDisplayNames([staleSnapshotWorkspaceRoot], channelsRoot, {
+    now: () => 3_000,
+    resolveLarkLabel: async () => {
+      resolutionCount += 1;
+      return "飞书-不应读取旧路径";
+    },
+  });
+  assert.deepEqual(fromStaleSnapshot, { [staleSnapshotWorkspaceRoot]: "飞书-缓存联系人" });
   assert.equal(resolutionCount, 1);
   assert.deepEqual(JSON.parse(readFileSync(join(channelMetadataRoot, "workspace-label.json"), "utf8")), {
     label: "飞书-缓存联系人",

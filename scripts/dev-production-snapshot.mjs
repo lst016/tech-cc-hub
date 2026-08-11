@@ -28,6 +28,12 @@ const EPHEMERAL_DIRECTORIES = new Set([
   "Network",
 ]);
 const EPHEMERAL_FILES = new Set(["SingletonCookie", "SingletonLock", "SingletonSocket"]);
+const SNAPSHOT_PATH_COLUMNS = [
+  ["sessions", "cwd"],
+  ["project_profiles", "cwd"],
+  ["channel_workspace_routes", "workspace_root"],
+  ["channel_session_routes", "workspace_root"],
+];
 
 function resolveDirectory(value) {
   return path.resolve(value);
@@ -106,6 +112,63 @@ async function backupSqliteDatabase(sourcePath, destinationPath) {
   }
 }
 
+function remapSnapshotPath(value, sourceDir, destinationDir) {
+  if (typeof value !== "string" || !path.isAbsolute(value)) return undefined;
+  const relativePath = path.relative(sourceDir, value);
+  if (
+    relativePath === ".."
+    || relativePath.startsWith(`..${path.sep}`)
+    || path.isAbsolute(relativePath)
+  ) {
+    return undefined;
+  }
+  return relativePath ? path.join(destinationDir, relativePath) : destinationDir;
+}
+
+function hasColumn(database, table, column) {
+  return database
+    .prepare(`pragma table_info(${table})`)
+    .all()
+    .some((entry) => entry.name === column);
+}
+
+export function remapSnapshotWorkspacePaths({ snapshotDir, sourceDir, destinationDir }) {
+  const sessionDatabasePath = path.join(snapshotDir, "sessions.db");
+  if (!existsSync(sessionDatabasePath)) return;
+
+  const database = new Database(sessionDatabasePath);
+  try {
+    const updates = SNAPSHOT_PATH_COLUMNS
+      .filter(([table, column]) => hasColumn(database, table, column))
+      .flatMap(([table, column]) => {
+        const rows = database
+          .prepare(`select rowid, ${column} as value from ${table} where typeof(${column}) = 'text'`)
+          .all();
+        return rows.flatMap((row) => {
+          const remapped = remapSnapshotPath(row.value, sourceDir, destinationDir);
+          return remapped && remapped !== row.value
+            ? [{ table, column, rowid: row.rowid, value: remapped }]
+            : [];
+        });
+      });
+    const statements = new Map();
+    const updateAll = database.transaction(() => {
+      for (const update of updates) {
+        const key = `${update.table}.${update.column}`;
+        let statement = statements.get(key);
+        if (!statement) {
+          statement = database.prepare(`update ${update.table} set ${update.column} = ? where rowid = ?`);
+          statements.set(key, statement);
+        }
+        statement.run(update.value, update.rowid);
+      }
+    });
+    updateAll();
+  } finally {
+    database.close();
+  }
+}
+
 export function resolveProductionUserDataDir({
   appDataDir = process.env.APPDATA || tmpdir(),
   override = process.env.TECH_CC_HUB_PRODUCTION_USER_DATA_DIR,
@@ -143,6 +206,11 @@ export async function snapshotProductionUserData({ sourceDir, destinationDir }) 
       const relativePath = path.relative(source, databasePath);
       await backupSqliteDatabase(databasePath, path.join(temporaryDestination, relativePath));
     }
+    remapSnapshotWorkspacePaths({
+      snapshotDir: temporaryDestination,
+      sourceDir: source,
+      destinationDir: destination,
+    });
 
     rmSync(destination, { recursive: true, force: true });
     renameSync(temporaryDestination, destination);

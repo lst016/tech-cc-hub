@@ -624,16 +624,21 @@ function buildClaudeCodeSettingsEnv(config: ApiConfig, modelName: string | undef
     config.smallModel?.trim() || config.analysisModel?.trim() || selectedModel,
     selectedModel,
   );
+  const useAnthropicCompatProxy = shouldUseAnthropicCompatProxy(config);
   const anthropicAuthToken = config.provider === "codex" ? "codex-oauth" : config.apiKey;
   const anthropicBaseURL = config.provider === "codex"
     ? getCodexAnthropicProxyBaseURL(config.id)
-    : shouldUseAnthropicCompatProxy(config)
+    : useAnthropicCompatProxy
       ? getAnthropicCompatProxyBaseURL(config.id)
     : normalizeAnthropicBaseUrlForClaudeCode(config.baseURL);
 
   return {
     ANTHROPIC_AUTH_TOKEN: anthropicAuthToken,
     ANTHROPIC_BASE_URL: anthropicBaseURL,
+    // Claude Code disables Tool Search for non-first-party base URLs unless
+    // explicitly enabled. The compatibility proxy preserves the beta header
+    // and deferred-tool payload required by the native SDK implementation.
+    ...(useAnthropicCompatProxy ? { ENABLE_TOOL_SEARCH: "true" } : {}),
     ...buildClaudeCodeModelEnv(selectedModel, expertModel, smallModel),
     ...buildClaudeCodeNonEssentialTrafficEnv(),
     ...buildClaudeCodeAttributionHeaderEnv(anthropicBaseURL),

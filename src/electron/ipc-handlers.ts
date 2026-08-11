@@ -15,8 +15,9 @@ import { normalizeReleasePermissionMode } from "../shared/runtime-permissions.js
 import { createInitialSessionWorkflowState, parseWorkflowMarkdown } from "../shared/workflow-markdown.js";
 import {
   buildNextBuiltinMcpServerEnabledConfig,
+  isAlwaysEnabledBuiltinMcpServerName,
   isBuiltinMcpServerName,
-  listBuiltinMcpServerInfos,
+  listConfigurableBuiltinMcpServerInfos,
   resolveEnabledBuiltinMcpServerNames,
 } from "../shared/builtin-mcp-registry.js";
 import {
@@ -2983,7 +2984,7 @@ export async function handleClientEvent(event: ClientEvent, context: ClientEvent
   if (event.type === "mcp.list") {
     const config = loadGlobalRuntimeConfig();
 
-    const builtin = listBuiltinMcpServerInfos(resolveEnabledBuiltinMcpServerNames(config));
+    const builtin = listConfigurableBuiltinMcpServerInfos(resolveEnabledBuiltinMcpServerNames(config));
     const external = listExternalMcpServerInfos(config);
 
     emit({ type: "mcp.list", payload: { builtin, external } });
@@ -2996,6 +2997,10 @@ export async function handleClientEvent(event: ClientEvent, context: ClientEvent
       emit({ type: "runner.error", payload: { message: `Unknown built-in MCP server: ${String(serverName)}` } });
       return;
     }
+    if (isAlwaysEnabledBuiltinMcpServerName(serverName)) {
+      emit({ type: "runner.error", payload: { message: `Built-in MCP server is managed internally: ${serverName}` } });
+      return;
+    }
 
     const nextConfig = buildNextBuiltinMcpServerEnabledConfig(
       loadGlobalRuntimeConfig(),
@@ -3004,7 +3009,7 @@ export async function handleClientEvent(event: ClientEvent, context: ClientEvent
     );
     saveGlobalRuntimeConfig(nextConfig);
 
-    const builtin = listBuiltinMcpServerInfos(resolveEnabledBuiltinMcpServerNames(nextConfig));
+    const builtin = listConfigurableBuiltinMcpServerInfos(resolveEnabledBuiltinMcpServerNames(nextConfig));
     const external = listExternalMcpServerInfos(nextConfig);
     emit({ type: "mcp.list", payload: { builtin, external } });
     return;
