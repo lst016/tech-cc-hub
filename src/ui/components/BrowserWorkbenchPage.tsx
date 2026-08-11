@@ -1,7 +1,7 @@
 ﻿import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { DEV_BROWSER_PREVIEW_FLAG, getDevElectronRuntimeSource } from "../dev-electron-shim";
 import { ADD_PROMPT_ATTACHMENT_EVENT, PROMPT_FOCUS_EVENT, type AddPromptAttachmentDetail } from "../events";
-import { useAppStore } from "../store/useAppStore";
+import { type BrowserWorkbenchAnnotationTool, useAppStore } from "../store/useAppStore";
 import { hasRenderableBrowserWorkbenchBounds, shouldAttachBrowserWorkbench } from "../utils/browser-workbench-visibility";
 import { formatIpcInvokeError } from "../utils/ipc-error";
 import { normalizeWorkbenchUrl } from "../utils/workbench-url";
@@ -14,8 +14,6 @@ type BrowserWorkbenchPageProps = {
   closeRequestVersion?: number;
   openRequestVersion?: number;
 };
-
-type AnnotationTool = "screenshot" | "page";
 
 const defaultBrowserState: BrowserWorkbenchState = {
   url: "",
@@ -364,6 +362,7 @@ export function BrowserWorkbenchPage({
   const setSessionBrowserUrl = useAppStore((store) => store.setBrowserWorkbenchUrl);
   const setSessionBrowserHasTab = useAppStore((store) => store.setBrowserWorkbenchHasTab);
   const setSessionBrowserAnnotations = useAppStore((store) => store.setBrowserWorkbenchAnnotations);
+  const setSessionBrowserAnnotationTool = useAppStore((store) => store.setBrowserWorkbenchAnnotationTool);
   const [url, setUrl] = useState(() => normalizeWorkbenchUrl(sessionBrowserState?.url || initialUrl) ?? sessionBrowserState?.url ?? initialUrl);
   const [state, setState] = useState<BrowserWorkbenchState>(defaultBrowserState);
   const [annotations, setAnnotations] = useState<BrowserWorkbenchAnnotation[]>(() => sessionBrowserState?.annotations ?? []);
@@ -375,7 +374,8 @@ export function BrowserWorkbenchPage({
   const [isEditingUrl, setIsEditingUrl] = useState(false);
   const canUseBrowserView = hasBrowserRuntime && !isPreviewRuntime;
   const [isDevToolsOpen, setIsDevToolsOpen] = useState(false);
-  const [annotationTool, setAnnotationTool] = useState<AnnotationTool | null>(null);
+  const [annotationTool, setAnnotationTool] = useState<BrowserWorkbenchAnnotationTool>(() => sessionBrowserState?.annotationTool ?? null);
+  const annotationToolRef = useRef<BrowserWorkbenchAnnotationTool>(sessionBrowserState?.annotationTool ?? null);
   const [recordingState, setRecordingState] = useState<BrowserWorkbenchRecordingStatus>({ recording: false, actionCount: 0 });
   const showBrowserChrome = hasBrowserTab || active;
   const currentBrowserUrl = state.url || url;
@@ -402,6 +402,15 @@ export function BrowserWorkbenchPage({
   const persistAnnotations = useCallback((nextAnnotations: BrowserWorkbenchAnnotation[]) => {
     if (sessionId) setSessionBrowserAnnotations(sessionId, nextAnnotations);
   }, [sessionId, setSessionBrowserAnnotations]);
+
+  const persistAnnotationTool = useCallback((nextTool: BrowserWorkbenchAnnotationTool) => {
+    if (sessionId) setSessionBrowserAnnotationTool(sessionId, nextTool);
+  }, [sessionId, setSessionBrowserAnnotationTool]);
+
+  const updateAnnotationTool = useCallback((nextTool: BrowserWorkbenchAnnotationTool) => {
+    annotationToolRef.current = nextTool;
+    setAnnotationTool(nextTool);
+  }, []);
 
   const rememberLocalTarget = useCallback((targetUrl: string) => {
     if (rememberRecentLocalBrowserTarget(workspaceKey, targetUrl)) {
@@ -529,15 +538,15 @@ export function BrowserWorkbenchPage({
     sessionIdRef.current = sessionId;
     setAnnotations(sessionBrowserState?.annotations ?? []);
     setHasBrowserTab(sessionBrowserState?.hasBrowserTab ?? Boolean(sessionBrowserState?.url || initialUrl));
+    updateAnnotationTool(sessionBrowserState?.annotationTool ?? null);
     if (sessionChanged) {
       const nextUrl = normalizeWorkbenchUrl(sessionBrowserState?.url || initialUrl) ?? sessionBrowserState?.url ?? initialUrl;
       setState(defaultBrowserState);
       setUrlEditing(false);
       setUrl(nextUrl);
       hasOpenedRef.current = false;
-      setAnnotationTool(null);
     }
-  }, [initialUrl, sessionBrowserState?.annotations, sessionBrowserState?.hasBrowserTab, sessionBrowserState?.url, sessionId, setUrlEditing]);
+  }, [initialUrl, sessionBrowserState?.annotationTool, sessionBrowserState?.annotations, sessionBrowserState?.hasBrowserTab, sessionBrowserState?.url, sessionId, setUrlEditing, updateAnnotationTool]);
 
   useEffect(() => {
     if (openRequestVersionRef.current !== openRequestVersion) {
@@ -592,7 +601,13 @@ export function BrowserWorkbenchPage({
           setStatusText(`页面打开失败：${event.payload.error}`);
         }
         if (!event.payload.annotationMode) {
-          setAnnotationTool(null);
+          updateAnnotationTool(null);
+          persistAnnotationTool(null);
+        } else if (!annotationToolRef.current) {
+          // MCP can enable the shared BrowserView mode directly. It is the
+          // page annotation mode unless the UI has already selected a tool.
+          updateAnnotationTool("page");
+          persistAnnotationTool("page");
         }
         if (event.payload.url) {
           if (isPendingTarget) {
@@ -638,7 +653,7 @@ export function BrowserWorkbenchPage({
     });
 
     return unsubscribe;
-  }, [persistAnnotations, persistUrl, rememberLocalTarget, sessionId]);
+  }, [persistAnnotationTool, persistAnnotations, persistUrl, rememberLocalTarget, sessionId, updateAnnotationTool]);
 
   useEffect(() => {
     if (!hasBrowserRuntime || isPreviewRuntime) return;
@@ -821,7 +836,8 @@ export function BrowserWorkbenchPage({
     if (state.annotationMode && annotationTool === "screenshot") {
       const nextState = await window.electron.setBrowserWorkbenchAnnotationMode(false, sessionId ?? undefined);
       setState(nextState);
-      setAnnotationTool(null);
+      updateAnnotationTool(null);
+      persistAnnotationTool(null);
       setStatusText("截图标注模式已关闭");
       return;
     }
@@ -829,7 +845,8 @@ export function BrowserWorkbenchPage({
     if (result.success && result.dataUrl) {
       const nextState = await window.electron.setBrowserWorkbenchAnnotationMode(true, sessionId ?? undefined);
       setState(nextState);
-      setAnnotationTool("screenshot");
+      updateAnnotationTool("screenshot");
+      persistAnnotationTool("screenshot");
       setStatusText("截图标注模式已开启，点击页面位置添加批注");
     } else {
       setStatusText(result.error || "截图标注失败");
@@ -845,10 +862,15 @@ export function BrowserWorkbenchPage({
       setStatusText("Codex 内置浏览器不能嵌套 Electron BrowserView 标注");
       return;
     }
-    const nextEnabled = !(state.annotationMode && annotationTool === "page");
+    // Older mounted sessions may have an enabled manager state without a saved
+    // tool. Treat that legacy state as page annotation so the next click turns
+    // it off rather than silently enabling it again.
+    const pageAnnotationEnabled = state.annotationMode && annotationTool !== "screenshot";
+    const nextEnabled = !pageAnnotationEnabled;
     const nextState = await window.electron.setBrowserWorkbenchAnnotationMode(nextEnabled, sessionId ?? undefined);
     setState(nextState);
-    setAnnotationTool(nextEnabled ? "page" : null);
+    updateAnnotationTool(nextEnabled ? "page" : null);
+    persistAnnotationTool(nextEnabled ? "page" : null);
     setStatusText(nextEnabled ? "标注模式已开启" : "标注模式已关闭");
   };
 
@@ -864,14 +886,15 @@ export function BrowserWorkbenchPage({
     setAnnotations([]);
     persistAnnotations([]);
     setIsDevToolsOpen(false);
-    setAnnotationTool(null);
+    updateAnnotationTool(null);
+    persistAnnotationTool(null);
     setRecordingState({ recording: false, actionCount: 0 });
     setStatusText("浏览器标签已关闭");
     if (hasBrowserRuntime) {
       await window.electron.closeBrowserWorkbenchDevTools(sessionId ?? undefined);
       await window.electron.closeBrowserWorkbench(sessionId ?? undefined);
     }
-  }, [hasBrowserRuntime, persistAnnotations, persistUrl, sessionId, setSessionBrowserHasTab, setUrlEditing]);
+  }, [hasBrowserRuntime, persistAnnotationTool, persistAnnotations, persistUrl, sessionId, setSessionBrowserHasTab, setUrlEditing, updateAnnotationTool]);
 
   useEffect(() => {
     if (closeRequestVersionRef.current === closeRequestVersion) return;

@@ -81,7 +81,10 @@ export type BrowserWorkbenchSessionState = {
   url?: string;
   hasBrowserTab: boolean;
   annotations: BrowserWorkbenchAnnotation[];
+  annotationTool?: BrowserWorkbenchAnnotationTool;
 };
+
+export type BrowserWorkbenchAnnotationTool = "screenshot" | "page" | null;
 
 export const CODE_REFERENCE_DRAFT_SESSION_ID = "__draft__";
 
@@ -162,6 +165,7 @@ interface AppState {
   setBrowserWorkbenchUrl: (sessionId: string, url: string) => void;
   setBrowserWorkbenchHasTab: (sessionId: string, hasBrowserTab: boolean) => void;
   setBrowserWorkbenchAnnotations: (sessionId: string, annotations: BrowserWorkbenchAnnotation[]) => void;
+  setBrowserWorkbenchAnnotationTool: (sessionId: string, annotationTool: BrowserWorkbenchAnnotationTool) => void;
   setPreviewExpandedPaths: (workspace: string, paths: string[]) => void;
   resetPreviewExpandedPaths: (workspace: string, rootPath?: string) => void;
   addCodeReference: (
@@ -530,9 +534,21 @@ export const useAppStore = create<AppState>((set, get) => ({
     browserWorkbenchBySessionId: {
       ...state.browserWorkbenchBySessionId,
       [sessionId]: {
+        ...state.browserWorkbenchBySessionId[sessionId],
         url: state.browserWorkbenchBySessionId[sessionId]?.url,
         annotations: state.browserWorkbenchBySessionId[sessionId]?.annotations ?? [],
         hasBrowserTab,
+      },
+    },
+  })),
+  setBrowserWorkbenchAnnotationTool: (sessionId, annotationTool) => set((state) => ({
+    browserWorkbenchBySessionId: {
+      ...state.browserWorkbenchBySessionId,
+      [sessionId]: {
+        ...state.browserWorkbenchBySessionId[sessionId],
+        hasBrowserTab: state.browserWorkbenchBySessionId[sessionId]?.hasBrowserTab ?? true,
+        annotations: state.browserWorkbenchBySessionId[sessionId]?.annotations ?? [],
+        annotationTool,
       },
     },
   })),

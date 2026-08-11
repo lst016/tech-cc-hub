@@ -38,6 +38,28 @@ test("an empty browser URL update preserves the closed-tab state", (t) => {
   });
 });
 
+test("browser annotation tool survives the session state updates used during remount", (t) => {
+  t.after(resetStore);
+  resetStore();
+
+  useAppStore.getState().setBrowserWorkbenchAnnotationTool(SESSION_ID, "page");
+  useAppStore.getState().setBrowserWorkbenchHasTab(SESSION_ID, true);
+  useAppStore.getState().setBrowserWorkbenchUrl(SESSION_ID, "https://example.com/path");
+  useAppStore.getState().setBrowserWorkbenchAnnotations(SESSION_ID, []);
+
+  assert.equal(useAppStore.getState().browserWorkbenchBySessionId[SESSION_ID]?.annotationTool, "page");
+});
+
+test("browser annotation mode restores its session tool and closes a legacy enabled page mode", () => {
+  const pageSource = readFileSync("src/ui/components/BrowserWorkbenchPage.tsx", "utf8");
+
+  assert.match(pageSource, /useState<BrowserWorkbenchAnnotationTool>\(\(\) => sessionBrowserState\?\.annotationTool \?\? null\)/);
+  assert.match(pageSource, /updateAnnotationTool\(sessionBrowserState\?\.annotationTool \?\? null\)/);
+  assert.match(pageSource, /else if \(!annotationToolRef\.current\) \{[\s\S]*?updateAnnotationTool\("page"\);[\s\S]*?persistAnnotationTool\("page"\);/);
+  assert.match(pageSource, /const pageAnnotationEnabled = state\.annotationMode && annotationTool !== "screenshot";/);
+  assert.match(pageSource, /const nextEnabled = !pageAnnotationEnabled;/);
+});
+
 test("external browser intents are consumed even while the address field was editing", () => {
   const appSource = readFileSync("src/ui/App.tsx", "utf8");
   const pageSource = readFileSync("src/ui/components/BrowserWorkbenchPage.tsx", "utf8");
