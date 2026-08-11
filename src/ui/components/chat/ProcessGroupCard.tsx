@@ -290,7 +290,7 @@ function CompactProcessDetails({ message }: { message: StreamMessage }) {
   const detail = getProcessEntryDetail(message);
 
   return (
-    <pre className="mb-1 ml-4 overflow-visible rounded-lg border border-black/5 bg-black/[0.025] px-2.5 py-2 text-[11px] leading-5 text-muted/80 [white-space:pre-wrap] [word-break:break-word]">
+    <pre className="mb-1 ml-4 overflow-visible rounded-lg border border-info/15 bg-info-light/20 px-2.5 py-2 text-[11px] leading-5 text-ink-600 [white-space:pre-wrap] [word-break:break-word]">
       {detail}
     </pre>
   );
@@ -311,7 +311,7 @@ function CompactProcessRow({
     <div id={`${messageIdPrefix}-message-${entry.originalIndex}`}>
       <button
         type="button"
-        className="flex max-w-full items-center gap-1.5 py-0.5 text-left text-[11px] leading-5 text-muted/58 transition hover:text-muted"
+        className="flex max-w-full items-center gap-1.5 py-0.5 text-left text-[11px] leading-5 text-muted transition hover:text-ink-700"
         onClick={() => setExpanded((value) => !value)}
       >
         <svg
@@ -325,8 +325,8 @@ function CompactProcessRow({
         >
           <path d="m9 6 6 6-6 6" />
         </svg>
-        <span className="h-1 w-1 shrink-0 rounded-full bg-muted/35" />
-        <span className="shrink-0 text-muted/70">{label}</span>
+        <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-info/60" />
+        <span className="shrink-0 font-medium text-ink-600">{label}</span>
         <span className="min-w-0 truncate">{summary}</span>
       </button>
       {expanded && <CompactProcessDetails message={entry.message} />}
@@ -554,14 +554,14 @@ const ProcessHistoryDisclosure = memo(function ProcessHistoryDisclosure({
     <button
       type="button"
       aria-expanded={expanded}
-      className="my-2 flex w-full max-w-full items-center gap-2 rounded-[12px] border border-[#dfe4ea] bg-white px-3 py-2 text-left text-xs leading-5 text-muted shadow-[0_1px_2px_rgba(30,38,52,0.04)] transition hover:border-[#d5dbe2] hover:bg-[#f8fafc] hover:text-ink-700"
+      className="my-2 flex w-full max-w-full items-center gap-2 rounded-[12px] border border-info/20 bg-info-light/25 px-3 py-2 text-left text-xs leading-5 text-muted shadow-[0_1px_2px_rgba(30,38,52,0.04)] transition hover:border-info/30 hover:bg-info-light/40 hover:text-ink-700"
       onClick={onToggle}
     >
       <ChevronRight
         className={`h-3.5 w-3.5 shrink-0 transition-transform ${expanded ? "rotate-90" : ""}`}
         aria-hidden="true"
       />
-      <span className="shrink-0 font-medium text-ink-700">过程记录</span>
+      <span className="shrink-0 font-medium text-ink-700">执行记录</span>
       <span className="min-w-0 truncate">{groupCount} 组 · {eventCount} 条事件</span>
       <span className="ml-auto shrink-0 font-medium text-ink-600">
         {expanded ? "收起过程组" : "展开过程组"}
@@ -599,17 +599,17 @@ const ProcessGroupCard = memo(function ProcessGroupCard({
           <button
             type="button"
             aria-expanded={expanded}
-            className="flex w-full max-w-full items-center gap-2 rounded-[12px] border border-[#e0e4e9] bg-[#f8fafc] px-3 py-2 text-left text-xs leading-5 text-muted transition hover:bg-[#f4f7f9] hover:text-ink-700"
+            className="flex w-full max-w-full items-center gap-2 rounded-[12px] border border-info/20 bg-info-light/20 px-3 py-2 text-left text-xs leading-5 text-muted transition hover:bg-info-light/35 hover:text-ink-700"
             onClick={() => setExpanded((value) => !value)}
           >
             <ChevronRight className={`h-3.5 w-3.5 shrink-0 transition-transform ${expanded ? "rotate-90" : ""}`} aria-hidden="true" />
-            <span className="shrink-0">过程明细</span>
+            <span className="shrink-0 font-semibold text-ink-700">执行明细</span>
             <span className="min-w-0 truncate">
               {messages.length} 条 · {summary}
             </span>
           </button>
           {expanded && (
-            <div className="ml-5 border-l border-[#e2e6eb] pl-3 pt-1">
+            <div className="ml-5 border-l-2 border-info/20 pl-3 pt-1">
               {visibleProcessMessages.map((entry, index) => (
                 <CompactProcessRow
                   key={`${entry.originalIndex}-${index}`}

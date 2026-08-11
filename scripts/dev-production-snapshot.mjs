@@ -1,4 +1,3 @@
-import Database from "better-sqlite3";
 import {
   closeSync,
   cpSync,
@@ -10,8 +9,19 @@ import {
   renameSync,
   rmSync,
 } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
+
+// better-sqlite3 需按 Electron ABI 编译；Node 启动脚本按需探测，失败时可跳过快照。
+const require = createRequire(import.meta.url);
+function loadSqliteDatabase() {
+  const Database = require("better-sqlite3");
+  // require 只加载 JS 包装；构造时才会 dlopen 原生模块。
+  const probe = new Database(":memory:");
+  probe.close();
+  return Database;
+}
 
 const SQLITE_HEADER = Buffer.from("SQLite format 3\0", "utf8");
 const EPHEMERAL_DIRECTORIES = new Set([
@@ -104,6 +114,7 @@ function listSqliteDatabases(directory) {
 
 async function backupSqliteDatabase(sourcePath, destinationPath) {
   mkdirSync(path.dirname(destinationPath), { recursive: true });
+  const Database = loadSqliteDatabase();
   const database = new Database(sourcePath, { readonly: true, fileMustExist: true });
   try {
     await database.backup(destinationPath);
@@ -136,6 +147,17 @@ export function remapSnapshotWorkspacePaths({ snapshotDir, sourceDir, destinatio
   const sessionDatabasePath = path.join(snapshotDir, "sessions.db");
   if (!existsSync(sessionDatabasePath)) return;
 
+  let Database;
+  try {
+    Database = loadSqliteDatabase();
+  } catch (error) {
+    console.warn(
+      `[dev:snapshot] better-sqlite3 unavailable in Node, skip workspace path remap: ${
+        error instanceof Error ? error.message : String(error)
+      }`,
+    );
+    return;
+  }
   const database = new Database(sessionDatabasePath);
   try {
     const updates = SNAPSHOT_PATH_COLUMNS
@@ -189,6 +211,18 @@ export async function snapshotProductionUserData({ sourceDir, destinationDir }) 
   if (!existsSync(source)) {
     mkdirSync(destination, { recursive: true });
     return { sourceExists: false, databaseCount: 0 };
+  }
+
+  try {
+    loadSqliteDatabase();
+  } catch (error) {
+    console.warn(
+      `[dev:snapshot] better-sqlite3 unavailable in Node, reuse existing snapshot: ${
+        error instanceof Error ? error.message : String(error)
+      }`,
+    );
+    mkdirSync(destination, { recursive: true });
+    return null;
   }
 
   const temporaryDestination = `${destination}.snapshot-${process.pid}-${Date.now()}`;

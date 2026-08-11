@@ -86,6 +86,7 @@ export function SidebarWorkspaceList({
             ? workspaceName.slice("飞书-".length)
             : workspaceName;
           const workspaceGroupExpanded = Boolean(expandedGroups[group.key]);
+          const hasActiveSession = group.sessions.some((session) => session.id === activeSessionId);
           const sessionListExpanded = Boolean(expandedSessionLists[group.key]);
           const hasSessionOverflow = group.sessions.length > WORKSPACE_SESSION_PREVIEW_LIMIT;
           const visibleSessions = sessionListExpanded || !hasSessionOverflow
@@ -98,7 +99,7 @@ export function SidebarWorkspaceList({
             >
               <div
                 data-session-workspace
-                className="group/workspace flex items-center justify-between gap-1 rounded-lg px-2.5 py-1.5 transition-colors hover:bg-[#e7e7e7]"
+                className={`group/workspace flex items-center justify-between gap-1 rounded-lg border px-2.5 py-1.5 transition-colors ${hasActiveSession ? "border-accent/20 bg-accent-subtle shadow-[inset_3px_0_0_var(--color-accent)]" : "border-transparent hover:border-black/5 hover:bg-surface-tertiary"}`}
                 onMouseEnter={(event) => onShowWorkspaceHoverCard(group, event.currentTarget)}
                 onMouseLeave={onHideWorkspaceHoverCard}
                 onFocus={(event) => onShowWorkspaceHoverCard(group, event.currentTarget)}
@@ -109,7 +110,10 @@ export function SidebarWorkspaceList({
                   className="min-w-0 flex-1 text-left"
                   onClick={() => onToggleWorkspaceGroup(group.key)}
                 >
-                  <div className="flex items-center gap-2 text-[13px] font-semibold text-ink-700">
+                  <div className="flex items-center gap-1.5 text-[13px] font-semibold text-ink-700">
+                    <svg viewBox="0 0 24 24" className={`h-3.5 w-3.5 shrink-0 text-ink-400 transition-transform ${workspaceGroupExpanded ? "rotate-90" : ""}`} fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                      <path d="m9 6 6 6-6 6" />
+                    </svg>
                     {isLarkWorkspace ? (
                       <img
                         data-lark-workspace-icon
@@ -225,7 +229,7 @@ export function SidebarWorkspaceList({
                       data-session-item
                       data-session-active={isActiveSession ? "true" : "false"}
                       data-session-status={unreadSessionStatus ?? session.status}
-                      className={`group/session relative cursor-pointer overflow-hidden rounded-lg px-2.5 py-1.5 text-left transition-colors ${isActiveSession ? "bg-[#dedede] text-ink-900" : "text-ink-700 hover:bg-[#e7e7e7]"}`}
+                      className={`group/session relative cursor-pointer overflow-hidden rounded-lg border px-2.5 py-1.5 text-left transition-colors ${isActiveSession ? "border-accent/25 bg-accent-subtle text-ink-900 shadow-[inset_3px_0_0_var(--color-accent)]" : "border-transparent text-ink-700 hover:border-black/5 hover:bg-surface-tertiary"}`}
                       onClick={() => onSelectSession(session.id)}
                       onKeyDown={(event) => {
                         if (event.key === "Enter" || event.key === " ") {
@@ -241,17 +245,17 @@ export function SidebarWorkspaceList({
                           {unreadSessionStatus ? (
                             <span
                               data-session-status-indicator
-                              className={`h-2.5 w-2.5 shrink-0 rounded-full shadow-[0_0_0_3px_rgba(210,106,61,0.12)] ${unreadSessionStatus === "error" ? "bg-error" : "bg-accent"}`}
+                              className={`h-2.5 w-2.5 shrink-0 rounded-full shadow-[0_0_0_3px_rgba(37,99,235,0.12)] ${unreadSessionStatus === "error" ? "bg-error" : "bg-success"}`}
                               title={unreadSessionStatus === "error" ? "执行失败，未查看" : "执行完成，未查看"}
                             />
                           ) : isRunningSession ? (
                             <span
                               data-session-status-indicator
-                              className="h-3 w-3 shrink-0 animate-spin rounded-full border-2 border-emerald-500/25 border-t-emerald-500"
+                              className="h-3 w-3 shrink-0 animate-spin rounded-full border-2 border-info/25 border-t-info"
                               title="正在聊天"
                             />
                           ) : (
-                            <span data-session-status-indicator className="h-2 w-2 shrink-0 rounded-full bg-black/10" />
+                            <span data-session-status-indicator className="h-2 w-2 shrink-0 rounded-full bg-ink-400" title="已暂停" />
                           )}
                           <div className={`min-w-0 flex-1 truncate text-[13px] ${isActiveSession ? "font-semibold text-ink-900" : "font-medium text-ink-700"}`}>
                             {getImageGenerationDisplayPromptFromSerialized(session.title)}

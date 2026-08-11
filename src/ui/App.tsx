@@ -105,10 +105,17 @@ const EMPTY_WORKSPACE_PLUGIN_IDS: string[] = [];
 
 type RenderEntry =
   | { type: "separator"; key: string; roundNumber: number }
-  | { type: "message"; key: string; originalIndex: number; message: StreamMessage }
+  | { type: "message_group"; key: string; originalIndex: number; messages: Array<{ originalIndex: number; message: StreamMessage }> }
   | { type: "workflow_agent_card"; key: string; originalIndex: number; agentId: string }
   | { type: "process_group"; key: string; originalIndex: number; messages: Array<{ originalIndex: number; message: StreamMessage }> }
   | TurnFileChangesEntry;
+
+function getMessageRoleKey(message: StreamMessage): "user" | "assistant" | "system" | "other" {
+  if (message.type === "user_prompt" || message.type === "user") return "user";
+  if (message.type === "assistant") return "assistant";
+  if (message.type === "system" || message.type === "result" || message.type === "rate_limit_event") return "system";
+  return "other";
+}
 
 type PendingPreviewOpenRequest = PreviewOpenFileDetail & {
   nonce: number;
@@ -944,6 +951,7 @@ function App() {
   const renderEntries = useMemo(() => {
     const entries: RenderEntry[] = [];
     let pendingProcessGroup: Array<{ originalIndex: number; message: StreamMessage }> = [];
+    let pendingMessageGroup: Array<{ originalIndex: number; message: StreamMessage }> = [];
     const emittedWorkflowAgentCards = new Set<string>();
     const firstVisibleIndex = visibleMessages[0]?.originalIndex;
     let userPromptCountBefore = 0;
@@ -967,10 +975,24 @@ function App() {
       pendingProcessGroup = [];
     };
 
+    const flushMessageGroup = () => {
+      if (pendingMessageGroup.length === 0) return;
+      const first = pendingMessageGroup[0]!;
+      const last = pendingMessageGroup[pendingMessageGroup.length - 1]!;
+      entries.push({
+        type: "message_group",
+        key: `${activeSessionId}-messages-${first.originalIndex}-${last.originalIndex}`,
+        originalIndex: first.originalIndex,
+        messages: pendingMessageGroup,
+      });
+      pendingMessageGroup = [];
+    };
+
     for (const item of keepLatestApiRetryPerTurn(visibleMessages)) {
       if (item.message.type === "system" && item.message.subtype === "init") continue;
       if (item.message.type === "user_prompt") {
         flushProcessGroup();
+        flushMessageGroup();
         roundNumber += 1;
         entries.push({
           type: "separator",
@@ -982,6 +1004,7 @@ function App() {
       const workflowTaskId = getWorkflowTaskId(item.message);
       if (workflowTaskId) {
         flushProcessGroup();
+        flushMessageGroup();
         if (!emittedWorkflowAgentCards.has(workflowTaskId) && workflowAgentsById.has(workflowTaskId)) {
           emittedWorkflowAgentCards.add(workflowTaskId);
           entries.push({
@@ -995,6 +1018,7 @@ function App() {
       }
 
       if (isProcessMessage(item.message)) {
+        flushMessageGroup();
         const processMessage = {
           originalIndex: item.originalIndex,
           message: item.message,
@@ -1004,15 +1028,14 @@ function App() {
       }
 
       flushProcessGroup();
-      entries.push({
-        type: "message",
-        key: `${activeSessionId}-msg-${item.originalIndex}`,
-        originalIndex: item.originalIndex,
-        message: item.message,
-      });
+      const roleKey = getMessageRoleKey(item.message);
+      const currentRoleKey = pendingMessageGroup[0] ? getMessageRoleKey(pendingMessageGroup[0].message) : null;
+      if (currentRoleKey && currentRoleKey !== roleKey) flushMessageGroup();
+      pendingMessageGroup.push({ originalIndex: item.originalIndex, message: item.message });
     }
 
     flushProcessGroup();
+    flushMessageGroup();
     return appendTurnFileChangeEntries(entries, activeSessionId ?? "chat");
   }, [activeSessionId, visibleMessages, workflowAgentsById, messages]);
 
@@ -1041,7 +1064,7 @@ function App() {
     return { firstIndex, groupCount, eventCount };
   }, [renderEntries]);
   const chatOverview = useMemo(() => {
-    const latestUserEntry = [...renderEntries].reverse().find((entry) => entry.type === "message" && entry.message.type === "user_prompt");
+    const latestUserEntry = [...renderEntries].reverse().find((entry) => entry.type === "message_group" && entry.messages.some(({ message }) => message.type === "user_prompt"));
     let tools = 0;
     for (const item of visibleMessages) {
       if (item.message.type === "system" && item.message.subtype === "init") continue;
@@ -1050,7 +1073,9 @@ function App() {
     return {
       rounds: renderEntries.filter((entry) => entry.type === "separator").length,
       tools,
-      latestUserIndex: latestUserEntry?.type === "message" ? latestUserEntry.originalIndex : null,
+      latestUserIndex: latestUserEntry?.type === "message_group"
+        ? latestUserEntry.messages.find(({ message }) => message.type === "user_prompt")?.originalIndex ?? null
+        : null,
     };
   }, [renderEntries, visibleMessages]);
 
@@ -1058,7 +1083,7 @@ function App() {
     for (let index = renderEntries.length - 1; index >= 0; index -= 1) {
       const entry = renderEntries[index];
       if (!entry || entry.type === "separator") continue;
-      if (entry.type === "message") return entry.message.type;
+      if (entry.type === "message_group") return entry.messages.at(-1)?.message.type ?? null;
       return entry.type;
     }
     return null;
@@ -2378,18 +2403,25 @@ function App() {
                       }
 
                       return (
-                        <div key={entry.key} id={`chat-message-${entry.originalIndex}`}>
-                          <Suspense fallback={<MarkdownLoadFallback />}>
-                            <MessageCard
-                              message={entry.message}
-                              sessionId={activeSessionId ?? undefined}
-                              isLast={isLastMessage}
-                              isRunning={isRunning}
-                              permissionRequest={permissionRequests[0]?.toolName === "AskUserQuestion" ? undefined : permissionRequests[0]}
-                              onPermissionResult={handlePermissionResult}
-                              onReviseUserPrompt={handleReviseUserPrompt}
-                            />
-                          </Suspense>
+                        <div
+                          key={entry.key}
+                          id={`chat-message-${entry.originalIndex}`}
+                          className={entry.messages.length > 1 ? "message-group mb-3 rounded-[18px] border border-black/5 bg-white/55 px-3 py-1" : undefined}
+                        >
+                          {entry.messages.map((groupMessage, messageIndex) => (
+                            <Suspense key={`${entry.key}-${groupMessage.originalIndex}`} fallback={<MarkdownLoadFallback />}>
+                              <MessageCard
+                                message={groupMessage.message}
+                                sessionId={activeSessionId ?? undefined}
+                                isLast={isLastMessage && messageIndex === entry.messages.length - 1}
+                                isRunning={isRunning}
+                                showRoleLabel
+                                permissionRequest={permissionRequests[0]?.toolName === "AskUserQuestion" ? undefined : permissionRequests[0]}
+                                onPermissionResult={handlePermissionResult}
+                                onReviseUserPrompt={handleReviseUserPrompt}
+                              />
+                            </Suspense>
+                          ))}
                         </div>
                       );
                     })

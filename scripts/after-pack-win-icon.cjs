@@ -13,6 +13,15 @@ const MAX_ICON_APPLY_ATTEMPTS = 5;
 const CODEX_OAUTH_PROTOCOL_SCHEME = "tech-cc-hub";
 const CODEGRAPH_RUNTIME_PATCH_MARKER = "tech-cc-hub-codegraph-vendor-runtime";
 
+async function syncTaskBoardRuntime(context) {
+  const { syncTaskBoardRuntimeDeps, validateTaskBoardRuntime } = await import("./sync-task-board-runtime.mjs");
+  const projectRoot = context.packager.projectDir;
+  const resourcesDir = context.packager.getResourcesDir(context.appOutDir);
+  const targetDeps = syncTaskBoardRuntimeDeps({ projectRoot, resourcesDir });
+  validateTaskBoardRuntime({ projectRoot, resourcesDir });
+  console.log(`[after-pack-task-board] synced and validated ${targetDeps}`);
+}
+
 function resolveMacCodeGraphArch(arch) {
   if (arch === 3 || arch === "arm64") {
     return "arm64";
@@ -126,6 +135,7 @@ function verifyMacProtocolAfterPack(context) {
 }
 
 module.exports = async function applyPlatformAfterPack(context) {
+  await syncTaskBoardRuntime(context);
   if (context.electronPlatformName === "darwin") {
     syncMacCodeGraphRuntime(context);
     verifyMacProtocolAfterPack(context);

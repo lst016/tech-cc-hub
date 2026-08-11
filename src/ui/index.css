@@ -14,12 +14,12 @@
   --color-ink-800: #252932;
   --color-ink-700: #3D4450;
   --color-ink-600: #596272;
-  --color-ink-500: #768093;
-  --color-ink-400: #98A1B0;
+  --color-ink-500: #687486;
+  --color-ink-400: #7D8998;
   
   /* Muted colors */
-  --color-muted: #697384;
-  --color-muted-light: #98A1B0;
+  --color-muted: #5B6574;
+  --color-muted-light: #7D8998;
   
   /* Accent colors (Claude orange) */
   --color-accent: #D26A3D;
@@ -41,8 +41,8 @@
   --color-bg-000: #FFFFFF;
   --color-bg-100: #F8F9FB;
   --color-bg-200: #F0F2F5;
-  --color-bg-300: #E6EAF0;
-  --color-bg-400: #D8DEE7;
+  --color-bg-300: #DDE3EA;
+  --color-bg-400: #CBD5E1;
   
   /* Shadows */
   --shadow-soft: 0 1px 2px rgba(0, 0, 0, 0.05);
@@ -111,12 +111,26 @@ code, pre, textarea.mono, input.mono {
 }
 
 .chat-scroll {
-  background: rgba(255, 255, 255, 0.86);
+  background: rgba(255, 255, 255, 0.92);
   overscroll-behavior: contain;
   scrollbar-width: auto;
-  scrollbar-color: rgba(26, 25, 21, 0.22) transparent;
+  scrollbar-color: rgba(26, 25, 21, 0.30) transparent;
   scrollbar-gutter: stable both-edges;
 }
+
+.ui-status-dot {
+  display: inline-flex;
+  width: 0.5rem;
+  height: 0.5rem;
+  flex: 0 0 auto;
+  border-radius: 9999px;
+}
+
+.ui-status-dot--running { background: var(--color-info); }
+.ui-status-dot--success { background: var(--color-success); }
+.ui-status-dot--warning { background: var(--color-warning); }
+.ui-status-dot--error { background: var(--color-error); }
+.ui-status-dot--neutral { background: var(--color-ink-400); }
 
 .chat-stream-content > * {
   overflow-anchor: none;

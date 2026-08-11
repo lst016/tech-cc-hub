@@ -292,16 +292,18 @@ const StatusDot = ({
   variant = "accent",
   active = false,
 }: {
-  variant?: "accent" | "success" | "error" | "muted";
+  variant?: "accent" | "info" | "success" | "error" | "muted";
   active?: boolean;
 }) => {
   const colorClass =
     variant === "success"
-      ? "bg-emerald-500"
+      ? "bg-success"
       : variant === "error"
-        ? "bg-red-500"
+        ? "bg-error"
         : variant === "muted"
-          ? "bg-slate-300"
+          ? "bg-ink-400"
+          : variant === "info"
+            ? "bg-info"
           : "bg-accent";
 
   return (
@@ -319,7 +321,7 @@ const SectionLabel = ({
 }: {
   children: string;
   active?: boolean;
-  variant?: "accent" | "success" | "error" | "muted";
+  variant?: "accent" | "info" | "success" | "error" | "muted";
 }) => (
   <div className="mb-2 flex items-center gap-2 text-xs font-semibold text-muted">
     <StatusDot variant={variant} active={active} />
@@ -1323,12 +1325,13 @@ const ThoughtDisplay = ({
     <div className="mb-3 overflow-hidden rounded-[20px] border border-[#d0d7de] bg-[#f6f8fa]">
       <button
         type="button"
+        aria-expanded={expanded}
         onClick={() => setExpanded((value) => !value)}
         className="flex w-full items-center gap-2 px-4 py-2.5 text-left text-xs text-[#57606a] transition hover:bg-white/72"
       >
         <StatusDot variant="success" active={showIndicator} />
-        <span className="font-semibold uppercase tracking-[0.16em]">Thought</span>
-        <span className="min-w-0 flex-1 truncate">{expanded ? "已展开思考过程" : preview}</span>
+        <span className="font-semibold tracking-[0.08em]">思考过程</span>
+        <span className="min-w-0 flex-1 truncate text-muted">{expanded ? "已展开思考过程" : preview}</span>
         <span className="shrink-0 rounded-full border border-black/8 bg-white px-2 py-0.5 text-[11px] font-semibold">
           {expanded ? "收起" : "展开"}
         </span>
@@ -1358,11 +1361,13 @@ const ThoughtDisplay = ({
 const UserMessageCard = ({
   message,
   showIndicator = false,
+  showRoleLabel = true,
   revisionDisabled = false,
   onRevisePrompt,
 }: {
   message: { type: "user_prompt"; prompt: string; attachments?: PromptAttachment[]; capturedAt?: number; historyId?: string };
   showIndicator?: boolean;
+  showRoleLabel?: boolean;
   revisionDisabled?: boolean;
   onRevisePrompt?: UserPromptRevisionHandler;
 }) => {
@@ -1486,7 +1491,7 @@ const UserMessageCard = ({
 
   return (
     <div className="group mt-4 flex flex-col items-end">
-      <SectionLabel active={showIndicator} variant="accent">用户</SectionLabel>
+      {showRoleLabel && <SectionLabel active={showIndicator} variant="accent">用户</SectionLabel>}
       <div className="flex w-full justify-end gap-2">
         {!isEditing && canRevisePrompt && <IconButton label="修改" onClick={handleRevise} />}
         {!isEditing && (
@@ -1684,6 +1689,7 @@ const AssistantTextCard = ({
   presentation = "default",
   workspace,
   timestamp,
+  showRoleLabel = true,
 }: {
   title: string;
   text: string;
@@ -1693,6 +1699,7 @@ const AssistantTextCard = ({
   presentation?: "default" | "agent";
   workspace?: string;
   timestamp?: string;
+  showRoleLabel?: boolean;
 }) => {
   const [expanded, setExpanded] = useState(tone !== "thinking");
   const [larkShareOpen, setLarkShareOpen] = useState(false);
@@ -1822,7 +1829,7 @@ const AssistantTextCard = ({
 
   return (
     <div className={presentation === "agent" ? "group mt-6" : "group mt-4"}>
-      {presentation === "default" && (
+      {presentation === "default" && showRoleLabel && (
         <SectionLabel active={showIndicator} variant="success">{title}</SectionLabel>
       )}
       <ThoughtDisplay thoughts={thoughtExtraction.thoughts} showIndicator={showIndicator} />
@@ -1987,27 +1994,42 @@ const ToolUseCard = ({
   const toolUseId = isToolUse ? messageContent.id : undefined;
   const toolStatus = useToolStatus(toolUseId);
   const [expanded, setExpanded] = useState(false);
+  const startedAtRef = useRef(Date.now());
+  const [elapsedMs, setElapsedMs] = useState(0);
 
   useEffect(() => {
     if (toolUseId && !toolStatusMap.has(toolUseId)) setToolStatus(toolUseId, "pending");
   }, [toolUseId]);
 
+  const status = toolStatus ?? "pending";
+  const isPending = status === "pending";
+
+  useEffect(() => {
+    if (!isPending) {
+      setElapsedMs((current) => current || Math.max(0, Date.now() - startedAtRef.current));
+      return;
+    }
+    const updateElapsed = () => setElapsedMs(Math.max(0, Date.now() - startedAtRef.current));
+    updateElapsed();
+    const timer = window.setInterval(updateElapsed, 1000);
+    return () => window.clearInterval(timer);
+  }, [isPending]);
+
   if (!isToolUse) return null;
 
-  const status = toolStatus ?? "pending";
   const summary = getToolSummary(messageContent);
   const toolMeta = getToolUseMeta(messageContent);
   const toolLabel = toolMeta.displayName ?? getToolLabel(messageContent.name);
   const rawInput = JSON.stringify(messageContent.input ?? {}, null, 2);
   const isAgentTool = messageContent.name === "Task" || messageContent.name === "Agent";
-  const isPending = status === "pending";
-  const statusText = status === "success" ? "完成" : status === "error" ? "失败" : "执行中";
+  const statusText = status === "success" ? "成功" : status === "error" ? "失败" : "运行中";
+  const durationText = elapsedMs > 0 ? formatDurationMs(elapsedMs) : isPending ? "计时中" : "—";
   const statusClass =
     status === "success"
       ? "border-emerald-200 bg-emerald-50 text-emerald-700"
       : status === "error"
         ? "border-red-200 bg-red-50 text-red-700"
-        : "border-accent/20 bg-accent/8 text-accent";
+        : "border-info/20 bg-info-light/35 text-info";
   const input = (messageContent.input ?? {}) as Record<string, unknown>;
   const command = getRecordString(input, "command");
   const cwd = getRecordString(input, "cwd");
@@ -2029,10 +2051,11 @@ const ToolUseCard = ({
     )}>
       <button
         type="button"
+        aria-expanded={expanded}
         onClick={() => setExpanded((value) => !value)}
         className="flex w-full items-center gap-2 px-3 py-2 text-left"
       >
-        <StatusDot variant={status === "error" ? "error" : status === "success" ? "success" : "accent"} active={isPending && showIndicator} />
+        <StatusDot variant={status === "error" ? "error" : status === "success" ? "success" : "info"} active={isPending && showIndicator} />
         <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-white/80 px-2 py-0.5 text-[12px] font-semibold text-accent">
           {toolMeta.iconUrl && <img src={toolMeta.iconUrl} alt="" className="h-3.5 w-3.5 rounded" />}
           <span>{toolLabel}</span>
@@ -2041,7 +2064,7 @@ const ToolUseCard = ({
           {[toolMeta.mcpServerName, summary || messageContent.name].filter(Boolean).join(" · ")}
         </span>
         <span className={cx("shrink-0 rounded-full border px-1.5 py-0.5 text-[10px] font-semibold", statusClass)}>
-          {statusText}
+          {statusText} · {durationText}
         </span>
       </button>
       {isAgentTool && summary && (
@@ -2136,18 +2159,19 @@ const ToolProcessGroup = ({
     : `${getToolDisplayLabel(firstContent)} · ${getToolSummary(firstContent) || firstContent.name}`;
 
   return (
-    <div className="mt-2 overflow-hidden rounded-[14px] border border-[#dfe4ea] bg-[#fbfcfe]">
+    <div className="mt-2 overflow-hidden rounded-[14px] border border-info/20 bg-info-light/15">
       <button
         type="button"
-        className="flex w-full items-center gap-2 px-3 py-2 text-left transition hover:bg-[#f5f7f9]"
+        aria-expanded={expanded}
+        className="flex w-full items-center gap-2 px-3 py-2 text-left transition hover:bg-info-light/35"
         onClick={() => setExpanded((value) => !value)}
       >
-        <StatusDot variant="accent" active={showIndicator && !expanded} />
-        <span className="shrink-0 text-[11px] font-semibold text-ink-700">过程明细</span>
-        <span className="min-w-0 flex-1 truncate text-[11px] text-muted">
+        <StatusDot variant="info" active={showIndicator && !expanded} />
+        <span className="shrink-0 text-[11px] font-semibold text-ink-700">执行卡片</span>
+        <span className="min-w-0 flex-1 truncate text-[11px] text-ink-600">
           {contents.length} 个工具调用 · {shortLabel}
         </span>
-        <span className="rounded-md border border-black/8 bg-white px-1.5 py-0.5 text-[10px] font-semibold text-muted">
+        <span className="rounded-md border border-info/20 bg-white px-1.5 py-0.5 text-[10px] font-semibold text-info">
           {expanded ? "收起" : "查看"}
         </span>
       </button>
@@ -2782,6 +2806,7 @@ function MessageCardBase({
   onReviseUserPrompt,
   presentation = "default",
   workspace,
+  showRoleLabel = true,
 }: {
   message: StreamMessage;
   sessionId?: string;
@@ -2792,6 +2817,7 @@ function MessageCardBase({
   onPermissionResult?: (toolUseId: string, result: PermissionResult) => void;
   onReviseUserPrompt?: UserPromptRevisionHandler;
   presentation?: "default" | "agent";
+  showRoleLabel?: boolean;
 }) {
   const showIndicator = isLast && isRunning;
 
@@ -2800,6 +2826,7 @@ function MessageCardBase({
       <UserMessageCard
         message={message}
         showIndicator={showIndicator}
+        showRoleLabel={showRoleLabel}
         revisionDisabled={isRunning}
         onRevisePrompt={onReviseUserPrompt}
       />
@@ -2907,6 +2934,7 @@ function MessageCardBase({
                 workspace={workspace}
                 showIndicator={isLastContent && showIndicator}
                 presentation={presentation}
+                showRoleLabel={showRoleLabel}
               />
             );
           }
@@ -2921,6 +2949,7 @@ function MessageCardBase({
                 presentation={presentation}
                 workspace={workspace}
                 timestamp={sdkMessage.timestamp}
+                showRoleLabel={showRoleLabel}
               />
             );
           }
@@ -2967,6 +2996,7 @@ function MessageCardBase({
         text={originText}
         presentation={presentation}
         timestamp={sdkMessage.timestamp}
+        showRoleLabel={showRoleLabel}
       />
     );
   }
