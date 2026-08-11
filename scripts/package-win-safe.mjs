@@ -64,7 +64,26 @@ function getElectronVersion() {
   return version;
 }
 
+function canReuseExistingSqliteForPackagedElectron() {
+  const electronExecutable = path.join(cwd, "node_modules", "electron", "dist", "electron.exe");
+  const nativeModule = path.join(cwd, "node_modules", "better-sqlite3", "build", "Release", "better_sqlite3.node");
+  if (!existsSync(electronExecutable) || !existsSync(nativeModule)) return false;
+
+  const result = run(electronExecutable, ["-e", "require(process.argv[1]);", nativeModule], {
+    env: { ELECTRON_RUN_AS_NODE: "1" },
+  });
+  if (result.ok) {
+    log("reusing existing better-sqlite3 binary that loads in the bundled Electron runtime");
+    return true;
+  }
+
+  log("existing better-sqlite3 binary is incompatible with the bundled Electron runtime; rebuilding it");
+  return false;
+}
+
 function rebuildSqliteForPackagedElectron() {
+  if (canReuseExistingSqliteForPackagedElectron()) return;
+
   const electronVersion = getElectronVersion();
   const prebuiltResult = run("npx", [
     "prebuild-install",

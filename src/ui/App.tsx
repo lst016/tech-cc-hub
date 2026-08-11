@@ -2305,7 +2305,7 @@ function App() {
                   {renderEntries.length === 0 ? (
                     <div className="flex min-h-[440px] flex-col items-center justify-center px-5 py-16 text-center sm:min-h-[500px]">
                       <img
-                        src="/chat-start-robot.png"
+                        src={`${import.meta.env.BASE_URL}chat-start-robot.png`}
                         alt="正在准备交流的机器人插画"
                         className="h-40 w-40 object-contain drop-shadow-[0_16px_22px_rgba(22,24,29,0.14)] sm:h-48 sm:w-48"
                       />
