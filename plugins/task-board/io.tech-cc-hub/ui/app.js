@@ -199,20 +199,30 @@ function escapeHtml(value) {
     .replaceAll('"', "&quot;");
 }
 
+let refreshToken = 0;
+
 async function refresh() {
+  const token = ++refreshToken;
+  const provider = state.provider;
+  // 两个数据源的能力集不同，加载期间保留上一个数据源的汇总会按对方能力渲染出缺陷 / 待填项。
+  if (state.summary && state.summary.provider !== provider) state.summary = null;
   state.busy = true;
   render();
   try {
-    const data = await api(`/api/summary?provider=${encodeURIComponent(state.provider)}`);
+    const data = await api(`/api/summary?provider=${encodeURIComponent(provider)}`);
+    if (token !== refreshToken) return;
     state.summary = data.summary;
     state.bindings = data.bindings || [];
     if (!data.summary?.success && data.summary?.message) showMessage(data.summary.message, true);
     else showMessage(data.summary?.message || "");
   } catch (error) {
+    if (token !== refreshToken) return;
     showMessage(error.message, true);
   } finally {
-    state.busy = false;
-    render();
+    if (token === refreshToken) {
+      state.busy = false;
+      render();
+    }
   }
 }
 

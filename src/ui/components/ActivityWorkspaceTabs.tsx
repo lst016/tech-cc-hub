@@ -295,6 +295,7 @@ export function ActivityWorkspaceTabs({
           {createMenuOpen && (
             <div
               role="menu"
+              data-browser-workbench-occluder="true"
               className="absolute right-0 top-9 z-[220] min-w-[132px] overflow-hidden rounded-2xl border border-black/10 bg-white/95 p-1.5 text-sm text-ink-800 shadow-[0_18px_44px_rgba(15,23,42,0.16)] backdrop-blur-xl"
             >
               {createOptions.map((option) => (

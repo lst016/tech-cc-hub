@@ -123,6 +123,7 @@ import {
   type WorkspacePluginImageGenerationResult,
 } from "./libs/workspace-plugins/workspace-plugin-bridge.js";
 import { listPluginPackageCatalog } from "./libs/plugin-platform/plugin-package-registry.js";
+import { PluginEnablementStore } from "./libs/plugin-platform/plugin-enablement-store.js";
 import { getGeneratedImagesRoot } from "./libs/image/image-generation-artifacts.js";
 import { startDevBackendBridge, DEV_BACKEND_BRIDGE_PORT } from "./dev-backend-bridge.js";
 import { buildSessionSlashCommandItems } from "./libs/slash-command-catalog.js";
@@ -1968,6 +1969,24 @@ function closeBrowserWorkbench(sessionId?: unknown): BrowserWorkbenchState {
 
 function workspacePluginsRoot(): string {
   return app.isPackaged ? join(process.resourcesPath, "plugins") : join(app.getAppPath(), "plugins");
+}
+
+let pluginEnablementStore: PluginEnablementStore | null = null;
+
+function getPluginEnablementStore(): PluginEnablementStore {
+  if (!pluginEnablementStore) {
+    pluginEnablementStore = new PluginEnablementStore({
+      filePath: join(app.getPath("userData"), "plugin-enablement.json"),
+    });
+  }
+  return pluginEnablementStore;
+}
+
+async function listPluginPlatformCatalog() {
+  const enablement = await getPluginEnablementStore().list();
+  return await listPluginPackageCatalog(workspacePluginsRoot(), {
+    disabledPluginIds: enablement.disabledPluginIds,
+  });
 }
 
 async function generateWorkspacePluginImage(
@@ -4383,7 +4402,25 @@ app.on("ready", async () => {
     });
 
     ipcMainHandle("plugin-platform:list", async () => {
-      return await listPluginPackageCatalog(workspacePluginsRoot());
+      return await listPluginPlatformCatalog();
+    });
+
+    ipcMainHandle("plugin-platform:set-enabled", async (_event: IpcMainInvokeEvent, input: unknown) => {
+      if (!input || typeof input !== "object") {
+        throw new Error("Plugin enablement request requires pluginId and enabled.");
+      }
+      const pluginId = typeof (input as { pluginId?: unknown }).pluginId === "string"
+        ? (input as { pluginId: string }).pluginId.trim()
+        : "";
+      const enabled = (input as { enabled?: unknown }).enabled;
+      if (!pluginId || typeof enabled !== "boolean") {
+        throw new Error("Plugin enablement request requires pluginId and enabled.");
+      }
+      const nextEnabled = await getPluginEnablementStore().setEnabled(pluginId, enabled);
+      if (!nextEnabled) {
+        await workspacePluginManager?.closePlugin(pluginId);
+      }
+      return { pluginId, enabled: nextEnabled };
     });
 
     ipcMainHandle("workspace-plugins:list", async () => {
@@ -4394,8 +4431,12 @@ app.on("ready", async () => {
       if (!input || typeof input !== "object" || typeof (input as { pluginId?: unknown }).pluginId !== "string" || typeof (input as { sessionId?: unknown }).sessionId !== "string") {
         throw new Error("Workspace plugin open request requires pluginId and sessionId.");
       }
+      const pluginId = (input as { pluginId: string }).pluginId.trim();
+      if (!(await getPluginEnablementStore().isEnabled(pluginId))) {
+        throw new Error(`Plugin ${pluginId} is disabled.`);
+      }
       return await getWorkspacePluginManager().open({
-        pluginId: (input as { pluginId: string }).pluginId.trim(),
+        pluginId,
         sessionId: (input as { sessionId: string }).sessionId.trim(),
       });
     });

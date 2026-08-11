@@ -38,11 +38,17 @@ test("projects a renderer-safe catalog without dropping headless plugins or fail
 
     assert.equal(catalog.records.length, 1);
     assert.equal(catalog.records[0]?.manifest.id, "headless-agent");
+    assert.equal(catalog.records[0]?.enabled, true);
     assert.equal(catalog.records[0]?.activityRail, null);
     assert.equal("packageRoot" in (catalog.records[0] ?? {}), false);
     assert.equal(catalog.failures.length, 1);
     assert.equal(catalog.failures[0]?.packageName, "b-broken");
     assert.equal("packageRoot" in (catalog.failures[0] ?? {}), false);
+
+    const disabledCatalog = await listPluginPackageCatalog(pluginsRoot, {
+      disabledPluginIds: ["headless-agent"],
+    });
+    assert.equal(disabledCatalog.records[0]?.enabled, false);
   } finally {
     await rm(pluginsRoot, { recursive: true, force: true });
   }
@@ -54,16 +60,22 @@ test("Electron exposes the canonical plugin catalog through read-only IPC", () =
     /import \{ listPluginPackageCatalog \} from "\.\/libs\/plugin-platform\/plugin-package-registry\.js";/,
   );
   assert.match(mainSource, /ipcMainHandle\("plugin-platform:list", async \(\) =>/);
-  assert.match(mainSource, /return await listPluginPackageCatalog\(workspacePluginsRoot\(\)\);/);
-  assert.match(preloadSource, /pluginPlatform: \{\s*list: \(\) => ipcInvoke\("plugin-platform:list"\),\s*\}/);
+  assert.match(mainSource, /return await listPluginPlatformCatalog\(\);/);
+  assert.match(mainSource, /ipcMainHandle\("plugin-platform:set-enabled", async \(_event: IpcMainInvokeEvent, input: unknown\) =>/);
+  assert.match(preloadSource, /pluginPlatform: \{\s*list: \(\) => ipcInvoke\("plugin-platform:list"\),\s*setEnabled: \(input: \{ pluginId: string; enabled: boolean \}\) =>\s*ipcInvoke\("plugin-platform:set-enabled", input\),\s*\}/);
   assert.match(
     typesSource,
     /"plugin-platform:list": import\("\.\/src\/electron\/libs\/plugin-platform\/plugin-package-registry"\)\.PluginPackageCatalog;/,
   );
   assert.match(
     typesSource,
-    /pluginPlatform: \{\s*list: \(\) => Promise<import\("\.\/src\/electron\/libs\/plugin-platform\/plugin-package-registry"\)\.PluginPackageCatalog>;\s*\};/,
+    /"plugin-platform:set-enabled": \{ pluginId: string; enabled: boolean \};/,
+  );
+  assert.match(
+    typesSource,
+    /pluginPlatform: \{\s*list: \(\) => Promise<import\("\.\/src\/electron\/libs\/plugin-platform\/plugin-package-registry"\)\.PluginPackageCatalog>;\s*setEnabled: \(input: \{ pluginId: string; enabled: boolean \}\) => Promise<\{ pluginId: string; enabled: boolean \}>;\s*\};/,
   );
   assert.equal(devShimSource.match(/pluginPlatform: \{/g)?.length, 2);
   assert.equal(devShimSource.match(/list: async \(\) => \(\{ records: \[\], failures: \[\] \}\)/g)?.length, 2);
+  assert.equal(devShimSource.match(/setEnabled: async \(input\) => \(\{ pluginId: input\.pluginId, enabled: input\.enabled \}\)/g)?.length, 2);
 });

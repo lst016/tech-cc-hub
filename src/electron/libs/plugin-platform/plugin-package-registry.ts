@@ -34,6 +34,12 @@ export type PluginPackageDiscoveryResult = {
 };
 
 export type PluginPackageCatalogRecord = {
+  // Directory name only; the renderer needs a stable display path without
+  // receiving the absolute package root.
+  packageName: string;
+  // Absent ids default to enabled; the main process overlays the persisted
+  // disable list before returning this catalog to the renderer.
+  enabled: boolean;
   manifest: CanonicalPluginManifest;
   warnings: PluginManifestWarning[];
   activityRail: PluginActivityRailDescriptor | null;
@@ -137,11 +143,21 @@ export async function discoverPluginPackages(pluginsPath: string): Promise<Plugi
   return { records, failures };
 }
 
-export async function listPluginPackageCatalog(pluginsPath: string): Promise<PluginPackageCatalog> {
+export async function listPluginPackageCatalog(
+  pluginsPath: string,
+  options: { disabledPluginIds?: readonly string[] } = {},
+): Promise<PluginPackageCatalog> {
   const discovery = await discoverPluginPackages(pluginsPath);
+  const disabledPluginIds = new Set(
+    (options.disabledPluginIds ?? [])
+      .map((pluginId) => pluginId.trim())
+      .filter(Boolean),
+  );
 
   return {
     records: discovery.records.map((record) => ({
+      packageName: basename(record.packageRoot),
+      enabled: !disabledPluginIds.has(record.manifest.id),
       manifest: record.manifest,
       warnings: record.warnings,
       activityRail: record.activityRail,

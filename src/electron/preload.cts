@@ -186,6 +186,8 @@ electron.contextBridge.exposeInMainWorld("electron", {
         electron.ipcRenderer.invoke("preview-open-dialog", payload),
     pluginPlatform: {
         list: () => ipcInvoke("plugin-platform:list"),
+        setEnabled: (input: { pluginId: string; enabled: boolean }) =>
+            ipcInvoke("plugin-platform:set-enabled", input),
     },
     workspacePlugins: {
         list: () => ipcInvoke("workspace-plugins:list"),
