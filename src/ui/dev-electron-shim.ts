@@ -1278,6 +1278,7 @@ function createFallbackElectron(): typeof window.electron & Record<string, unkno
     openPreviewDirectoryDialog: async () => [],
     pluginPlatform: {
       list: async () => ({ records: [], failures: [] }),
+      setEnabled: async (input) => ({ pluginId: input.pluginId, enabled: input.enabled }),
     },
     workspacePlugins: {
       list: async () => [],
@@ -1594,6 +1595,7 @@ async function createBridgeElectron(): Promise<(typeof window.electron & Record<
       openPreviewDirectoryDialog: async () => [],
       pluginPlatform: {
         list: async () => ({ records: [], failures: [] }),
+        setEnabled: async (input) => ({ pluginId: input.pluginId, enabled: input.enabled }),
       },
       workspacePlugins: {
         list: async () => [],

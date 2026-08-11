@@ -1,11 +1,12 @@
 import { Eye, EyeOff, KeyRound, Plug, Puzzle, RefreshCw, ShieldCheck } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { DEFAULT_RESTRICTED_ALLOWED_TOOLS_TEXT } from "../../../shared/claude-agent-teams";
+import { projectPluginPackageRows, PLUGIN_ENABLEMENT_CHANGED_EVENT } from "../../utils/plugin-platform-catalog";
 import { buildPluginActionToastMessage } from "./plugin-toast-messages";
 import { WantaCloudConnectorPage } from "./WantaCloudConnectorPage";
 
-type PluginStatus = "not-installed" | "needs-permission" | "needs-connect" | "ready" | "update-available" | "emulator-pending" | "emulator-needs-remote-host" | "emulator-installing" | "emulator-error";
+type PluginStatus = "not-installed" | "needs-permission" | "needs-connect" | "ready" | "loaded" | "disabled" | "update-available" | "emulator-pending" | "emulator-needs-remote-host" | "emulator-installing" | "emulator-error";
 type PluginUpdateStatus = "unknown" | "up-to-date" | "update-available" | "error";
 
 // Phase 8: device-emulator-plugin inline types. Mirrors the optional fields on
@@ -51,10 +52,20 @@ type DefaultPlugin = {
   sourcePath: string;
   sourceLabel: string;
   permissions: string[];
+  // "discovered" rows come from the plugins/ scan and have no install flow of
+  // their own; they are loaded by the main process at startup.
+  origin?: "curated" | "discovered";
+  detail?: string;
+  enabled?: boolean;
   emulatorPlatform?: EmulatorPlatform;
   installSource?: InstallSource;
   requiresRemoteAgent?: boolean;
   remoteAgentProtocol?: RemoteAgentProtocol;
+};
+
+type PluginPackageFailure = {
+  packageName: string;
+  errors: Array<{ code: string; path: string; message: string }>;
 };
 
 type OpenComputerUsePermissionStatus = {
@@ -211,6 +222,14 @@ const statusMeta: Record<PluginStatus, { label: string; className: string }> = {
   ready: {
     label: "可用",
     className: "border-emerald-500/20 bg-emerald-50 text-emerald-700",
+  },
+  loaded: {
+    label: "已加载",
+    className: "border-emerald-500/20 bg-emerald-50 text-emerald-700",
+  },
+  disabled: {
+    label: "已禁用",
+    className: "border-slate-300 bg-slate-50 text-slate-600",
   },
   "update-available": {
     label: "可更新",
@@ -394,6 +413,9 @@ function toRuntimeStatus(result: PluginInstallResult): PluginRuntimeStatus {
 }
 
 function getPluginStatusMeta(plugin: DefaultPlugin, status?: PluginRuntimeStatus, result?: PluginInstallResult) {
+  if (plugin.origin === "discovered") {
+    return plugin.enabled === false ? statusMeta.disabled : statusMeta.loaded;
+  }
   if (plugin.id === BACKEND_DATASET_ID) return statusMeta.ready;
   if (plugin.kind === "device-emulator-plugin") {
     const eStatus = status?.status as string | undefined;
@@ -457,6 +479,10 @@ function getPrimaryActionLabel(plugin: DefaultPlugin, status?: PluginRuntimeStat
 }
 
 function getUpdateHint(plugin: DefaultPlugin, status?: PluginRuntimeStatus, result?: PluginInstallResult): string {
+  if (plugin.origin === "discovered") {
+    if (plugin.enabled === false) return "已禁用，右侧不会显示该插件入口";
+    return plugin.detail ?? "本地插件包";
+  }
   if (plugin.id === BACKEND_DATASET_ID) return "随 Tech CC Hub 内置，无需安装";
   if (plugin.id === FIGMA_OFFICIAL_ID) {
     const capabilities = status?.capabilities ?? result?.capabilities ?? ["design-context"];
@@ -510,6 +536,10 @@ export function PluginsSettingsPage({ onStartGuideSession, initialTab = "plugins
   const [runtimeStatuses, setRuntimeStatuses] = useState<Record<string, PluginRuntimeStatus>>({});
   const [claudeCodePluginDetails, setClaudeCodePluginDetails] = useState<ClaudeCodePluginDetail[]>([]);
   const [claudeCodePluginDetailsError, setClaudeCodePluginDetailsError] = useState<string | null>(null);
+  const [discoveredPlugins, setDiscoveredPlugins] = useState<DefaultPlugin[]>([]);
+  const [pluginPackageFailures, setPluginPackageFailures] = useState<PluginPackageFailure[]>([]);
+  const [pluginPackageError, setPluginPackageError] = useState<string | null>(null);
+  const [togglingPluginId, setTogglingPluginId] = useState<string | null>(null);
   const [figmaTokenPanelOpen, setFigmaTokenPanelOpen] = useState(false);
   const [figmaTokenDraft, setFigmaTokenDraft] = useState("");
   const [figmaTokenVisible, setFigmaTokenVisible] = useState(false);
@@ -546,6 +576,24 @@ export function PluginsSettingsPage({ onStartGuideSession, initialTab = "plugins
       setRuntimeStatuses(Object.fromEntries(entries) as Record<string, PluginRuntimeStatus>);
     });
 
+    if (window.electron?.pluginPlatform?.list) {
+      void window.electron.pluginPlatform.list()
+        .then((catalog) => {
+          if (!mounted) return;
+          setDiscoveredPlugins(projectPluginPackageRows(catalog.records, {
+            excludeIds: DEFAULT_PLUGINS.map((plugin) => plugin.id),
+          }).map((row) => ({ ...row, origin: "discovered" as const, enabled: row.enabled })));
+          setPluginPackageFailures(catalog.failures);
+          setPluginPackageError(null);
+        })
+        .catch((error) => {
+          if (!mounted) return;
+          setDiscoveredPlugins([]);
+          setPluginPackageFailures([]);
+          setPluginPackageError(error instanceof Error ? error.message : String(error));
+        });
+    }
+
     void electron.invoke("plugins:getClaudeCodePluginDetails")
       .then((details) => {
         if (!mounted) return;
@@ -562,6 +610,41 @@ export function PluginsSettingsPage({ onStartGuideSession, initialTab = "plugins
       mounted = false;
     };
   }, [activeTab]);
+
+  const pluginRows = useMemo<DefaultPlugin[]>(
+    () => [...DEFAULT_PLUGINS, ...discoveredPlugins],
+    [discoveredPlugins],
+  );
+
+  const handleToggleDiscoveredPlugin = (plugin: DefaultPlugin, enabled: boolean) => {
+    if (plugin.origin !== "discovered" || !window.electron?.pluginPlatform?.setEnabled) return;
+    void (async () => {
+      setTogglingPluginId(plugin.id);
+      try {
+        const result = await window.electron.pluginPlatform.setEnabled({
+          pluginId: plugin.id,
+          enabled,
+        });
+        setDiscoveredPlugins((current) => current.map((item) => (
+          item.id === result.pluginId ? { ...item, enabled: result.enabled } : item
+        )));
+        window.dispatchEvent(new CustomEvent(PLUGIN_ENABLEMENT_CHANGED_EVENT, {
+          detail: { pluginId: result.pluginId, enabled: result.enabled },
+        }));
+        toast.success(result.enabled ? `已启用 ${plugin.name}` : `已禁用 ${plugin.name}`, {
+          description: result.enabled
+            ? "该插件会重新出现在右侧工作区入口中。"
+            : "已从右侧工作区入口移除，已打开的面板会一并关闭。",
+        });
+      } catch (error) {
+        toast.error(`${plugin.name} 状态更新失败`, {
+          description: error instanceof Error ? error.message : String(error),
+        });
+      } finally {
+        setTogglingPluginId(null);
+      }
+    })();
+  };
 
   const setPluginStatus = (pluginId: string, status: PluginRuntimeStatus) => {
     setRuntimeStatuses((current) => ({ ...current, [pluginId]: status }));
@@ -989,7 +1072,7 @@ export function PluginsSettingsPage({ onStartGuideSession, initialTab = "plugins
           <span>操作</span>
         </div>
 
-        {DEFAULT_PLUGINS.map((plugin) => {
+        {pluginRows.map((plugin) => {
           const runtimeStatus = runtimeStatuses[plugin.id];
           const installResult = installResults[plugin.id];
           const status = getPluginStatusMeta(plugin, runtimeStatus, installResult);
@@ -1001,7 +1084,8 @@ export function PluginsSettingsPage({ onStartGuideSession, initialTab = "plugins
             || updatingPluginId === plugin.id
             || launchingGuidePluginId === plugin.id;
           const actionLabel = getPrimaryActionLabel(plugin, runtimeStatus, installResult, isBusy);
-          const showGuideButton = plugin.id !== BACKEND_DATASET_ID
+          const showGuideButton = plugin.origin !== "discovered"
+            && plugin.id !== BACKEND_DATASET_ID
             && Boolean(onStartGuideSession)
             && (plugin.id !== FIGMA_OFFICIAL_ID || FIGMA_AGENT_GUIDE_ENABLED);
           const guideLabel = launchingGuidePluginId === plugin.id ? "启动中..." : plugin.id === FIGMA_OFFICIAL_ID ? "Agent 引导接入" : "Agent 引导安装";
@@ -1059,10 +1143,12 @@ export function PluginsSettingsPage({ onStartGuideSession, initialTab = "plugins
               <div className="min-w-0 text-sm leading-5 text-[#6B778C]">
                 <div className="truncate font-medium text-[#1D2129]">{sourceLabel}</div>
                 <div className="mt-1 truncate text-xs">{runtimeStatus?.url ?? plugin.sourcePath}</div>
-                <div className="mt-2 flex items-center gap-2 text-xs font-semibold text-[#0E7490]">
-                  <ShieldCheck className="h-3.5 w-3.5" />
-                  {plugin.id === FIGMA_OFFICIAL_ID ? `权限标签 ${plugin.permissions.length} 个` : `${plugin.permissions.length} 项权限`}
-                </div>
+                {plugin.permissions.length > 0 && (
+                  <div className="mt-2 flex items-center gap-2 text-xs font-semibold text-[#0E7490]">
+                    <ShieldCheck className="h-3.5 w-3.5" />
+                    {plugin.id === FIGMA_OFFICIAL_ID ? `权限标签 ${plugin.permissions.length} 个` : `${plugin.permissions.length} 项权限`}
+                  </div>
+                )}
                 {permissionHint && (
                   <div className={`mt-1 text-xs font-medium ${needsPermission ? "text-orange-700" : "text-emerald-700"}`}>
                     {permissionHint}
@@ -1071,20 +1157,52 @@ export function PluginsSettingsPage({ onStartGuideSession, initialTab = "plugins
               </div>
 
               <div className="mt-0.5 grid gap-2">
-                <button
-                  type="button"
-                  className="rounded-lg bg-[#1D2129] px-3 py-2 text-sm font-semibold text-white transition hover:bg-[#2B303B] disabled:cursor-not-allowed disabled:opacity-60"
-                  onClick={() => {
-                    if (plugin.id !== FIGMA_OFFICIAL_ID && updateAvailable && installed) {
-                      handleUpdate(plugin);
-                      return;
-                    }
-                    handleInstall(plugin);
-                  }}
-                  disabled={isBusy}
-                >
-                  {actionLabel}
-                </button>
+                {plugin.origin === "discovered" ? (
+                  <>
+                    <label className="inline-flex items-center justify-between gap-3 rounded-lg border border-[#DADDE5] bg-[#F7F8FA] px-3 py-2">
+                      <span className="text-xs font-semibold text-[#4E5969]">
+                        {plugin.enabled === false ? "已禁用" : "已启用"}
+                      </span>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={plugin.enabled !== false}
+                        aria-label={`${plugin.enabled === false ? "启用" : "禁用"} ${plugin.name}`}
+                        disabled={togglingPluginId === plugin.id}
+                        onClick={() => handleToggleDiscoveredPlugin(plugin, plugin.enabled === false)}
+                        className={`relative h-5 w-9 shrink-0 rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
+                          plugin.enabled === false ? "bg-[#C9CDD4]" : "bg-[#D96A3A]"
+                        }`}
+                      >
+                        <span
+                          className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-transform ${
+                            plugin.enabled === false ? "left-0.5" : "left-[1.125rem]"
+                          }`}
+                        />
+                      </button>
+                    </label>
+                    <p className="text-xs leading-5 text-[#86909C]">
+                      {plugin.enabled === false
+                        ? `已禁用 ${plugin.sourcePath}，不会出现在右侧工作区入口。`
+                        : `扫描自 ${plugin.sourcePath}，随应用启动加载。`}
+                    </p>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    className="rounded-lg bg-[#1D2129] px-3 py-2 text-sm font-semibold text-white transition hover:bg-[#2B303B] disabled:cursor-not-allowed disabled:opacity-60"
+                    onClick={() => {
+                      if (plugin.id !== FIGMA_OFFICIAL_ID && updateAvailable && installed) {
+                        handleUpdate(plugin);
+                        return;
+                      }
+                      handleInstall(plugin);
+                    }}
+                    disabled={isBusy}
+                  >
+                    {actionLabel}
+                  </button>
+                )}
                 {plugin.id === FIGMA_OFFICIAL_ID && figmaTokenPanelOpen && (
                   <div className="grid gap-2 rounded-lg border border-[#DADDE5] bg-[#F7F8FA] p-2">
                     <label className="text-[11px] font-semibold text-[#4E5969]" htmlFor="figma-pat-input">
@@ -1198,7 +1316,7 @@ export function PluginsSettingsPage({ onStartGuideSession, initialTab = "plugins
                     </div>
                   </div>
                 )}
-                {plugin.id !== BACKEND_DATASET_ID && <button
+                {plugin.origin !== "discovered" && plugin.id !== BACKEND_DATASET_ID && <button
                   type="button"
                   className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#DADDE5] bg-white px-3 py-2 text-xs font-semibold text-[#4E5969] transition hover:border-[#C9CDD4] hover:bg-[#F7F8FA] disabled:cursor-not-allowed disabled:opacity-60"
                   onClick={() => handleCheckUpdate(plugin)}
@@ -1232,6 +1350,32 @@ export function PluginsSettingsPage({ onStartGuideSession, initialTab = "plugins
           );
         })}
       </div>
+
+      {pluginPackageError && (
+        <div className="rounded-xl border border-red-500/20 bg-red-50 px-4 py-3 text-sm font-medium text-red-700">
+          读取 plugins/ 目录失败：{pluginPackageError}
+        </div>
+      )}
+
+      {pluginPackageFailures.length > 0 && (
+        <div className="rounded-xl border border-amber-500/20 bg-amber-50 p-4">
+          <div className="text-sm font-bold text-amber-900">以下插件包未能加载，因此不会出现在列表中</div>
+          <div className="mt-2 grid gap-2">
+            {pluginPackageFailures.map((failure) => (
+              <div key={failure.packageName} className="text-xs leading-5 text-amber-800">
+                <span className="font-semibold">plugins/{failure.packageName}</span>
+                <ul className="mt-0.5 grid gap-0.5">
+                  {failure.errors.map((error) => (
+                    <li key={`${error.path}:${error.message}`}>
+                      {error.path} — {error.message}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       <div className="rounded-xl border border-[#E5E6EB] bg-white p-4 shadow-[0_12px_28px_rgba(24,32,46,0.04)]">
         <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#E5E6EB] pb-3">

@@ -10,6 +10,33 @@ export type PluginCatalogRecordForRenderer = {
   manifest: CanonicalPluginManifest;
   activityRail: PluginActivityRailDescriptor | null;
   surfaces: PluginSurfaceDescriptor[];
+  enabled?: boolean;
+};
+
+export const PLUGIN_ENABLEMENT_CHANGED_EVENT = "tech-cc-hub:plugin-enablement-changed";
+
+export type PluginEnablementChangedDetail = {
+  pluginId: string;
+  enabled: boolean;
+};
+
+export type PluginPackageRow = {
+  id: string;
+  name: string;
+  kind: string;
+  version: string;
+  description: string;
+  detail: string;
+  sourcePath: string;
+  sourceLabel: string;
+  permissions: string[];
+  enabled: boolean;
+};
+
+type PluginPackageRowRecord = {
+  packageName?: string;
+  enabled?: boolean;
+  manifest: CanonicalPluginManifest;
 };
 
 export type PluginSurfaceCatalogItem =
@@ -97,6 +124,7 @@ export function projectPluginActivityRailCatalog(
   const catalog: PluginActivityRailCatalogItem[] = [];
 
   for (const record of records) {
+    if (record.enabled === false) continue;
     const descriptor = record.activityRail;
     if (!descriptor || descriptor.pluginId !== record.manifest.id) continue;
 
@@ -128,6 +156,53 @@ export function projectPluginActivityRailCatalog(
   }
 
   return catalog;
+}
+
+function derivePluginPackageKind(manifest: CanonicalPluginManifest): string {
+  if (manifest.legacyWorkspace || manifest.contributions.surfaces.length > 0) return "workspace-plugin";
+  if (manifest.contributions.mcpServers) return "mcp-plugin";
+  return "declarative-plugin";
+}
+
+function formatPluginPackageDetail(manifest: CanonicalPluginManifest): string {
+  const parts = [manifest.runtimeClass === "native-local" ? "本地进程" : "声明式"];
+  if (manifest.contributions.skills) parts.push("技能包");
+  if (manifest.contributions.mcpServers) parts.push("MCP 服务");
+  const surfaceCount = manifest.contributions.surfaces.length + (manifest.legacyWorkspace ? 1 : 0);
+  if (surfaceCount > 0) parts.push(`${surfaceCount} 个界面入口`);
+  if (manifest.contributions.commands.length > 0) parts.push(`${manifest.contributions.commands.length} 个命令`);
+  if (manifest.contributions.hooks.length > 0) parts.push(`${manifest.contributions.hooks.length} 个钩子`);
+  return parts.join(" · ");
+}
+
+export function projectPluginPackageRows(
+  records: readonly PluginPackageRowRecord[],
+  options: { excludeIds?: readonly string[] } = {},
+): PluginPackageRow[] {
+  const excluded = new Set(options.excludeIds ?? []);
+  const rows: PluginPackageRow[] = [];
+
+  for (const record of records) {
+    const { manifest } = record;
+    if (excluded.has(manifest.id) || rows.some((row) => row.id === manifest.id)) continue;
+    const permissions = manifest.capabilities.required.length > 0
+      ? [...manifest.capabilities.required]
+      : [...(manifest.legacyWorkspace?.permissions ?? [])];
+    rows.push({
+      id: manifest.id,
+      name: manifest.displayName,
+      kind: derivePluginPackageKind(manifest),
+      version: manifest.version,
+      description: manifest.description ?? "该插件包未提供描述。",
+      detail: formatPluginPackageDetail(manifest),
+      sourcePath: `plugins/${record.packageName ?? manifest.id}`,
+      sourceLabel: "本地插件包",
+      permissions,
+      enabled: record.enabled !== false,
+    });
+  }
+
+  return rows;
 }
 
 export function getLegacyWorkspacePluginsFromCatalog(

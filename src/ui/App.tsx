@@ -72,7 +72,9 @@ import {
 } from "./utils/model-catalog-sync";
 import {
   getLegacyWorkspacePluginsFromCatalog,
+  PLUGIN_ENABLEMENT_CHANGED_EVENT,
   projectPluginActivityRailCatalog,
+  type PluginEnablementChangedDetail,
 } from "./utils/plugin-platform-catalog";
 import {
   DEV_BRIDGE_READY_EVENT,
@@ -350,6 +352,8 @@ function App() {
   const [browserOpenRequestVersion, setBrowserOpenRequestVersion] = useState(0);
   const [workspacePlugins, setWorkspacePlugins] = useState<WorkspacePluginDescriptor[]>([]);
   const [openWorkspacePluginIdsBySessionId, setOpenWorkspacePluginIdsBySessionId] = useState<Record<string, string[]>>({});
+  const openWorkspacePluginIdsBySessionIdRef = useRef(openWorkspacePluginIdsBySessionId);
+  openWorkspacePluginIdsBySessionIdRef.current = openWorkspacePluginIdsBySessionId;
   const autoPinnedTaskBoardSessionIdsRef = useRef(new Set<string>());
   const [runtimeSource, setRuntimeSource] = useState<DevElectronRuntimeSource>(() => getDevElectronRuntimeSource());
   const [appUpdateStatus, setAppUpdateStatus] = useState<AppUpdateStatus | null>(null);
@@ -529,6 +533,61 @@ function App() {
     setActiveSessionWorkspaceView("chat");
     setActiveSessionActivityRailTab(getWorkspacePluginTabId(pluginId));
   }, [activeSessionId, setActiveSessionActivityRailTab, setActiveSessionWorkspaceView]);
+
+  useEffect(() => {
+    if (!window.electron?.pluginPlatform?.list) return;
+
+    const refreshWorkspacePlugins = () => {
+      void window.electron.pluginPlatform.list()
+        .then((catalog) => {
+          setWorkspacePlugins(getLegacyWorkspacePluginsFromCatalog(
+            projectPluginActivityRailCatalog(catalog.records),
+          ));
+        })
+        .catch(() => setWorkspacePlugins([]));
+    };
+
+    const handleEnablementChanged = (event: Event) => {
+      const detail = (event as CustomEvent<PluginEnablementChangedDetail>).detail;
+      refreshWorkspacePlugins();
+      if (!detail || detail.enabled) return;
+
+      const openBySession = openWorkspacePluginIdsBySessionIdRef.current;
+      setOpenWorkspacePluginIdsBySessionId((current) => {
+        let changed = false;
+        const next: Record<string, string[]> = {};
+        for (const [sessionId, openIds] of Object.entries(current)) {
+          if (!openIds.includes(detail.pluginId)) {
+            next[sessionId] = openIds;
+            continue;
+          }
+          changed = true;
+          next[sessionId] = openIds.filter((id) => id !== detail.pluginId);
+        }
+        return changed ? next : current;
+      });
+
+      if (getWorkspacePluginIdFromTab(activityRailTab) === detail.pluginId) {
+        setActiveSessionActivityRailTab(DEFAULT_ACTIVITY_RAIL_TAB);
+      }
+
+      if (window.electron?.workspacePlugins?.close && window.electron?.closeBrowserWorkbench) {
+        void Promise.all(Object.entries(openBySession).flatMap(([sessionId, openIds]) => {
+          if (!openIds.includes(detail.pluginId)) return [];
+          return [
+            window.electron.workspacePlugins.close({ pluginId: detail.pluginId, sessionId }),
+            window.electron.closeBrowserWorkbench(getWorkspacePluginSurfaceId(detail.pluginId, sessionId)),
+          ];
+        })).catch(() => {});
+      }
+    };
+
+    window.addEventListener(PLUGIN_ENABLEMENT_CHANGED_EVENT, handleEnablementChanged);
+    return () => {
+      window.removeEventListener(PLUGIN_ENABLEMENT_CHANGED_EVENT, handleEnablementChanged);
+    };
+  }, [activityRailTab, setActiveSessionActivityRailTab]);
+
   const activeSession = useAppStore((s) => (s.activeSessionId ? (s.sessions[s.activeSessionId] ?? s.archivedSessions[s.activeSessionId]) : undefined));
   const activeHistoryCursor = useAppStore((s) => (s.activeSessionId ? (s.sessions[s.activeSessionId] ?? s.archivedSessions[s.activeSessionId])?.historyCursor : undefined));
   const activeSessionHydrated = useAppStore((s) => (s.activeSessionId ? (s.sessions[s.activeSessionId] ?? s.archivedSessions[s.activeSessionId])?.hydrated : undefined));
@@ -2436,6 +2495,7 @@ function App() {
                 globalError={globalError}
                 activeTab={activityRailTab}
                 suspended={workspaceView === "browser"}
+                surfaceOccluded={browserWorkbenchOccluded}
                 deferPreviewMount={!activityRailTabExplicitlySet && !pendingPreviewOpenRequest}
                 pendingPreviewOpenRequest={pendingPreviewOpenRequest}
                 visualizationPreview={visualizationPreview}
