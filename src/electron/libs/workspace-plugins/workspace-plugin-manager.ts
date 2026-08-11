@@ -253,6 +253,14 @@ export class WorkspacePluginManager {
     await this.closeKey(launchKey(input.pluginId, input.sessionId));
   }
 
+  async closePlugin(pluginId: string): Promise<void> {
+    const normalized = pluginId.trim();
+    if (!normalized) return;
+    const keys = [...new Set([...this.launches.keys(), ...this.openings.keys()]
+      .filter((key) => key.startsWith(`${normalized}:`)))];
+    await Promise.all(keys.map(async (key) => await this.closeKey(key)));
+  }
+
   async syncSessionImages(input: { sessionId: string; attachments?: readonly PromptAttachment[] }): Promise<void> {
     const imageAttachments = (input.attachments ?? []).filter((attachment) => (
       attachment.kind === "image" && Boolean(attachment.storagePath?.trim())

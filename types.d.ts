@@ -341,6 +341,7 @@ type EventPayloadMapping = {
         "debug-save-trace-snapshot": { success: boolean; path?: string; error?: string };
         "preprocess-image-attachments": ImagePreprocessResult;
         "plugin-platform:list": import("./src/electron/libs/plugin-platform/plugin-package-registry").PluginPackageCatalog;
+        "plugin-platform:set-enabled": { pluginId: string; enabled: boolean };
         "workspace-plugins:list": import("./src/shared/workspace-plugins").WorkspacePluginDescriptor[];
         "workspace-plugins:open": import("./src/electron/libs/workspace-plugins/workspace-plugin-manager").WorkspacePluginLaunch;
         "workspace-plugins:close": void;
@@ -487,6 +488,7 @@ interface Window {
         openPreviewDirectoryDialog: (payload: { properties?: string[] }) => Promise<string[]>;
         pluginPlatform: {
             list: () => Promise<import("./src/electron/libs/plugin-platform/plugin-package-registry").PluginPackageCatalog>;
+            setEnabled: (input: { pluginId: string; enabled: boolean }) => Promise<{ pluginId: string; enabled: boolean }>;
         };
         workspacePlugins: {
             list: () => Promise<import("./src/shared/workspace-plugins").WorkspacePluginDescriptor[]>;

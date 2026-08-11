@@ -1285,6 +1285,7 @@ export function ActivityRail({
   onOpenSessionAnalysis,
   activeTab,
   suspended = false,
+  surfaceOccluded = false,
   pendingPreviewOpenRequest,
   onConsumePendingPreviewOpenRequest,
   visualizationPreview,
@@ -1307,6 +1308,7 @@ export function ActivityRail({
   onOpenSessionAnalysis?: () => void;
   activeTab?: ActivityRailTab;
   suspended?: boolean;
+  surfaceOccluded?: boolean;
   pendingPreviewOpenRequest?: {
     filePath: string;
     startLine?: number;
@@ -1530,7 +1532,7 @@ export function ActivityRail({
               key={`${selectedWorkspacePlugin.id}:${session?.id ?? "no-session"}`}
               plugin={selectedWorkspacePlugin}
               sessionId={session?.id}
-              hidden={suspended}
+              hidden={suspended || surfaceOccluded}
             />
           </div>
         ) : selectedTab.startsWith("workflow-agent:") ? (
