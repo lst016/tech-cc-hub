@@ -29,6 +29,12 @@ export const DEFAULT_WOO_AUTH_CONFIG = Object.freeze({
   metadataProjectId: "942177d5ad0a41cea83f53095818655b",
 });
 
+export const WOO_BROWSER_AUTH_COOKIE_NAMES = ["_WOO_ACCESS_TOKEN", "_WOO_REFRESH_TOKEN"] as const;
+
+export function isWooBrowserAuthCookieName(name: string): boolean {
+  return WOO_BROWSER_AUTH_COOKIE_NAMES.some((cookieName) => cookieName === name);
+}
+
 type WooTokenInfo = {
   universalUserId: string;
   accessToken: string;
@@ -80,6 +86,11 @@ export type WooAuthCredentials = {
   accessToken: string;
   /** token 版本号：每次刷新自增。runner 据此判断 SSE header 是否需要重建连接。 */
   version: number;
+};
+
+export type WooProjectAuthorization = {
+  ticket: string;
+  universalUserId: string;
 };
 
 export type WooAuthChangeListener = (credentials: WooAuthCredentials | null) => void;
@@ -377,6 +388,25 @@ export class WooAuthManager {
     if (this.restorePromise) return await this.restorePromise;
     if (!this.restoreAttempted) return await this.restore();
     return this.state;
+  }
+
+  async createProjectAuthorization(projectId: string): Promise<WooProjectAuthorization> {
+    const normalizedProjectId = projectId.trim();
+    if (!/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(normalizedProjectId)) {
+      throw new Error("Woo projectId format is invalid.");
+    }
+    const state = await this.getRestoredState();
+    const universalUserId = state.user?.universalUserId?.trim();
+    if (state.status !== "authenticated" || !universalUserId) {
+      throw new WooAuthenticationRequiredError();
+    }
+    const authorization = asRecord(await this.requestAuthenticated("/api/v1/auth/authorize", {
+      method: "POST",
+      body: { clientId: normalizedProjectId, clientType: "project" },
+    }));
+    const ticket = typeof authorization?.ticket === "string" ? authorization.ticket.trim() : "";
+    if (!ticket) throw new Error("Woo did not return a project authorization ticket.");
+    return { ticket, universalUserId };
   }
 
   async requestAuthenticated(pathname: string, options: WooAuthenticatedRequestOptions = {}): Promise<unknown> {

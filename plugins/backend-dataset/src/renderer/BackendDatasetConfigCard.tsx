@@ -1,11 +1,15 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
+  Check,
   CheckCircle2,
+  ChevronDown,
   Database,
   Info,
   Link2,
   LoaderCircle,
   Plus,
+  Search,
   Table2,
   Trash2,
 } from "lucide-react";
@@ -14,15 +18,23 @@ import type {
   BackendDataset,
   BackendDatasetField,
   BackendDatasetOverview,
+  BackendDatasetPage,
   BackendDatasetRelation,
   DatasetConfigLaunch,
-} from "../../../shared/backend-config";
-import { resolveBackendDatasetProjectId } from "../../../shared/backend-config";
+} from "../../../../src/shared/backend-config";
+import { resolveBackendDatasetProjectId } from "../../../../src/shared/backend-config";
 import type {
   WooMetadataEntity,
   WooMetadataFolder,
   WooMetadataRepository,
-} from "../../../electron/libs/mcp-tools/woo/client";
+} from "../../../../src/electron/libs/mcp-tools/woo/client";
+import {
+  getModelSelectMenuLayout,
+  type ModelSelectMenuLayout,
+} from "../../../../src/ui/components/models/model-select-layout.js";
+import { PROMPT_FOCUS_EVENT, PROMPT_SUBMIT_EVENT } from "../../../../src/ui/events";
+import { useAppStore } from "../../../../src/ui/store/useAppStore";
+import { filterBackendEntities } from "./backend-entity-search.js";
 
 type FolderOption = WooMetadataFolder & {
   repositoryId: string;
@@ -52,6 +64,12 @@ type SourceDraft = {
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+async function invokeBackendDatasetPlugin<T>(channel: string, payload?: unknown): Promise<T> {
+  const result = await window.electron.pluginHost.invoke("techcc-backend-dataset", channel, payload);
+  if (!result.ok) throw new Error(result.error.message);
+  return result.value as T;
 }
 
 function flattenFolders(repository: WooMetadataRepository): FolderOption[] {
@@ -117,14 +135,296 @@ function FieldToggle({ checked, label, onChange }: {
   );
 }
 
+function entityLabel(entity: WooMetadataEntity): string {
+  return entity.displayComment?.trim() || entity.entityName;
+}
+
+function entityKindLabel(entity: WooMetadataEntity): string {
+  if (entity.entityKind === "table") return "表";
+  if (entity.entityKind === "view") return "视图";
+  return "其他";
+}
+
+function BackendEntitySelect({
+  options,
+  value,
+  disabled = false,
+  loading = false,
+  onChange,
+}: {
+  options: WooMetadataEntity[];
+  value: string;
+  disabled?: boolean;
+  loading?: boolean;
+  onChange: (value: string) => void;
+}) {
+  const labelId = useId();
+  const listboxId = useId();
+  const containerRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [activeIndex, setActiveIndex] = useState(0);
+  const [menuLayout, setMenuLayout] = useState<ModelSelectMenuLayout | null>(null);
+  const selectedEntity = options.find((entity) => entity.id === value);
+  const filteredOptions = useMemo(() => filterBackendEntities(options, query), [options, query]);
+  const safeActiveIndex = filteredOptions.length > 0
+    ? Math.min(activeIndex, filteredOptions.length - 1)
+    : -1;
+
+  const closeMenu = useCallback((restoreFocus = false) => {
+    setOpen(false);
+    setQuery("");
+    if (restoreFocus) {
+      window.requestAnimationFrame(() => triggerRef.current?.focus());
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!open || disabled) return;
+
+    const handlePointerDown = (event: PointerEvent) => {
+      const target = event.target as Node;
+      if (!containerRef.current?.contains(target) && !menuRef.current?.contains(target)) {
+        closeMenu();
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") closeMenu(true);
+    };
+
+    document.addEventListener("pointerdown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [closeMenu, disabled, open]);
+
+  useLayoutEffect(() => {
+    if (!open || disabled) return;
+
+    const updateMenuLayout = () => {
+      const trigger = triggerRef.current;
+      if (!trigger) return;
+      setMenuLayout(getModelSelectMenuLayout(
+        trigger.getBoundingClientRect(),
+        window.innerWidth,
+        window.innerHeight,
+        "bottom",
+        false,
+      ));
+    };
+
+    updateMenuLayout();
+    window.addEventListener("resize", updateMenuLayout, { passive: true });
+    window.addEventListener("scroll", updateMenuLayout, { capture: true, passive: true });
+    return () => {
+      window.removeEventListener("resize", updateMenuLayout);
+      window.removeEventListener("scroll", updateMenuLayout, true);
+    };
+  }, [disabled, open]);
+
+  useEffect(() => {
+    menuRef.current
+      ?.querySelector<HTMLElement>('[data-active="true"]')
+      ?.scrollIntoView({ block: "nearest" });
+  }, [safeActiveIndex]);
+
+  const selectEntity = (entity: WooMetadataEntity) => {
+    onChange(entity.id);
+    closeMenu(true);
+  };
+
+  const moveActiveOption = (nextIndex: number) => {
+    if (filteredOptions.length === 0) return;
+    setActiveIndex(Math.min(Math.max(nextIndex, 0), filteredOptions.length - 1));
+  };
+
+  const openMenu = () => {
+    const selectedIndex = filteredOptions.findIndex((entity) => entity.id === value);
+    setActiveIndex(selectedIndex >= 0 ? selectedIndex : 0);
+    setOpen(true);
+    window.requestAnimationFrame(() => searchRef.current?.focus());
+  };
+
+  return (
+    <div ref={containerRef} className="min-w-0">
+      <span id={labelId} className="mb-1 block text-[11px] font-semibold text-[#5c6570]">
+        表或视图
+      </span>
+      <button
+        ref={triggerRef}
+        type="button"
+        role="combobox"
+        aria-haspopup="listbox"
+        aria-expanded={open && !disabled}
+        aria-controls={open && !disabled ? listboxId : undefined}
+        aria-labelledby={labelId}
+        disabled={disabled}
+        title={selectedEntity ? `${entityLabel(selectedEntity)} · ${selectedEntity.entityName}` : undefined}
+        onClick={() => open ? closeMenu() : openMenu()}
+        onKeyDown={(event) => {
+          if (event.key === "ArrowDown" && !open) {
+            event.preventDefault();
+            openMenu();
+          }
+        }}
+        className={`flex h-9 w-full min-w-0 items-center justify-between gap-2 rounded-lg border bg-white px-2.5 text-left text-xs outline-none transition ${
+          open
+            ? "border-[#6b7ff5] ring-2 ring-[#6b7ff5]/15"
+            : "border-[#cfd5dc] hover:border-[#aab4c0]"
+        } disabled:cursor-not-allowed disabled:border-[#dfe3e8] disabled:bg-[#f5f6f8] disabled:text-[#9aa1aa]`}
+      >
+        <span className={`min-w-0 flex-1 truncate ${selectedEntity ? "text-[#30363d]" : "text-[#8a929c]"}`}>
+          {loading ? "正在读取…" : selectedEntity ? entityLabel(selectedEntity) : "请选择"}
+        </span>
+        {loading
+          ? <LoaderCircle className="h-3.5 w-3.5 shrink-0 animate-spin text-[#6b7ff5]" aria-hidden="true" />
+          : <ChevronDown className={`h-3.5 w-3.5 shrink-0 text-[#818995] transition-transform ${open ? "rotate-180" : ""}`} aria-hidden="true" />}
+      </button>
+
+      {open && !disabled && typeof document !== "undefined"
+        ? createPortal(
+          <div
+            ref={menuRef}
+            className={`fixed z-[50000] overflow-hidden rounded-2xl border border-[#dfe3e8] bg-white shadow-[0_18px_48px_rgba(24,32,46,0.18)] ${!menuLayout ? "invisible" : ""}`}
+            style={menuLayout
+              ? {
+                  left: menuLayout.left,
+                  width: menuLayout.width,
+                  ...(menuLayout.direction === "top"
+                    ? { bottom: menuLayout.bottom }
+                    : { top: menuLayout.top }),
+                }
+              : undefined}
+          >
+            <div className="border-b border-[#edf0f2] p-2">
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#8a929c]" aria-hidden="true" />
+                <input
+                  ref={searchRef}
+                  autoFocus
+                  type="search"
+                  value={query}
+                  onChange={(event) => {
+                    setQuery(event.target.value);
+                    setActiveIndex(0);
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === "ArrowDown") {
+                      event.preventDefault();
+                      moveActiveOption(safeActiveIndex + 1);
+                    } else if (event.key === "ArrowUp") {
+                      event.preventDefault();
+                      moveActiveOption(safeActiveIndex - 1);
+                    } else if (event.key === "Home") {
+                      event.preventDefault();
+                      moveActiveOption(0);
+                    } else if (event.key === "End") {
+                      event.preventDefault();
+                      moveActiveOption(filteredOptions.length - 1);
+                    } else if (event.key === "Enter" && filteredOptions[safeActiveIndex]) {
+                      event.preventDefault();
+                      selectEntity(filteredOptions[safeActiveIndex]);
+                    }
+                  }}
+                  placeholder="搜索中文名或表名"
+                  aria-label="搜索中文名或表名"
+                  aria-controls={listboxId}
+                  aria-activedescendant={filteredOptions[safeActiveIndex] ? `${listboxId}-option-${safeActiveIndex}` : undefined}
+                  className="h-8 w-full rounded-lg border border-[#dfe3e8] bg-[#f7f8fa] pl-8 pr-2.5 text-xs text-[#30363d] outline-none transition placeholder:text-[#9aa1aa] focus:border-[#8c9bf7] focus:bg-white focus:ring-2 focus:ring-[#6b7ff5]/10"
+                />
+              </div>
+              <div className="mt-1.5 flex items-center justify-between px-1 text-[10px] text-[#8a929c]">
+                <span>{query ? "搜索结果" : "当前文件夹"}</span>
+                <span>{filteredOptions.length} 项</span>
+              </div>
+            </div>
+            <div id={listboxId} role="listbox" aria-labelledby={labelId} className="max-h-64 overflow-y-auto p-1.5">
+              {filteredOptions.length === 0 ? (
+                <div className="px-3 py-8 text-center text-xs text-[#8a929c]">没有匹配的表或视图</div>
+              ) : filteredOptions.map((entity, index) => {
+                const selected = entity.id === value;
+                const active = index === safeActiveIndex;
+                const label = entityLabel(entity);
+                const showTechnicalName = label !== entity.entityName;
+                return (
+                  <button
+                    key={entity.id}
+                    id={`${listboxId}-option-${index}`}
+                    type="button"
+                    role="option"
+                    aria-selected={selected}
+                    data-active={active}
+                    title={`${label} · ${entity.entityName}`}
+                    onPointerMove={() => setActiveIndex(index)}
+                    onClick={() => selectEntity(entity)}
+                    className={`flex min-h-11 w-full min-w-0 items-center gap-2 rounded-xl px-3 py-2 text-left transition-colors ${
+                      selected
+                        ? "bg-[#eef1ff] text-[#4f6ef7]"
+                        : active
+                          ? "bg-[#f5f7fb] text-[#252b33]"
+                          : "text-[#30363d] hover:bg-[#f5f7fb]"
+                    }`}
+                  >
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-xs font-medium">{label}</span>
+                      {showTechnicalName && (
+                        <span className={`mt-0.5 block truncate font-mono text-[10px] ${selected ? "text-[#6b7ff5]" : "text-[#8a929c]"}`}>
+                          {entity.entityName}
+                        </span>
+                      )}
+                    </span>
+                    <span className={`shrink-0 rounded-md px-1.5 py-0.5 text-[9px] font-semibold ${
+                      selected ? "bg-white/70 text-[#4f6ef7]" : "bg-[#f0f2f5] text-[#747d88]"
+                    }`}>
+                      {entityKindLabel(entity)}
+                    </span>
+                    {selected && <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
+                  </button>
+                );
+              })}
+            </div>
+          </div>,
+          document.body,
+        )
+        : null}
+    </div>
+  );
+}
+
+const appendPluginPrompt = (text: string) => {
+  const { prompt, setPrompt } = useAppStore.getState();
+  setPrompt(prompt.trim() ? `${prompt.trim()}\n\n${text.trim()}` : text.trim());
+  window.dispatchEvent(new CustomEvent(PROMPT_FOCUS_EVENT));
+  window.setTimeout(() => {
+    const submit = () => window.dispatchEvent(new CustomEvent(PROMPT_SUBMIT_EVENT));
+    if (typeof window.requestAnimationFrame === "function") {
+      window.requestAnimationFrame(submit);
+      return;
+    }
+    submit();
+  }, 0);
+};
+
+const submitConfirmedDataset = async (dataset: BackendDataset, requestId: string) => {
+  const result = await window.electron.pluginHost.invoke("techcc-backend-dataset", "workflow:confirm", {
+    dataset,
+    requestId,
+  });
+  if (!result.ok) throw new Error(result.error.message);
+  const prompt = (result.value as { prompt?: unknown }).prompt;
+  if (typeof prompt !== "string" || !prompt.trim()) throw new Error("Backend dataset plugin returned an empty prompt.");
+  appendPluginPrompt(prompt);
+};
+
 export function BackendDatasetConfigCard({
   launch,
-  onConfirmed,
-  onCancelled,
 }: {
   launch: DatasetConfigLaunch;
-  onConfirmed: (dataset: BackendDataset) => void;
-  onCancelled: () => void;
 }) {
   const sourceSequence = useRef(1);
   const relationSequence = useRef(1);
@@ -135,6 +435,13 @@ export function BackendDatasetConfigCard({
   const [activeSourceId, setActiveSourceId] = useState("");
   const [primarySourceId, setPrimarySourceId] = useState("");
   const [relations, setRelations] = useState<BackendDatasetRelation[]>([]);
+  const [step, setStep] = useState<"dataset" | "page">("dataset");
+  const [page, setPage] = useState<BackendDatasetPage>({
+    type: "crud",
+    name: "",
+    sortDirection: "asc",
+    operations: { detail: true, create: true, update: true, remove: true, export: true },
+  });
   const [busy, setBusy] = useState<"overview" | "repositories" | "entities" | "detail" | "save" | null>("overview");
   const [error, setError] = useState<string | null>(null);
   const [confirmed, setConfirmed] = useState<BackendDataset | null>(null);
@@ -155,6 +462,9 @@ export function BackendDatasetConfigCard({
     && source.fields.length > 0
   ));
   const canConfirm = Boolean(selectedProject && sourceConfigurationComplete && primarySourceId);
+  const primarySource = sources.find((source) => source.id === primarySourceId);
+  const pageFields = primarySource?.fields ?? [];
+  const canConfirmPage = Boolean(canConfirm && page.name.trim());
 
   const patchSource = (sourceId: string, patch: Partial<SourceDraft>) => {
     setSources((current) => current.map((source) => source.id === sourceId ? { ...source, ...patch } : source));
@@ -162,7 +472,7 @@ export function BackendDatasetConfigCard({
 
   useEffect(() => {
     let disposed = false;
-    void window.electron.invoke<BackendDatasetOverview>("backend-dataset:overview")
+    void invokeBackendDatasetPlugin<BackendDatasetOverview>("backend-dataset:overview")
       .then((nextOverview) => {
         if (disposed) return;
         setOverview(nextOverview);
@@ -184,7 +494,7 @@ export function BackendDatasetConfigCard({
     let disposed = false;
     setBusy("repositories");
     setError(null);
-    void window.electron.invoke<WooMetadataRepository[]>("backend-dataset:list-repositories", { projectId })
+    void invokeBackendDatasetPlugin<WooMetadataRepository[]>("backend-dataset:list-repositories", { projectId })
       .then((items) => {
         if (disposed) return;
         sourceSequence.current = 2;
@@ -210,7 +520,7 @@ export function BackendDatasetConfigCard({
     const folderId = activeSource.folderId;
     setBusy("entities");
     setError(null);
-    void window.electron.invoke<WooMetadataEntity[]>("backend-dataset:list-entities", { projectId, folderId })
+    void invokeBackendDatasetPlugin<WooMetadataEntity[]>("backend-dataset:list-entities", { projectId, folderId })
       .then((items) => {
         if (disposed) return;
         setSources((current) => current.map((source) => {
@@ -244,7 +554,7 @@ export function BackendDatasetConfigCard({
     const entityId = activeSource.entityId;
     setBusy("detail");
     setError(null);
-    void window.electron.invoke<EntityDetailResult>("backend-dataset:entity-detail", { projectId, entityId })
+    void invokeBackendDatasetPlugin<EntityDetailResult>("backend-dataset:entity-detail", { projectId, entityId })
       .then((result) => {
         if (disposed) return;
         setSources((current) => current.map((source) => (
@@ -394,6 +704,24 @@ export function BackendDatasetConfigCard({
     }));
   };
 
+  const continueToPageConfiguration = () => {
+    if (!canConfirm || !primarySource) {
+      setError("请至少完成一张数据表及字段配置。");
+      return;
+    }
+    setPage((current) => ({
+      ...current,
+      name: current.name || `${primarySource.entityName} 管理`,
+      sortField: current.sortField && pageFields.some((field) => (
+        field.key === current.sortField && field.sortable
+      ))
+        ? current.sortField
+        : undefined,
+    }));
+    setError(null);
+    setStep("page");
+  };
+
   const confirm = async () => {
     if (!selectedProject || !canConfirm) {
       setError("请至少完成一张数据表及字段配置。");
@@ -403,7 +731,7 @@ export function BackendDatasetConfigCard({
     setError(null);
     try {
       const primarySource = sources.find((source) => source.id === primarySourceId) ?? sources[0]!;
-      const dataset = await window.electron.invoke<BackendDataset>("backend-dataset:save", {
+      const dataset = await invokeBackendDatasetPlugin<BackendDataset>("backend-dataset:save", {
         name: sources.length === 1 ? primarySource.entityName : `${primarySource.entityName} 等 ${sources.length} 张表`,
         projectId,
         projectName: selectedProject.name,
@@ -421,9 +749,10 @@ export function BackendDatasetConfigCard({
           fields: source.fields,
         })),
         relations,
+        page,
       });
+      await submitConfirmedDataset(dataset, launch.requestId);
       setConfirmed(dataset);
-      onConfirmed(dataset);
     } catch (reason) {
       setError(errorMessage(reason));
     } finally {
@@ -472,6 +801,7 @@ export function BackendDatasetConfigCard({
         {busy ? <LoaderCircle className="h-4 w-4 animate-spin text-[#667085]" /> : null}
       </header>
 
+      {step === "dataset" ? <>
       <div className="border-b border-[#e7eaee] bg-[#fbfcfd] px-4 py-3">
         <label className="block max-w-[320px]">
           <span className="mb-1 block text-[11px] font-semibold text-[#5c6570]">Woo 项目</span>
@@ -535,13 +865,13 @@ export function BackendDatasetConfigCard({
                   {folderOptions.map((folder) => <option key={folder.id} value={folder.id}>{folder.label}</option>)}
                 </select>
               </label>
-              <label>
-                <span className="mb-1 block text-[11px] font-semibold text-[#5c6570]">表或视图</span>
-                <select disabled={!activeSource.folderId || busy === "entities"} value={activeSource.entityId} onChange={(event) => changeEntity(event.target.value)} className="h-9 w-full rounded-lg border border-[#cfd5dc] bg-white px-2.5 text-xs disabled:bg-[#f5f6f8]">
-                  <option value="">{busy === "entities" ? "正在读取…" : "请选择"}</option>
-                  {activeSource.entityOptions.map((entity) => <option key={entity.id} value={entity.id}>{entity.displayComment || entity.entityName}</option>)}
-                </select>
-              </label>
+              <BackendEntitySelect
+                options={activeSource.entityOptions}
+                value={activeSource.entityId}
+                disabled={!activeSource.folderId || busy === "entities"}
+                loading={busy === "entities"}
+                onChange={changeEntity}
+              />
             </div>
             <div className="mt-2 flex items-center justify-between gap-3">
               <span className="text-[11px] text-[#818995]">别名：{activeSource.alias}</span>
@@ -621,15 +951,68 @@ export function BackendDatasetConfigCard({
           </div>
         )}
       </div>
+      </> : <div className="space-y-4 bg-bg-100/45 px-4 py-4">
+        <div>
+          <div className="text-sm font-semibold text-ink-900">选择页面类型</div>
+          <p className="mt-1 text-xs text-muted">数据集已准备好，请确认此页面按何种方式生成。</p>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          {([
+            ["crud", "标准 CRUD 表格", "生成列表、筛选、排序和已选操作的后台页面。"],
+            ["custom", "自定义页面", "把数据集与页面名称交给 Agent，由其按需求规划专用界面。"],
+          ] as const).map(([type, title, description]) => (
+            <button
+              key={type}
+              type="button"
+              onClick={() => setPage((current) => ({ ...current, type }))}
+              aria-pressed={page.type === type}
+              className={`group rounded-xl border px-3.5 py-3 text-left outline-none transition duration-150 focus-visible:border-accent/50 focus-visible:ring-2 focus-visible:ring-accent/15 ${page.type === type ? "border-accent/30 bg-accent-subtle shadow-[0_1px_3px_rgba(68,48,38,0.06)]" : "border-ink-900/8 bg-white hover:border-ink-900/14 hover:bg-surface-secondary/60"}`}
+            >
+              <div className="flex items-center gap-2.5 text-sm font-semibold text-ink-800">
+                <span className={`grid h-[18px] w-[18px] shrink-0 place-items-center rounded-full border transition ${page.type === type ? "border-accent bg-accent text-white" : "border-ink-900/20 bg-white group-hover:border-ink-900/30"}`}>
+                  {page.type === type ? <Check className="h-3 w-3" strokeWidth={2.5} /> : null}
+                </span>
+                {title}
+              </div>
+              <p className="mt-2 pl-7 text-xs leading-5 text-muted">{description}</p>
+            </button>
+          ))}
+        </div>
+
+        <div className="rounded-xl border border-ink-900/8 bg-white p-3.5 shadow-[0_1px_3px_rgba(22,24,29,0.03)]">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label>
+              <span className="mb-1 block text-[11px] font-semibold text-ink-600">页面名称</span>
+              <input value={page.name} onChange={(event) => setPage((current) => ({ ...current, name: event.target.value }))} className="h-9 w-full rounded-lg border border-black/10 bg-white px-2.5 text-xs text-ink-800 outline-none focus:border-accent" />
+            </label>
+            <label>
+              <span className="mb-1 block text-[11px] font-semibold text-ink-600">默认排序</span>
+              <select value={page.sortField ?? ""} onChange={(event) => setPage((current) => ({ ...current, sortField: event.target.value || undefined }))} className="h-9 w-full rounded-lg border border-black/10 bg-white px-2.5 text-xs text-ink-800 outline-none focus:border-accent">
+                <option value="">不设置</option>
+                {pageFields.filter((field) => field.sortable).map((field) => <option key={field.key} value={field.key}>{field.label}</option>)}
+              </select>
+            </label>
+          </div>
+          {page.sortField ? <label className="mt-3 block max-w-[calc(50%-6px)]">
+            <span className="mb-1 block text-[11px] font-semibold text-ink-600">排序方向</span>
+            <select value={page.sortDirection} onChange={(event) => setPage((current) => ({ ...current, sortDirection: event.target.value as "asc" | "desc" }))} className="h-9 w-full rounded-lg border border-black/10 bg-white px-2.5 text-xs text-ink-800 outline-none focus:border-accent"><option value="asc">升序</option><option value="desc">降序</option></select>
+          </label> : null}
+          {page.type === "crud" ? <fieldset className="mt-4">
+            <legend className="text-[11px] font-semibold text-ink-600">页面操作</legend>
+            <div className="mt-2 flex flex-wrap gap-x-4 gap-y-2">
+              {([ ["detail", "详情"], ["create", "新增"], ["update", "编辑"], ["remove", "删除"], ["export", "导出"] ] as const).map(([key, label]) => <label key={key} className="inline-flex items-center gap-1.5 text-xs text-ink-700"><input type="checkbox" checked={page.operations[key]} onChange={(event) => setPage((current) => ({ ...current, operations: { ...current.operations, [key]: event.target.checked } }))} className="h-3.5 w-3.5 accent-accent" />{label}</label>)}
+            </div>
+          </fieldset> : null}
+        </div>
+      </div>}
 
       {error && <div role="alert" className="mx-4 mb-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">{error}</div>}
-      <footer className="flex flex-col gap-3 border-t border-[#e7eaee] bg-[#fbfcfd] px-4 py-3 sm:flex-row sm:items-center">
-        <div className="inline-flex min-w-0 flex-1 items-start gap-2 text-[11px] leading-5 text-[#737c87]"><Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />当前 Woo 接口只读取元数据，不会修改线上数据或表结构。</div>
+      <footer className="flex flex-col gap-3 border-t border-ink-900/8 bg-surface-secondary/45 px-4 py-3 sm:flex-row sm:items-center">
+        <div className="inline-flex min-w-0 flex-1 items-start gap-2 text-[11px] leading-5 text-[#737c87]"><Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />{step === "dataset" ? "当前 Woo 接口只读取元数据，不会修改线上数据或表结构。" : "确认后会将数据集和页面配置一起交给当前 Agent。"}</div>
         <div className="flex shrink-0 items-center justify-end gap-2">
-          <button type="button" disabled={Boolean(busy)} onClick={() => { setCancelled(true); onCancelled(); }} className="inline-flex h-9 items-center justify-center rounded-lg border border-[#d5dae0] bg-white px-3 text-xs font-semibold text-[#59616b] transition hover:bg-[#f5f7f9] disabled:opacity-45">取消</button>
-          <button type="button" title={!canConfirm ? "请至少完成一张数据表及字段配置" : undefined} disabled={Boolean(busy) || !canConfirm} onClick={() => void confirm()} className="inline-flex h-9 items-center justify-center rounded-lg bg-[#4f6ef7] px-4 text-xs font-semibold text-white transition hover:bg-[#405fdc] disabled:cursor-not-allowed disabled:opacity-45">
-            确认并交给 Agent
-          </button>
+          {step === "page" ? <button type="button" disabled={Boolean(busy)} onClick={() => setStep("dataset")} className="inline-flex h-9 items-center justify-center rounded-lg border border-black/10 bg-white px-3 text-xs font-semibold text-ink-700 transition hover:bg-surface-secondary disabled:opacity-45">返回重选数据集</button> : null}
+          <button type="button" disabled={Boolean(busy)} onClick={() => { setCancelled(true); appendPluginPrompt(`我取消了本次数据集配置（request_id: ${launch.requestId}），请不要使用未确认的数据集。`); }} className="inline-flex h-9 items-center justify-center rounded-lg border border-[#d5dae0] bg-white px-3 text-xs font-semibold text-[#59616b] transition hover:bg-[#f5f7f9] disabled:opacity-45">取消</button>
+          {step === "dataset" ? <button type="button" title={!canConfirm ? "请至少完成一张数据表及字段配置" : undefined} disabled={Boolean(busy) || !canConfirm} onClick={continueToPageConfiguration} className="inline-flex h-9 items-center justify-center rounded-lg bg-accent px-4 text-xs font-semibold text-white transition hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-45">下一步：选择页面类型</button> : <button type="button" title={!canConfirmPage ? "请填写页面名称" : undefined} disabled={Boolean(busy) || !canConfirmPage} onClick={() => void confirm()} className="inline-flex h-9 items-center justify-center rounded-lg bg-accent px-4 text-xs font-semibold text-white transition hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-45">确认页面配置并交给 Agent</button>}
         </div>
       </footer>
     </section>

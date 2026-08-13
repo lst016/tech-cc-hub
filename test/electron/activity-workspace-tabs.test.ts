@@ -7,6 +7,9 @@ import {
   buildActivityWorkspaceTabs,
   buildWorkflowAgentWorkspaceTabs,
   getActivityRailTabAfterClosingWorkflowAgent,
+  getBrowserInstanceIdFromTab,
+  isBrowserInstanceTab,
+  getBrowserInstanceTabId,
   getWorkspacePluginIdFromTab,
   getWorkspacePluginTabId,
   getWorkflowAgentTabId,
@@ -26,12 +29,12 @@ describe("activity workspace tabs", () => {
     }).filter((tab) => tab.visible);
 
     assert.deepEqual(visibleTabs.map((tab) => tab.id), ["preview", "usage", "browser"]);
-    assert.equal(shouldShowCreateBrowserTab(false), false);
+    assert.equal(shouldShowCreateBrowserTab(false), true);
     assert.equal(shouldShowCreateGitTab(false), true);
     assert.equal(shouldShowCreateTerminalTab(false), true);
   });
 
-  it("keeps preview first when the browser tab is visible", () => {
+  it("keeps preview first when the legacy browser tab is visible", () => {
     const visibleTabs = buildActivityWorkspaceTabs({
       activeTab: "browser",
       showBrowserTab: true,
@@ -40,7 +43,30 @@ describe("activity workspace tabs", () => {
     assert.deepEqual(visibleTabs.map((tab) => tab.id), ["preview", "usage", "browser"]);
     assert.equal(visibleTabs.find((tab) => tab.id === "browser")?.active, true);
     assert.equal(visibleTabs.find((tab) => tab.id === "preview")?.title, "文件预览");
-    assert.equal(shouldShowCreateBrowserTab(true), false);
+    assert.equal(shouldShowCreateBrowserTab(true), true);
+  });
+
+  it("builds independently selectable browser instance tabs", () => {
+    const localBrowserTab = getBrowserInstanceTabId("local-1");
+    const docsBrowserTab = getBrowserInstanceTabId("docs_2");
+    const visibleTabs = buildActivityWorkspaceTabs({
+      activeTab: docsBrowserTab,
+      showBrowserTab: true,
+      browserTabs: [
+        { id: localBrowserTab, label: "localhost:5173", title: "本地开发" },
+        { id: docsBrowserTab, label: "文档", title: "产品文档" },
+      ],
+    }).filter((tab) => tab.visible);
+
+    assert.deepEqual(visibleTabs.map((tab) => tab.id), ["preview", "usage", localBrowserTab, docsBrowserTab]);
+    assert.equal(visibleTabs.find((tab) => tab.id === localBrowserTab)?.active, false);
+    assert.equal(visibleTabs.find((tab) => tab.id === docsBrowserTab)?.active, true);
+    assert.equal(getBrowserInstanceIdFromTab(docsBrowserTab), "docs_2");
+    assert.equal(isBrowserInstanceTab(docsBrowserTab), true);
+    assert.equal(getBrowserInstanceIdFromTab("browser:"), null);
+    assert.equal(isBrowserInstanceTab("browser:"), false);
+    assert.equal(getBrowserInstanceIdFromTab("browser:invalid/id"), null);
+    assert.equal(isBrowserInstanceTab("browser:invalid/id"), false);
   });
 
   it("keeps the git tab optional until the user opens it", () => {
@@ -119,7 +145,7 @@ describe("activity workspace tabs", () => {
       showBrowserTab: false,
       workspacePlugins: [{
         id: "codex-canvas",
-        label: "Canvas",
+        label: "画布",
         surface: "browser-view",
         permissions: ["session.snapshot", "session.send"],
       }],
@@ -267,7 +293,7 @@ describe("activity workspace tabs", () => {
         canCreateGitTab: shouldShowCreateGitTab(false),
         canCreateTerminalTab: shouldShowCreateTerminalTab(false),
       }).map((option) => option.id),
-      ["sidechat", "git", "terminal"],
+      ["browser", "sidechat", "git", "terminal"],
     );
     assert.deepEqual(
       buildActivityWorkspaceCreateOptions({
@@ -316,15 +342,15 @@ describe("activity workspace tabs", () => {
         canCreateTerminalTab: false,
         workspacePlugins: [{
           id: "codex-canvas",
-          label: "Canvas",
+          label: "画布",
           surface: "browser-view",
           permissions: ["session.snapshot", "session.send", "session.images.receive"],
         }],
       }),
       [{
         id: "plugin:codex-canvas",
-        label: "Canvas",
-        title: "Open Canvas",
+        label: "画布",
+        title: "打开画布",
       }],
     );
   });
@@ -370,6 +396,15 @@ describe("activity workspace tabs", () => {
     assert.doesNotMatch(railSource, /ActivityWorkspaceTabs/);
     assert.doesNotMatch(browserSource, /ActivityWorkspaceTabs/);
     assert.doesNotMatch(browserSource, /onOpenUsage|onOpenPreview|onOpenGit|onOpenTerminal/);
+  });
+
+  it("keeps the default browser instance on the chat session scope", () => {
+    const appSource = readFileSync("src/ui/App.tsx", "utf8");
+    const browserSource = readFileSync("src/ui/components/BrowserWorkbenchPage.tsx", "utf8");
+
+    assert.match(browserSource, /browserInstanceId !== DEFAULT_BROWSER_WORKBENCH_INSTANCE_ID/);
+    assert.match(browserSource, /:\s*sessionId;/);
+    assert.match(appSource, /instanceId === DEFAULT_BROWSER_WORKBENCH_INSTANCE_ID[\s\S]{0,120}\? activeSessionId/);
   });
 
   it("switches to the browser workspace when an agent opens a BrowserView page", () => {

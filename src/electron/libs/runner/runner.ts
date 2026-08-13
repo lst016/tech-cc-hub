@@ -202,6 +202,8 @@ export type RunnerOptions = {
   resumeSessionId?: string;
   onEvent: (event: ServerEvent) => void;
   onSessionUpdate?: (updates: Partial<Session>) => void;
+  /** Rebuild a provider session from local history after an empty success. */
+  onEmptySuccess?: () => Promise<boolean> | boolean;
 };
 
 export type RunnerHandle = {
@@ -720,7 +722,7 @@ function buildVisibleAssistantMessage(sessionId: string, text: string, model?: s
 function buildEmptySuccessFallbackMessage(sessionId: string, model?: string): SDKMessage {
   return buildVisibleAssistantMessage(
     sessionId,
-    "模型返回了空响应，已停止在当前 provider 会话中续跑。下一次发送消息将自动使用压缩历史创建新的 provider 会话。",
+    "模型返回了空响应，正在使用压缩历史创建新的 provider 会话并自动继续。",
     model,
   );
 }
@@ -763,6 +765,7 @@ export async function runClaude(options: RunnerOptions): Promise<RunnerHandle> {
     resumeSessionId,
     onEvent,
     onSessionUpdate,
+    onEmptySuccess,
   } = options;
   const abortController = new AbortController();
   const permissionMode = normalizeReleasePermissionMode(runtime?.permissionMode);
@@ -1055,6 +1058,7 @@ export async function runClaude(options: RunnerOptions): Promise<RunnerHandle> {
     const enabledBuiltinMcpServerNames = resolveRunnerBuiltinMcpServerNames(
       profile.builtinMcpServers,
       getGlobalRuntimeConfig(),
+      { prompt: nextPrompt },
     );
     const nextBuiltinMcpServerNames = new Set(enabledBuiltinMcpServerNames);
     if (builtinMcpServerSetsEqual(activeBuiltinMcpServerNames, nextBuiltinMcpServerNames)) {
@@ -1359,6 +1363,7 @@ export async function runClaude(options: RunnerOptions): Promise<RunnerHandle> {
       const enabledBuiltinMcpServerNames = resolveRunnerBuiltinMcpServerNames(
         [...desiredBuiltinMcpServerNames],
         syncedGlobalRuntimeConfig,
+        { prompt },
       );
       const enabledBuiltinMcpServerSet = new Set(enabledBuiltinMcpServerNames);
       activeBuiltinMcpServerNames = new Set(enabledBuiltinMcpServerNames);
@@ -1800,6 +1805,16 @@ export async function runClaude(options: RunnerOptions): Promise<RunnerHandle> {
           if (!emptySuccess) captureContextUsage();
           if (emptySuccess) {
             sendMessage(buildEmptySuccessFallbackMessage(session.id, requestedModelForError));
+            const recoveryStarted = await onEmptySuccess?.();
+            if (recoveryStarted) {
+              console.warn("[runner][empty-success-recovery-started]", { sessionId: session.id });
+              foregroundTurnPending = false;
+              emittedTerminalStatus = true;
+              runnerClosed = true;
+              promptInput.close();
+              q.close();
+              continue;
+            }
           }
           const visibleResultText = getVisibleTerminalResultText(message, awaitingVisiblePostToolResponse);
           if (visibleResultText) {

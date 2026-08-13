@@ -16,6 +16,19 @@ const fieldSchema = z.object({
   sortable: z.boolean().optional(),
   required: z.boolean().optional(),
 }).strict();
+const pageSchema = z.object({
+  type: z.enum(["crud", "custom"]),
+  name: z.string().trim().min(1).max(120),
+  sortField: z.string().trim().min(1).max(160).optional(),
+  sortDirection: z.enum(["asc", "desc"]),
+  operations: z.object({
+    detail: z.boolean(),
+    create: z.boolean(),
+    update: z.boolean(),
+    remove: z.boolean(),
+    export: z.boolean(),
+  }).strict(),
+}).strict();
 const saveDatasetSchema = z.object({
   id: idSchema.optional(),
   name: z.string().trim().min(1).max(120),
@@ -42,6 +55,7 @@ const saveDatasetSchema = z.object({
     toField: z.string().trim().min(1).max(160),
     joinType: z.enum(["left", "inner"]),
   }).strict()).max(50),
+  page: pageSchema.optional(),
 }).strict();
 
 export function registerBackendDatasetIpcHandlers(userDataPath: string): BackendDatasetService {

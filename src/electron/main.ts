@@ -1,6 +1,7 @@
 import {
     app,
     BrowserWindow,
+    WebContentsView,
     clipboard,
     dialog,
     globalShortcut,
@@ -11,6 +12,7 @@ import {
     nativeImage,
     safeStorage,
     shell,
+    session as electronSession,
     systemPreferences,
     desktopCapturer,
     type MessageBoxOptions,
@@ -31,7 +33,7 @@ import type { OAuthClientInformationMixed, OAuthClientMetadata, OAuthTokens } fr
 import { ipcMainHandle, isDev, DEV_PORT } from "./util.js";
 import { registerEmulatorInstallerIpc } from "./libs/emulator-installer/ipc.js";
 import { registerEmulatorRemoteIpc } from "./libs/emulator-remote/index.js";
-import { getPreloadPath, getUIPath, getIconPath } from "./pathResolver.js";
+import { getBackendDemoPreloadPath, getPreloadPath, getUIPath, getIconPath } from "./pathResolver.js";
 import { getStaticData, pollResources, stopPolling } from "./test.js";
 import { handleClientEvent, handleLarkCardAction, sessions, cleanupAllSessions, setChannelReplySender, listStoredSessionsForRenderer, initializeTaskExecutor, initializeNoteRepository, initializeAnnotationStore, registerAnnotationIpcHandlers } from "./ipc-handlers.js";
 import { generateSessionTitle } from "./libs/util.js";
@@ -84,9 +86,10 @@ import {
 import { findWooAuthDeepLink } from "./libs/woo/woo-deep-link.js";
 import { setDefaultWooAuthManager, WooAuthManager } from "./libs/woo/woo-auth-manager.js";
 import { configureWooAuthAccess, getWooAuthCredentials } from "./libs/woo/woo-auth-accessor.js";
-import { registerBackendDatasetIpcHandlers } from "./libs/backend-dataset/backend-dataset-ipc.js";
+import { BackendDatasetService } from "./libs/backend-dataset/backend-dataset-service.js";
 import { loadAgentRuleDocuments, saveUserAgentRuleDocument } from "./libs/agent-rule-docs.js";
-import { handleSkillManagerInvoke, registerSkillManagerHandlers } from "./libs/skill-manager/ipc-handlers.js";
+import { handleSkillManagerInvoke, initSkillManager, registerSkillManagerHandlers } from "./libs/skill-manager/ipc-handlers.js";
+import { getAllSkills, getTagsMap } from "./libs/skill-manager/db.js";
 import { initializeProjectWorkspaceMapStore, getProjectWorkspaceMapStore } from "./libs/teambtion-task/project-workspace-map-store.js";
 import { resolveFeishuProjectMcpConfig } from "./libs/teambtion-task/fp-mcp-client.js";
 import { registerCronIpcHandlers, IpcCronEventEmitter } from "./libs/cron/cron-ipc-handlers.js";
@@ -116,6 +119,27 @@ import type { ClientEvent, PromptAttachment, ServerEvent } from "./types.js";
 import { BrowserWorkbenchManager, type BrowserWorkbenchBounds, type BrowserWorkbenchEvent, type BrowserWorkbenchNetworkLogInput, type BrowserWorkbenchRecordedAction, type BrowserWorkbenchState } from "./browser-manager.js";
 import { registerBrowserWorkbenchIpcHandlers } from "./ipc/browser-workbench-ipc.js";
 import { selectBrowserWorkbenchEvictionIds } from "./libs/browser-workbench/browser-workbench-retention.js";
+import {
+  BROWSER_WORKBENCH_PARTITION,
+  BrowserWorkbenchViewHost,
+} from "./libs/browser-workbench/browser-workbench-session.js";
+import {
+  createAuthenticatedBackendDemoFetchPort,
+  createBackendDemoMainRuntime,
+  createManagedSkillTrustSnapshotLoader,
+  type BackendDemoMainRuntime,
+} from "./libs/backend-demo/backend-demo-main-runtime.js";
+import { BackendDemoProjectService, createManagedSkillTrustPort } from "./libs/backend-demo/backend-demo-service.js";
+import { BackendDemoStore } from "./libs/backend-demo/backend-demo-store.js";
+import { BackendDemoSurfaceHost } from "./libs/backend-demo/backend-demo-surface.js";
+import { BackendDemoSkillInstaller } from "./libs/backend-demo/backend-demo-skill-installer.js";
+import { createSkillManagerBackendDemoInstallPort } from "./libs/backend-demo/backend-demo-managed-skill-port.js";
+import { BackendDemoQueryClient } from "./libs/backend-demo/backend-demo-query-client.js";
+import { buildBackendDemoAgentPrompt } from "../shared/backend-demo-agent-prompt.js";
+import {
+  createBackendPageSpecTemplate,
+  createProtocolOnlyBackendRuntimeManifest,
+} from "../shared/backend-demo.js";
 import { WorkspacePluginManager } from "./libs/workspace-plugins/workspace-plugin-manager.js";
 import {
   startWorkspacePluginBridge,
@@ -124,6 +148,8 @@ import {
 } from "./libs/workspace-plugins/workspace-plugin-bridge.js";
 import { listPluginPackageCatalog } from "./libs/plugin-platform/plugin-package-registry.js";
 import { PluginEnablementStore } from "./libs/plugin-platform/plugin-enablement-store.js";
+import { PluginHost } from "./libs/plugin-platform/plugin-host.js";
+import { PluginRuntimeManager } from "./libs/plugin-platform/plugin-runtime-manager.js";
 import { getGeneratedImagesRoot } from "./libs/image/image-generation-artifacts.js";
 import { startDevBackendBridge, DEV_BACKEND_BRIDGE_PORT } from "./dev-backend-bridge.js";
 import { buildSessionSlashCommandItems } from "./libs/slash-command-catalog.js";
@@ -209,6 +235,14 @@ let mainWindow: BrowserWindow | null = null;
 const DEFAULT_BROWSER_WORKBENCH_SESSION_ID = "global";
 const browserWorkbenches = new Map<string, BrowserWorkbenchManager>();
 const browserWorkbenchEventListeners = new Set<(event: BrowserWorkbenchEvent) => void>();
+const browserWorkbenchViewHost = new BrowserWorkbenchViewHost(() => {
+  const window = mainWindow;
+  if (!window || window.isDestroyed()) return null;
+  return {
+    addChildView: (view) => window.contentView.addChildView(view),
+    removeChildView: (view) => window.contentView.removeChildView(view),
+  };
+});
 let stopDevBackendBridge: (() => void) | null = null;
 let channelBridgeController: ChannelBridgeController | null = null;
 let unsubscribeChannelConfig: (() => void) | null = null;
@@ -216,7 +250,14 @@ let workspacePluginManager: WorkspacePluginManager | null = null;
 let codexRuntimeLoginManager: CodexRuntimeLoginManager | null = null;
 let modelCatalogSyncScheduler: ModelCatalogSyncScheduler | null = null;
 let wooAuthManager: WooAuthManager | null = null;
-let backendDatasetService: ReturnType<typeof registerBackendDatasetIpcHandlers> | null = null;
+let backendDatasetService: BackendDatasetService | null = null;
+let backendDemoStore: BackendDemoStore | null = null;
+let backendDemoSkillInstaller: BackendDemoSkillInstaller | null = null;
+let backendDemoRuntime: BackendDemoMainRuntime | null = null;
+let backendDemoBrowserWorkbench: BrowserWorkbenchManager | null = null;
+const disabledRuntimePluginIds = new Set<string>();
+let pluginRuntimeManager: PluginRuntimeManager | null = null;
+let pluginHost: PluginHost | null = null;
 let openConnectorRuntimeManager: OpenConnectorRuntimeManager | null = null;
 let loginStateBridge: LoginStateBridge | null = null;
 let wantaCloudAuthManager: WantaCloudAuthManager | null = null;
@@ -1922,6 +1963,14 @@ function getBrowserWorkbench(sessionId?: unknown): BrowserWorkbenchManager | nul
 
   const manager = new BrowserWorkbenchManager(mainWindow, resolvedSessionId, {
     resolveWorkspaceRoot: () => sessions.getSession(resolvedSessionId)?.cwd ?? process.cwd(),
+    attachView: (view) => browserWorkbenchViewHost.attach(view),
+    detachView: (view) => browserWorkbenchViewHost.detach(view),
+    onRenderProcessGone: (details) => {
+      log.error("[browser-workbench] render-process-gone", {
+        sessionId: resolvedSessionId,
+        ...details,
+      });
+    },
   });
   manager.addEventListener((event) => {
     for (const listener of browserWorkbenchEventListeners) {
@@ -1987,6 +2036,108 @@ async function listPluginPlatformCatalog() {
   return await listPluginPackageCatalog(workspacePluginsRoot(), {
     disabledPluginIds: enablement.disabledPluginIds,
   });
+}
+
+function getPluginHost(): PluginHost {
+  if (!pluginHost) throw new Error("插件运行时尚未初始化。");
+  return pluginHost;
+}
+
+async function invokePluginHostCapability(pluginId: string, channel: string, payload: unknown): Promise<unknown> {
+  if (pluginId !== "techcc-backend-dataset") {
+    throw new Error(`Plugin ${pluginId} is not authorized to invoke host channel ${channel}.`);
+  }
+  if (!backendDatasetService) throw new Error("后台数据集服务尚未初始化。");
+
+  if (channel === "backend-dataset:overview") return await backendDatasetService.overview();
+  if (channel === "backend-dataset:list-repositories") {
+    const projectId = typeof (payload as { projectId?: unknown })?.projectId === "string"
+      ? (payload as { projectId: string }).projectId.trim()
+      : "";
+    if (!projectId) throw new Error("后台数据集参数 projectId 不能为空。");
+    return await backendDatasetService.listRepositories(projectId);
+  }
+  if (channel === "backend-dataset:list-entities") {
+    const input = payload as { projectId?: unknown; folderId?: unknown } | null;
+    const projectId = typeof input?.projectId === "string" ? input.projectId.trim() : "";
+    const folderId = typeof input?.folderId === "string" ? input.folderId.trim() : "";
+    if (!projectId || !folderId) throw new Error("后台数据集参数 projectId 和 folderId 不能为空。");
+    return await backendDatasetService.listEntities(projectId, folderId);
+  }
+  if (channel === "backend-dataset:entity-detail") {
+    const input = payload as { projectId?: unknown; entityId?: unknown } | null;
+    const projectId = typeof input?.projectId === "string" ? input.projectId.trim() : "";
+    const entityId = typeof input?.entityId === "string" ? input.entityId.trim() : "";
+    if (!projectId || !entityId) throw new Error("后台数据集参数 projectId 和 entityId 不能为空。");
+    return await backendDatasetService.getEntityDetail(projectId, entityId);
+  }
+  if (channel === "backend-dataset:save") {
+    if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+      throw new Error("后台数据集保存参数无效。");
+    }
+    return await backendDatasetService.saveDataset(payload as Parameters<NonNullable<typeof backendDatasetService>["saveDataset"]>[0]);
+  }
+  if (channel === "backend-demo-project:list") {
+    if (!backendDemoStore) throw new Error("Backend Demo store is not initialized.");
+    return await backendDemoStore.listProjects();
+  }
+  if (channel === "backend-demo-agent-prompt:resolve") {
+    if (!backendDemoStore || !backendDemoSkillInstaller) {
+      throw new Error("Backend Demo runtime is not initialized.");
+    }
+    const backendProjectId = typeof (payload as { backendProjectId?: unknown })?.backendProjectId === "string"
+      ? (payload as { backendProjectId: string }).backendProjectId.trim()
+      : "";
+    if (!backendProjectId) throw new Error("Backend project ID is required.");
+    const dataset = (payload as { dataset?: unknown })?.dataset;
+    const project = await backendDemoStore.getProject(backendProjectId);
+    const manifestRecord = project
+      ? await backendDemoStore.getManifest(backendProjectId, undefined, project.testEndpoint)
+      : null;
+    const templateManifest = manifestRecord?.manifest
+      ?? createProtocolOnlyBackendRuntimeManifest(backendProjectId);
+    const pageSpecTemplate = dataset
+      ? await createBackendPageSpecTemplate(
+          dataset as Parameters<typeof createBackendPageSpecTemplate>[0],
+          templateManifest,
+        )
+      : undefined;
+    const trustedSkill = await backendDemoStore.getTrustedSkill(backendProjectId);
+    if (trustedSkill) {
+      return {
+        backendProjectId,
+        status: "trusted" as const,
+        source: "cache" as const,
+        agentPrompt: buildBackendDemoAgentPrompt({
+          backendProjectId,
+          projectSkillContent: trustedSkill.content,
+        }),
+        pageSpecTemplate,
+      };
+    }
+    try {
+      const installed = await backendDemoSkillInstaller.installCandidate(backendProjectId);
+      return { ...installed, source: "remote" as const, pageSpecTemplate };
+    } catch (error) {
+      return {
+        backendProjectId,
+        status: "protocol-only" as const,
+        source: "fallback" as const,
+        warning: error instanceof Error ? error.message : String(error),
+        agentPrompt: buildBackendDemoAgentPrompt({ backendProjectId }),
+        pageSpecTemplate,
+      };
+    }
+  }
+  if (channel === "backend-demo-skill:install") {
+    if (!backendDemoSkillInstaller) throw new Error("Backend Demo skill installer is not initialized.");
+    const backendProjectId = typeof (payload as { backendProjectId?: unknown })?.backendProjectId === "string"
+      ? (payload as { backendProjectId: string }).backendProjectId.trim()
+      : "";
+    if (!backendProjectId) throw new Error("Backend project ID is required.");
+    return await backendDemoSkillInstaller.installCandidate(backendProjectId);
+  }
+  throw new Error(`Plugin ${pluginId} is not authorized to invoke host channel ${channel}.`);
 }
 
 async function generateWorkspacePluginImage(
@@ -2086,6 +2237,11 @@ function openBrowserWorkbenchForIpc(url: string, sessionId?: unknown): BrowserWo
   }
 
   try {
+    if (backendDemoRuntime?.ownsBrowserNavigation(resolvedSessionId, url)) {
+      backendDemoBrowserWorkbench?.showManagedView();
+      return backendDemoBrowserWorkbench?.getState() ?? browserWorkbench.getState();
+    }
+    backendDemoRuntime?.closeForWindowLifecycle();
     const state = browserWorkbench.open(url);
     touchBrowserWorkbench(resolvedSessionId, browserWorkbench);
     enforceBrowserWorkbenchRetention(resolvedSessionId);
@@ -2106,13 +2262,7 @@ function closeAllBrowserWorkbenches(): void {
   }
   browserWorkbenches.clear();
   browserWorkbenchEventListeners.clear();
-  if (!mainWindow || mainWindow.isDestroyed()) return;
-  for (const view of mainWindow.getBrowserViews()) {
-    mainWindow.removeBrowserView(view);
-    if (!view.webContents.isDestroyed()) {
-      view.webContents.close({ waitForBeforeUnload: false });
-    }
-  }
+  browserWorkbenchViewHost.clear();
 }
 
 function hideAllBrowserWorkbenches(): BrowserWorkbenchState[] {
@@ -2127,6 +2277,149 @@ function hideAllBrowserWorkbenches(): BrowserWorkbenchState[] {
     }
   }
   return hiddenStates;
+}
+
+function closeBackendDemoForWindowLifecycle(): void {
+  backendDemoRuntime?.closeForWindowLifecycle();
+}
+
+function initializeBackendDemoRuntime(): void {
+  const window = mainWindow;
+  if (!window || window.isDestroyed()) {
+    throw new Error("Backend Demo requires an active main window.");
+  }
+  if (!wooAuthManager) {
+    throw new Error("Woo authentication is not initialized.");
+  }
+
+  const backendDemoSession = electronSession.fromPartition(BROWSER_WORKBENCH_PARTITION);
+  const backendDemoQueryClient = new BackendDemoQueryClient({
+    fetcher: backendDemoSession,
+    wooAuth: wooAuthManager,
+  });
+  const demoStore = new BackendDemoStore(join(app.getPath("userData"), "backend-demo.json"));
+  backendDemoStore = demoStore;
+  const backendDemoProjectService = new BackendDemoProjectService({
+    store: demoStore,
+    fetcher: createAuthenticatedBackendDemoFetchPort(backendDemoSession),
+    skillTrust: createManagedSkillTrustPort(createManagedSkillTrustSnapshotLoader(
+      () => {
+        initSkillManager();
+        return getAllSkills();
+      },
+      getTagsMap,
+    )),
+  });
+  const defaultEndpoint = {
+    backendProjectId: "ligu-manage",
+    wooMetadataProjectId: "942177d5ad0a41cea83f53095818655b",
+    testEndpoint: isDev()
+      ? "http://localhost:8009/api"
+      : "https://ligumanagetest.ligumahjong1.com/api",
+  } as const;
+  const backendDemoReady = (async () => {
+    if (!await demoStore.getProject(defaultEndpoint.backendProjectId)) {
+      await backendDemoProjectService.saveProject(defaultEndpoint);
+    }
+  })();
+  const demoSkillInstaller = new BackendDemoSkillInstaller(
+    demoStore,
+    backendDemoProjectService,
+    createSkillManagerBackendDemoInstallPort(initSkillManager),
+  );
+  backendDemoSkillInstaller = demoSkillInstaller;
+  const backendDemoManagers = new WeakMap<object, BrowserWorkbenchManager>();
+  const getBackendDemoManager = (view: object): BrowserWorkbenchManager => {
+    const manager = backendDemoManagers.get(view);
+    if (!manager) throw new Error("Browser Workbench preview manager is unavailable.");
+    return manager;
+  };
+  const backendDemoSurface = new BackendDemoSurfaceHost({
+    preloadPath: getBackendDemoPreloadPath(),
+    createView: (preferences, context) => {
+      const window = mainWindow;
+      if (!window || window.isDestroyed()) {
+        throw new Error("Browser Workbench is not ready yet.");
+      }
+      const manager = new BrowserWorkbenchManager(window, context.techCcSessionId, {
+        resolveWorkspaceRoot: () => sessions.getSession(context.techCcSessionId)?.cwd ?? process.cwd(),
+        createView: () => new WebContentsView({ webPreferences: preferences }),
+        attachView: (view) => browserWorkbenchViewHost.attach(view),
+        detachView: (view) => browserWorkbenchViewHost.detach(view),
+      });
+      const view = manager.prepareManagedView();
+      backendDemoManagers.set(view, manager);
+      backendDemoBrowserWorkbench = manager;
+      return view;
+    },
+    loadView: async (view, url) => {
+      await getBackendDemoManager(view).openManagedUrl(url);
+    },
+    attachView: (view) => {
+      const bounds = (view as WebContentsView).getBounds();
+      getBackendDemoManager(view).setBounds(bounds);
+    },
+    detachView: (view) => getBackendDemoManager(view).hideManagedView(),
+    destroyView: (view) => {
+      const manager = getBackendDemoManager(view);
+      manager.close();
+      backendDemoManagers.delete(view);
+      if (backendDemoBrowserWorkbench === manager) {
+        backendDemoBrowserWorkbench = null;
+      }
+    },
+    createBridgeSessionId: randomUUID,
+    onRuntimeEvent: (input) => {
+      if (mainWindow === window && !window.isDestroyed()) {
+        window.webContents.send("backend-demo-runtime:event", input);
+      }
+    },
+    queryPreview: async ({ manifest, request }) => await backendDemoQueryClient.query({
+      manifest,
+      request,
+    }),
+    createAuthentication: async ({ manifest, pageSpec }) => (
+      await backendDemoQueryClient.createBrowserAuthentication({
+        manifest,
+        wooMetadataProjectId: pageSpec.project.wooMetadataProjectId,
+      })
+    ),
+  });
+  backendDemoRuntime = createBackendDemoMainRuntime({
+    ipcMain: {
+      handle: (channel, handler) => ipcMain.handle(channel, (event, input) => handler(event, input)),
+      removeHandler: (channel) => ipcMain.removeHandler(channel),
+    },
+    rendererWebContents: window.webContents,
+    surface: backendDemoSurface,
+    bridgeHost: backendDemoSurface,
+    runtimeResolver: {
+      refreshRuntime: async (backendProjectId) => {
+        await backendDemoReady;
+        return await backendDemoProjectService.refreshRuntime(backendProjectId);
+      },
+    },
+    beforePresent: () => {
+      hideAllBrowserWorkbenches();
+    },
+    persistPageSpec: async ({ techCcSessionId, pageSpec }) => {
+      await demoStore.saveDraft({ sessionId: techCcSessionId, status: "confirmed", pageSpec });
+    },
+    listProjects: async () => {
+      await backendDemoReady;
+      return await demoStore.listProjects();
+    },
+    saveProject: async (input) => await backendDemoProjectService.saveProject(input),
+    installSkill: async (input) => {
+      await backendDemoReady;
+      const backendProjectId = input && typeof input === "object"
+        && typeof (input as { backendProjectId?: unknown }).backendProjectId === "string"
+        ? (input as { backendProjectId: string }).backendProjectId.trim()
+        : "";
+      if (!backendProjectId) throw new Error("Backend project ID is required to install its Skill.");
+      return await demoSkillInstaller.installCandidate(backendProjectId);
+    },
+  });
 }
 
 function isIgnorableStreamError(error: unknown): error is NodeJS.ErrnoException {
@@ -2265,10 +2558,17 @@ function cleanup(): void {
     setDesignToolHost(null);
     void workspacePluginManager?.closeAll();
     workspacePluginManager = null;
+    void pluginRuntimeManager?.stop();
+    pluginRuntimeManager = null;
+    pluginHost = null;
+    disabledRuntimePluginIds.clear();
     codexRuntimeLoginManager?.dispose();
     codexRuntimeLoginManager = null;
     modelCatalogSyncScheduler?.stop();
     modelCatalogSyncScheduler = null;
+    closeBackendDemoForWindowLifecycle();
+    backendDemoRuntime?.dispose();
+    backendDemoRuntime = null;
     closeAllBrowserWorkbenches();
     cleanupTerminalProcesses();
     cleanupAllSessions();
@@ -3157,7 +3457,24 @@ app.on("ready", async () => {
         }
     });
     registerWooAuthIpcHandlers();
-    backendDatasetService = registerBackendDatasetIpcHandlers(app.getPath("userData"));
+    backendDatasetService = new BackendDatasetService({ userDataPath: app.getPath("userData") });
+    const pluginEnablement = await getPluginEnablementStore().list();
+    if (pluginEnablement.warnings.length > 0) {
+      console.warn("[plugin-runtime] Plugin enablement store was invalid; using default enablement.");
+    }
+    disabledRuntimePluginIds.clear();
+    pluginEnablement.disabledPluginIds.forEach((pluginId) => disabledRuntimePluginIds.add(pluginId));
+    pluginRuntimeManager = new PluginRuntimeManager({
+      pluginsRoot: workspacePluginsRoot(),
+      userDataPath: app.getPath("userData"),
+      disabledPluginIds: () => [...disabledRuntimePluginIds],
+      invokeHost: invokePluginHostCapability,
+    });
+    pluginHost = new PluginHost({
+      manager: pluginRuntimeManager,
+      isPluginEnabled: (pluginId) => !disabledRuntimePluginIds.has(pluginId),
+    });
+    await pluginRuntimeManager.start();
     codexRuntimeLoginManager = new CodexRuntimeLoginManager({
         appPath: app.getAppPath(),
         isPackaged: app.isPackaged,
@@ -3182,14 +3499,9 @@ app.on("ready", async () => {
     flushPendingCodexOAuthDeepLinkActivation();
     flushPendingWooAuthDeepLinkActivation();
     flushPendingWantaCloudDeepLinkActivation();
-    mainWindow.webContents.on("will-navigate", () => {
-        closeAllBrowserWorkbenches();
-    });
-    mainWindow.webContents.on("did-start-loading", () => {
-        closeAllBrowserWorkbenches();
-    });
     mainWindow.webContents.on("did-start-navigation", (_event, _url, isInPlace, isMainFrame) => {
         if (isMainFrame && !isInPlace) {
+            closeBackendDemoForWindowLifecycle();
             closeAllBrowserWorkbenches();
         }
     });
@@ -3227,6 +3539,7 @@ app.on("ready", async () => {
         }
 
         if (key !== "r") return;
+        closeBackendDemoForWindowLifecycle();
         closeAllBrowserWorkbenches();
         if (!mainWindow || mainWindow.isDestroyed()) return;
         event.preventDefault();
@@ -3248,9 +3561,11 @@ app.on("ready", async () => {
             exitCode: details.exitCode,
             ...captureRuntimeDiagnostics(),
         });
+        closeBackendDemoForWindowLifecycle();
         closeAllBrowserWorkbenches();
     });
     mainWindow.on("closed", () => {
+        closeBackendDemoForWindowLifecycle();
         mainWindow = null;
         closeAllBrowserWorkbenches();
     });
@@ -3658,7 +3973,24 @@ app.on("ready", async () => {
       closeBrowserWorkbench,
       hideAllBrowserWorkbenches,
       getBrowserWorkbench,
+      getInspectableBrowserWorkbench: (sessionId) => {
+        const resolvedSessionId = resolveBrowserWorkbenchSessionId(sessionId);
+        if (
+          backendDemoBrowserWorkbench
+          && backendDemoRuntime?.ownsBrowserNavigation(
+            resolvedSessionId,
+            backendDemoBrowserWorkbench.getState().url,
+          )
+        ) {
+          return backendDemoBrowserWorkbench;
+        }
+        return getBrowserWorkbench(resolvedSessionId);
+      },
+      setActiveDemoBounds: (bounds) => {
+        backendDemoRuntime?.setActiveBounds(bounds);
+      },
     });
+    initializeBackendDemoRuntime();
 
     try {
         await loadRenderer(mainWindow);
@@ -4041,31 +4373,50 @@ app.on("ready", async () => {
             if (channel === "codegraph:status" || channel === "codegraph:sync") {
               return await handleCodeGraphUiInvoke(channel, args[0]);
             }
-            if (channel.startsWith("backend-dataset:")) {
-              if (!backendDatasetService) throw new Error("后台数据集服务尚未初始化。");
-              const input = args[0] && typeof args[0] === "object" && !Array.isArray(args[0])
-                ? args[0] as Record<string, unknown>
-                : {};
-              const requiredId = (key: string): string => {
-                const value = typeof input[key] === "string" ? input[key].trim() : "";
-                if (!value) throw new Error(`后台数据集参数 ${key} 不能为空。`);
-                return value;
-              };
-              if (channel === "backend-dataset:overview") {
-                return await backendDatasetService.overview();
+            if (channel === "plugin-platform:list") {
+              return await listPluginPlatformCatalog();
+            }
+            if (channel === "plugin-platform:set-enabled") {
+              const input = args[0];
+              if (!input || typeof input !== "object" || Array.isArray(input)) {
+                throw new Error("Plugin enablement request requires pluginId and enabled.");
               }
-              if (channel === "backend-dataset:list-repositories") {
-                return await backendDatasetService.listRepositories(requiredId("projectId"));
+              const pluginId = typeof (input as { pluginId?: unknown }).pluginId === "string"
+                ? (input as { pluginId: string }).pluginId.trim()
+                : "";
+              const enabled = (input as { enabled?: unknown }).enabled;
+              if (!pluginId || typeof enabled !== "boolean") {
+                throw new Error("Plugin enablement request requires pluginId and enabled.");
               }
-              if (channel === "backend-dataset:list-entities") {
-                return await backendDatasetService.listEntities(requiredId("projectId"), requiredId("folderId"));
+              const nextEnabled = await getPluginEnablementStore().setEnabled(pluginId, enabled);
+              if (!nextEnabled) {
+                disabledRuntimePluginIds.add(pluginId);
+                await workspacePluginManager?.closePlugin(pluginId);
+              } else {
+                disabledRuntimePluginIds.delete(pluginId);
               }
-              if (channel === "backend-dataset:entity-detail") {
-                return await backendDatasetService.getEntityDetail(requiredId("projectId"), requiredId("entityId"));
+              await pluginRuntimeManager?.reload();
+              return { pluginId, enabled: nextEnabled };
+            }
+            if (channel === "plugin-host:snapshot") {
+              return getPluginHost().snapshot();
+            }
+            if (channel === "plugin-host:invoke") {
+              const input = args[0];
+              if (!input || typeof input !== "object" || Array.isArray(input)) {
+                throw new Error("Plugin host invocation requires pluginId, channel, and payload.");
               }
-              if (channel === "backend-dataset:save") {
-                return await backendDatasetService.saveDataset(input as Parameters<typeof backendDatasetService.saveDataset>[0]);
+              const request = input as { pluginId?: unknown; channel?: unknown; payload?: unknown };
+              const pluginId = typeof request.pluginId === "string" ? request.pluginId.trim() : "";
+              const pluginChannel = typeof request.channel === "string" ? request.channel.trim() : "";
+              if (!pluginId || !pluginChannel) {
+                throw new Error("Plugin host invocation requires pluginId and channel.");
               }
+              return await getPluginHost().invoke(pluginId, pluginChannel, request.payload);
+            }
+            if (channel === "plugin-host:reload") {
+              await getPluginHost().reload();
+              return undefined;
             }
             if (channel === "codex-oauth-runtime-start" || channel === "codex-oauth-runtime-cancel") {
               return { success: false, error: "Codex 账号连接仅支持 Electron 桌面端。" };
@@ -4418,9 +4769,32 @@ app.on("ready", async () => {
       }
       const nextEnabled = await getPluginEnablementStore().setEnabled(pluginId, enabled);
       if (!nextEnabled) {
+        disabledRuntimePluginIds.add(pluginId);
         await workspacePluginManager?.closePlugin(pluginId);
+      } else {
+        disabledRuntimePluginIds.delete(pluginId);
       }
+      await pluginRuntimeManager?.reload();
       return { pluginId, enabled: nextEnabled };
+    });
+
+    ipcMainHandle("plugin-host:snapshot", async () => getPluginHost().snapshot());
+
+    ipcMainHandle("plugin-host:invoke", async (_event: IpcMainInvokeEvent, input: unknown) => {
+      if (!input || typeof input !== "object" || Array.isArray(input)) {
+        throw new Error("Plugin host invocation requires pluginId, channel, and payload.");
+      }
+      const request = input as { pluginId?: unknown; channel?: unknown; payload?: unknown };
+      const pluginId = typeof request.pluginId === "string" ? request.pluginId.trim() : "";
+      const channel = typeof request.channel === "string" ? request.channel.trim() : "";
+      if (!pluginId || !channel) {
+        throw new Error("Plugin host invocation requires pluginId and channel.");
+      }
+      return await getPluginHost().invoke(pluginId, channel, request.payload);
+    });
+
+    ipcMainHandle("plugin-host:reload", async () => {
+      await getPluginHost().reload();
     });
 
     ipcMainHandle("workspace-plugins:list", async () => {

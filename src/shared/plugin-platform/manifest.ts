@@ -123,6 +123,12 @@ function normalizeCapabilities(
   };
 }
 
+function normalizeRuntimeMain(value: unknown, errors: PluginManifestValidationError[]): string | undefined {
+  if (value === undefined) return undefined;
+  const entry = normalizeContributionPath(value, "extension.runtime.main", errors);
+  return entry;
+}
+
 function normalizeSurfaces(value: unknown, errors: PluginManifestValidationError[]): PluginSurfaceContribution[] {
   if (value === undefined) return [];
   if (!Array.isArray(value)) {
@@ -267,6 +273,7 @@ export function normalizePluginPackageManifests(
   const apps = normalizeContributionPath(input.codexManifest.apps, "codex.apps", errors);
 
   let runtimeClass = classifyMcpRuntime(mcpServers, input.mcpManifest, errors, warnings);
+  let runtimeMain: string | undefined;
   let surfaces: PluginSurfaceContribution[] = [];
   let commands: PluginCommandContribution[] = [];
   let hooks: string[] = [];
@@ -285,6 +292,8 @@ export function normalizePluginPackageManifests(
           pushInvalid(errors, "extension.runtime.kind", "Runtime kind must be declarative or native-local.");
         } else if (runtime.kind === "native-local") {
           runtimeClass = "native-local";
+          runtimeMain = normalizeRuntimeMain(runtime.main, errors);
+          if (!runtimeMain) pushInvalid(errors, "extension.runtime.main", "Native-local plugins must declare a runtime main entry.");
         }
       }
       const contributes = input.extensionManifest.contributes;
@@ -332,6 +341,7 @@ export function normalizePluginPackageManifests(
     ...(skills ? { skills } : {}),
     ...(mcpServers ? { mcpServers } : {}),
     ...(apps ? { apps } : {}),
+    ...(runtimeMain ? { runtimeMain } : {}),
     surfaces,
     commands,
     hooks,

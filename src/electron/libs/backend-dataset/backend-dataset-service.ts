@@ -7,6 +7,7 @@ import {
   type BackendDataset,
   type BackendDatasetField,
   type BackendDatasetOverview,
+  type BackendDatasetPage,
 } from "../../../shared/backend-config.js";
 import { WooMetadataClient, type WooMetadataClientPort } from "../mcp-tools/woo/client.js";
 import { DEFAULT_WOO_AUTH_CONFIG } from "../woo/woo-auth-manager.js";
@@ -53,6 +54,7 @@ type SaveDatasetInput = {
     toField: string;
     joinType: "left" | "inner";
   }>;
+  page?: BackendDatasetPage;
 };
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -165,6 +167,7 @@ export class BackendDatasetService {
         })),
       })),
       relations: input.relations,
+      page: input.page,
       updatedAt: new Date().toISOString(),
     });
     await this.#store.saveDataset(dataset);

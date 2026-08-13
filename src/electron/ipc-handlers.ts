@@ -130,6 +130,7 @@ const RUNNER_CHANNEL_HEARTBEAT_INTERVAL_MS = 90_000;
 // Temporarily disable the embedded Figma Agent OAuth bridge; Codex OAuth remains the supported path.
 const FIGMA_AGENT_OAUTH_BRIDGE_ENABLED = false;
 const CONTINUATION_HISTORY_LIMIT = 1_000;
+const MAX_EMPTY_SUCCESS_RECOVERY_ATTEMPTS = 1;
 const figmaAuthToolUses = new Map<string, "authenticate" | "complete_authentication">();
 const figmaAuthUrlsBySession = new Map<string, string>();
 const workflowToolUseNamesBySession = new Map<string, Map<string, string>>();
@@ -2483,6 +2484,85 @@ export async function handleClientEvent(event: ClientEvent, context: ClientEvent
       ? await loadRecentReferencedImages(history?.messages ?? [])
       : [];
     const attachmentsForRun = [...currentAgentAttachments, ...rehydratedAttachments];
+    let emptySuccessRecoveryAttempts = 0;
+    const recoverEmptySuccess = async (): Promise<boolean> => {
+      if (emptySuccessRecoveryAttempts >= MAX_EMPTY_SUCCESS_RECOVERY_ATTEMPTS) {
+        console.error("[ipc][empty-success-recovery-exhausted]", { sessionId: session.id });
+        return false;
+      }
+      emptySuccessRecoveryAttempts += 1;
+      const recoveryHistory = store.getSessionHistoryPage(session.id, { limit: CONTINUATION_HISTORY_LIMIT });
+      if (!recoveryHistory) return false;
+
+      const recoveryPayload = buildStatelessContinuationPayload(
+        recoveryHistory.messages,
+        "Continue the prior task from the current conversation context. Do not repeat completed work.",
+        [],
+        {
+          contextWindow: modelConfig?.contextWindow,
+          compressionThresholdPercent: modelConfig?.compressionThresholdPercent,
+          recentTurnCount: 5,
+          existingSummary: recoveryHistory.session.continuationSummary,
+          existingSummaryMessageCount: recoveryHistory.session.continuationSummaryMessageCount,
+          forceCompression: true,
+          historyMessageCount: recoveryHistory.totalMessages,
+        },
+      );
+
+      store.updateSession(session.id, {
+        status: "running",
+        claudeSessionId: undefined,
+        continuationSummary: recoveryPayload.summaryText,
+        continuationSummaryMessageCount: recoveryPayload.summaryMessageCount,
+      });
+      emit({
+        type: "session.status",
+        payload: { sessionId: session.id, status: "running", title: session.title, model: selectedModel },
+      });
+      emit({
+        type: "stream.message",
+        payload: {
+          sessionId: session.id,
+          message: buildPromptLedgerForRun({
+            phase: "continue",
+            prompt: recoveryPayload.prompt,
+            attachments: [],
+            session,
+            historyMessages: [],
+            model: selectedModel,
+            continuationSummary: recoveryPayload.summaryText,
+          }),
+        },
+      });
+
+      try {
+        const recoveryHandle = await runClaude({
+          prompt: recoveryPayload.prompt,
+          promptOrigin: { kind: "auto-continuation" },
+          toolPermissionPolicy: context.toolPermissionPolicy,
+          displayPrompt: storagePrompt,
+          workspaceContext: event.payload.workspaceContext,
+          attachments: [],
+          runtime: runnerRuntime,
+          session,
+          onEvent: emit,
+          onSessionUpdate: (updates) => store.updateSession(session.id, updates),
+          onEmptySuccess: recoverEmptySuccess,
+        });
+        rememberRunnerHandle(session.id, recoveryHandle, buildSessionRunnerReuseKey({
+          session,
+          model: selectedModel,
+          runtime: runnerRuntime,
+          prompt: recoveryPayload.prompt,
+          attachments: [],
+          toolPermissionPolicy: context.toolPermissionPolicy,
+        }));
+        return true;
+      } catch (error) {
+        console.error("[ipc][empty-success-recovery-failed]", { sessionId: session.id, error });
+        return false;
+      }
+    };
 
     store.updateSession(session.id, {
       status: "running",
@@ -2559,8 +2639,10 @@ export async function handleClientEvent(event: ClientEvent, context: ClientEvent
       onSessionUpdate: (updates) => {
         store.updateSession(session.id, updates);
       },
+      onEmptySuccess: recoverEmptySuccess,
     })
       .then((handle) => {
+        if (handle.isClosed()) return;
         const coldReuseKey = buildSessionRunnerReuseKey({
           session,
           model: selectedModel,
@@ -2740,8 +2822,10 @@ export async function handleClientEvent(event: ClientEvent, context: ClientEvent
       onSessionUpdate: (updates) => {
         store.updateSession(session.id, updates);
       },
+      onEmptySuccess: recoverEmptySuccess,
     })
       .then((handle) => {
+        if (handle.isClosed()) return;
         const coldReuseKey = buildSessionRunnerReuseKey({
           session,
           model: selectedModel,

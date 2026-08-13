@@ -77,7 +77,7 @@ test("workspace plugin bridge converts a selected workspace PNG into session.con
         type: "session.continue",
         payload: {
           sessionId: "session-1",
-          prompt: "[来自 Codex-Canvas：send-to-chat]\n把备注排成两行",
+          prompt: "[来自 画布：send-to-chat]\n把备注排成两行",
           attachments: [{
             id: "workspace-plugin:codex-canvas:canvas-selection.png",
             kind: "image",
@@ -128,7 +128,7 @@ test("workspace plugin bridge appends a selected workspace PNG without interrupt
         type: "session.append",
         payload: {
           sessionId: "session-1",
-          prompt: "[来自 Codex-Canvas：send-to-chat]\n请将选中的画布图片作为当前任务的上下文。",
+          prompt: "[来自 画布：send-to-chat]\n请将选中的画布图片作为当前任务的上下文。",
           attachments: [{
             id: "workspace-plugin:codex-canvas:canvas-running-selection.png",
             kind: "image",

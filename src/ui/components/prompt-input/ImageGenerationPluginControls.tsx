@@ -1,13 +1,20 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { BarChart3, Image, Plus, Settings2, X } from "lucide-react";
+import { BarChart3, Blocks, Image, Plus, Settings2, X } from "lucide-react";
 import { AppModalOverlay } from "../AppModalOverlay";
+import { PLUGIN_ENABLEMENT_CHANGED_EVENT } from "../../utils/plugin-platform-catalog";
 import {
   DEFAULT_IMAGE_GENERATION_CONFIG,
   type ImageGenerationConfig,
 } from "./image-generation-plugin";
 
 const ASPECT_RATIOS: ImageGenerationConfig["aspectRatio"][] = ["16:9", "4:3", "1:1", "3:4", "9:16", "21:9"];
+
+type PluginCommandRequest = {
+  pluginId: string;
+  commandId: string;
+  title: string;
+};
 
 function getDimensions(aspectRatio: ImageGenerationConfig["aspectRatio"], resolution: ImageGenerationConfig["resolution"]) {
   const base = resolution === "4K" ? 2 : 1;
@@ -26,13 +33,44 @@ export function ImageGenerationPluginMenu({
   disabled,
   onInsert,
   onInsertVisualization,
+  onExecutePluginCommand,
 }: {
   disabled?: boolean;
   onInsert: () => void;
   onInsertVisualization: () => void;
+  onExecutePluginCommand: (command: PluginCommandRequest) => void;
 }) {
   const [open, setOpen] = useState(false);
+  const [pluginCommands, setPluginCommands] = useState<PluginCommandRequest[]>([]);
   const menuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    let mounted = true;
+    const loadCommands = () => {
+      if (!window.electron?.pluginPlatform?.list) return;
+      void window.electron.pluginPlatform.list()
+        .then((catalog) => {
+          if (!mounted) return;
+          setPluginCommands(catalog.records.flatMap((record) => (
+            record.enabled === false
+              ? []
+              : record.manifest.contributions.commands.map((command) => ({
+                  pluginId: record.manifest.id,
+                  commandId: command.id,
+                  title: command.title,
+                }))
+          )));
+        })
+        .catch(() => undefined);
+    };
+    loadCommands();
+    const handleEnablementChanged = () => loadCommands();
+    window.addEventListener(PLUGIN_ENABLEMENT_CHANGED_EVENT, handleEnablementChanged);
+    return () => {
+      mounted = false;
+      window.removeEventListener(PLUGIN_ENABLEMENT_CHANGED_EVENT, handleEnablementChanged);
+    };
+  }, []);
 
   useEffect(() => {
     if (!open) return;
@@ -79,6 +117,20 @@ export function ImageGenerationPluginMenu({
             <span className="grid h-7 w-7 place-items-center rounded-md bg-violet-50 text-violet-600"><BarChart3 className="h-4 w-4" /></span>
             <span>可视化</span>
           </button>
+          {pluginCommands.map((command) => (
+            <button
+              key={`${command.pluginId}:${command.commandId}`}
+              type="button"
+              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[13px] font-medium text-ink-900 transition hover:bg-accent-subtle hover:text-accent"
+              onClick={() => {
+                onExecutePluginCommand(command);
+                setOpen(false);
+              }}
+            >
+              <span className="grid h-7 w-7 place-items-center rounded-md bg-sky-50 text-sky-600"><Blocks className="h-4 w-4" /></span>
+              <span>{command.title}</span>
+            </button>
+          ))}
         </div>
       )}
     </div>

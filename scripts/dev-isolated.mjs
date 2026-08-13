@@ -9,6 +9,12 @@ import {
   resolveProductionUserDataDir,
   snapshotProductionUserData,
 } from "./dev-production-snapshot.mjs";
+import {
+  createDevChildEnvironment,
+  resolveHostNodeExecutable,
+  shouldRefreshProductionSnapshot,
+  shouldRemapSnapshotWorkspacePaths,
+} from "./dev-runtime.mjs";
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(scriptDir, "..");
@@ -68,9 +74,13 @@ const sharedApiConfigDir = path.resolve(
     || path.join(process.env.APPDATA || tmpdir(), "tech-cc-hub"),
 );
 const productionUserDataDir = resolveProductionUserDataDir();
-const shouldRefreshProductionSnapshot = process.env.TECH_CC_HUB_DEV_SNAPSHOT_PRODUCTION_DATA !== "0";
+// Production profiles can contain a large or actively written SQLite database.
+// Keep normal development startup responsive; request a fresh snapshot explicitly.
+const shouldRefreshSnapshot = shouldRefreshProductionSnapshot();
 // 原生 SQLite 模块不可用时，允许复用已有快照而不触发数据库路径修复。
-const shouldRemapSnapshotWorkspacePaths = process.env.TECH_CC_HUB_DEV_REMAP_SNAPSHOT_WORKSPACE_PATHS !== "0";
+const shouldRemapWorkspacePaths = shouldRemapSnapshotWorkspacePaths(
+  shouldRefreshSnapshot,
+);
 const ports = {
   renderer: readPort("TECH_CC_HUB_DEV_PORT", 4183),
   bridge: readPort("TECH_CC_HUB_DEV_BACKEND_BRIDGE_PORT", 4327),
@@ -88,14 +98,14 @@ try {
 mkdirSync(sessionDataDir, { recursive: true });
 mkdirSync(sharedApiConfigDir, { recursive: true });
 
-const snapshot = shouldRefreshProductionSnapshot
+const snapshot = shouldRefreshSnapshot
   ? await snapshotProductionUserData({
       sourceDir: productionUserDataDir,
       destinationDir: userDataDir,
     })
   : null;
 if (!snapshot) mkdirSync(userDataDir, { recursive: true });
-if (!snapshot && shouldRemapSnapshotWorkspacePaths) {
+if (!snapshot && shouldRemapWorkspacePaths) {
   remapSnapshotWorkspacePaths({
     snapshotDir: userDataDir,
     sourceDir: productionUserDataDir,
@@ -110,9 +120,10 @@ if (process.platform === "win32" && existsSync(sharedLocalState)) {
   copyFileSync(sharedLocalState, isolatedLocalState);
 }
 
-const env = {
+const env = createDevChildEnvironment({
   ...sharedWooRuntimeEnv,
   ...process.env,
+}, {
   NODE_ENV: "development",
   TECH_CC_HUB_ISOLATED_DEV: "1",
   TECH_CC_HUB_USER_DATA_DIR: userDataDir,
@@ -123,7 +134,7 @@ const env = {
   TECH_CC_HUB_DEV_BACKEND_BRIDGE_PORT: String(ports.bridge),
   TECH_CC_HUB_CODEX_PROXY_PORT: String(ports.codexProxy),
   TECH_CC_HUB_ANTHROPIC_COMPAT_PROXY_PORT: String(ports.anthropicProxy),
-};
+});
 
 console.log(`[dev:isolated] instance: ${instanceName}`);
 console.log(`[dev:isolated] user data: ${userDataDir}`);
@@ -144,7 +155,7 @@ console.log(`[dev:isolated] renderer: http://localhost:${ports.renderer}`);
 console.log(`[dev:isolated] backend bridge: http://127.0.0.1:${ports.bridge}`);
 console.log(`[dev:isolated] proxy ports: ${ports.codexProxy}, ${ports.anthropicProxy}`);
 
-const child = spawn(process.execPath, [path.join(scriptDir, "dev.mjs")], {
+const child = spawn(resolveHostNodeExecutable(), [path.join(scriptDir, "dev.mjs")], {
   cwd: repoRoot,
   env,
   stdio: "inherit",

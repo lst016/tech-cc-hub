@@ -93,6 +93,37 @@ test("Wanta action inspection and execution preserve the cloud Connector contrac
   assert.deepEqual(JSON.parse(String(call?.init?.body)), { input: {}, connectionName: "work" });
 });
 
+test("Wanta action execution selects the active default connection", async () => {
+  const requests: Array<{ url: string; init?: RequestInit }> = [];
+  const connector = new WantaCloudAgentConnector({
+    resolveContext: async () => context,
+    fetch: async (input, init) => {
+      const url = String(input);
+      requests.push({ url, init });
+      if (url.endsWith("/v1/apps")) {
+        return json({ success: true, data: [
+          { service: "figma", alias: "4845", status: "reauth_required" },
+          { service: "figma", alias: "4845-3", status: "active", isDefault: true },
+          { service: "figma", alias: "4845-4", status: "active" },
+        ] });
+      }
+      return json({ success: true, data: { id: "user-1" } });
+    },
+  });
+
+  assert.deepEqual(await connector.callAction({
+    service: "figma",
+    action: "get_current_user",
+    params: {},
+  }), { id: "user-1" });
+
+  const call = requests.find((request) => request.init?.method === "POST");
+  assert.deepEqual(JSON.parse(String(call?.init?.body)), {
+    input: {},
+    connectionName: "4845-3",
+  });
+});
+
 test("Wanta authorization blocks become authoritative chat outcomes", async () => {
   const connector = new WantaCloudAgentConnector({
     resolveContext: async () => context,

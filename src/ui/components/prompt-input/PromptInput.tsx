@@ -118,6 +118,11 @@ const EMPTY_CODE_REFERENCES: CodeReferenceDraft[] = [];
 const EMPTY_FILE_REFERENCES: FileReferenceDraft[] = [];
 const EMPTY_MESSAGE_REFERENCES: MessageReferenceDraft[] = [];
 const EMPTY_ATTACHMENTS: PromptAttachment[] = [];
+type PluginCommandRequest = {
+  pluginId: string;
+  commandId: string;
+  title: string;
+};
 
 type ComposerGoalStatus = NonNullable<ReturnType<typeof useAppStore.getState>["sessions"][string]["latestGoal"]>["status"];
 
@@ -1028,6 +1033,32 @@ export function PromptInput({
       submitInFlightRef.current = false;
     }
   }, [attachments, browserAnnotations, clearComposer, clearPromptDraftText, codeReferences, controller, fileReferences, getCurrentPromptDraft, goalModeEnabled, imageGenerationConfig, isRunning, messageReferences, onSendMessage, queueCurrentDraft, selectedRuntimeModel, sendPromptDraft, setAttachments, setGlobalError, setPromptDraft, validatePromptDraft, workflowForceEnabled]);
+
+  const executePluginCommand = useCallback(async (command: PluginCommandRequest) => {
+    if (disabled || submitInFlightRef.current) return;
+
+    submitInFlightRef.current = true;
+    setSubmissionStatus(`正在执行${command.title}...`);
+    try {
+      const workflow = await window.electron.pluginHost.invoke(
+        command.pluginId,
+        `command:${command.commandId}`,
+      );
+      if (!workflow.ok) throw new Error(workflow.error.message);
+      const pluginPrompt = (workflow.value as { prompt?: unknown }).prompt;
+      if (typeof pluginPrompt !== "string" || !pluginPrompt.trim()) {
+        throw new Error(`插件命令“${command.title}”没有返回可执行的启动指令。`);
+      }
+      const sent = await sendPromptDraft(pluginPrompt, [], { clearPrompt: false });
+      if (!sent) return;
+      incrementModelUsage(selectedRuntimeModel);
+      onSendMessage?.();
+      window.dispatchEvent(new CustomEvent(PROMPT_SENT_EVENT));
+    } finally {
+      setSubmissionStatus(null);
+      submitInFlightRef.current = false;
+    }
+  }, [disabled, onSendMessage, selectedRuntimeModel, sendPromptDraft]);
 
   useEffect(() => {
     const handlePromptSubmit = () => {
@@ -1964,6 +1995,7 @@ export function PromptInput({
               setPromptDraft(nextDraft.prompt, nextDraft.cursorIndex);
               focusPromptEditor(nextDraft.cursorIndex);
             }}
+            onExecutePluginCommand={(command) => { void executePluginCommand(command); }}
           />}
           modelValue={selectedRuntimeDeploymentKey}
           modelOptions={modelSelectOptions}

@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "runtime": {
+    "kind": "native-local",
+    "main": "dist/main.mjs"
+  },
+  "capabilities": {
+    "required": ["network.connect:woo-metadata"],
+    "optional": []
+  },
+  "contributes": {
+    "commands": [
+      {
+        "id": "backend-dataset.configure",
+        "title": "配置后台数据集"
+      }
+    ],
+    "hooks": ["chat.inline-interaction"]
+  }
+}

@@ -49,7 +49,7 @@ test("session continue avoids provider resume when history or model identity cha
   assert.match(continueBranch, /&& !replacingHistoryId/);
 });
 
-test("session continue rebuilds stateless context after an empty provider result", () => {
+test("session continue rebuilds and automatically resumes stateless context after an empty provider result", () => {
   const continueBranch = getContinueBranch();
 
   assert.match(
@@ -57,6 +57,19 @@ test("session continue rebuilds stateless context after an empty provider result
     /const providerResumeBlockedByEmptySuccess = shouldBypassProviderResumeAfterEmptySuccess\(historyMessagesForRun\);/,
   );
   assert.match(continueBranch, /&& !providerResumeBlockedByEmptySuccess/);
+  assert.match(ipcHandlersSource, /const MAX_EMPTY_SUCCESS_RECOVERY_ATTEMPTS = 1;/);
+  assert.match(continueBranch, /let emptySuccessRecoveryAttempts = 0;/);
+  assert.match(continueBranch, /if \(emptySuccessRecoveryAttempts >= MAX_EMPTY_SUCCESS_RECOVERY_ATTEMPTS\)/);
+  assert.match(continueBranch, /emptySuccessRecoveryAttempts \+= 1;/);
+  assert.match(continueBranch, /const recoverEmptySuccess = async \(\): Promise<boolean> =>/);
+  assert.match(continueBranch, /forceCompression: true,/);
+  assert.match(continueBranch, /claudeSessionId: undefined,/);
+  assert.match(continueBranch, /promptOrigin: \{ kind: "auto-continuation" \}/);
+  const recoveryRunStart = continueBranch.indexOf("const recoveryHandle = await runClaude({");
+  const recoveryRunEnd = continueBranch.indexOf("rememberRunnerHandle(session.id, recoveryHandle", recoveryRunStart);
+  const recoveryRun = continueBranch.slice(recoveryRunStart, recoveryRunEnd);
+  assert.match(recoveryRun, /onEmptySuccess: recoverEmptySuccess,/);
+  assert.match(continueBranch, /onEmptySuccess: recoverEmptySuccess,/);
 });
 
 test("session continue falls back to stateless history when no provider session exists", () => {

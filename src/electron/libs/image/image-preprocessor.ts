@@ -346,7 +346,6 @@ async function summarizeImageBase64WithAnthropicMessages(options: {
     body: JSON.stringify({
       model: imageModel,
       max_tokens: IMAGE_SUMMARY_MAX_TOKENS,
-      temperature: 0.1,
       messages: [
         {
           role: "user",

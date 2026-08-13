@@ -1,10 +1,13 @@
 import { getWorkspacePluginTabId, type WorkspacePluginDescriptor } from "../../shared/workspace-plugins.js";
 
+export type BrowserInstanceTab = `browser:${string}`;
 export type WorkflowAgentRailTab = `workflow-agent:${string}`;
 export type PluginRailTab = `plugin:${string}`;
 export type ActivityRailTab = "trace" | "usage" | "preview" | "sidechat" | "git" | "terminal" | WorkflowAgentRailTab | PluginRailTab;
-export type ActivityWorkspaceTab = "browser" | ActivityRailTab;
+// Keep the legacy browser ID accepted while the browser surface migrates to instances.
+export type ActivityWorkspaceTab = "browser" | BrowserInstanceTab | ActivityRailTab;
 export type ActivityOptionalWorkspaceTab = "sidechat" | "git" | "terminal" | PluginRailTab;
+export type ActivityWorkspaceCreateOptionId = "browser" | ActivityOptionalWorkspaceTab;
 
 export const DEFAULT_ACTIVITY_RAIL_TAB: ActivityRailTab = "usage";
 export const TASK_BOARD_PLUGIN_ID = "task-board";
@@ -29,8 +32,14 @@ export type WorkflowAgentWorkspaceTabSource = {
   title: string;
 };
 
+export type BrowserWorkspaceTabItem = {
+  id: BrowserInstanceTab;
+  label: string;
+  title: string;
+};
+
 export type ActivityWorkspaceCreateOption = {
-  id: ActivityOptionalWorkspaceTab;
+  id: ActivityWorkspaceCreateOptionId;
   label: string;
   title: string;
 };
@@ -48,6 +57,19 @@ export function shouldBuildActivityRailModel(
   hasSession = true,
 ): boolean {
   return hasSession && selectedTab === "usage" && !suspended;
+}
+
+export function getBrowserInstanceTabId(instanceId: string): BrowserInstanceTab {
+  return `browser:${instanceId}`;
+}
+
+export function isBrowserInstanceTab(tab: string): tab is BrowserInstanceTab {
+  return getBrowserInstanceIdFromTab(tab) !== null;
+}
+
+export function getBrowserInstanceIdFromTab(tab: string | undefined): string | null {
+  const instanceId = tab?.startsWith("browser:") ? tab.slice("browser:".length) : "";
+  return /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(instanceId) ? instanceId : null;
 }
 
 export function getWorkflowAgentTabId(agentId: string): WorkflowAgentRailTab {
@@ -107,7 +129,13 @@ export function buildActivityWorkspaceTabs(input: {
   showTerminalTab?: boolean;
   workspacePlugins?: WorkspacePluginDescriptor[];
   workflowAgentTabs?: WorkflowAgentWorkspaceTabItem[];
+  browserTabs?: BrowserWorkspaceTabItem[];
 }): ActivityWorkspaceTabItem[] {
+  const browserTabs = (input.browserTabs ?? []).map((tab) => ({
+    ...tab,
+    visible: true,
+    active: input.activeTab === tab.id,
+  }));
   const workflowAgentTabs = (input.workflowAgentTabs ?? []).map((tab) => ({
     ...tab,
     visible: true,
@@ -170,11 +198,12 @@ export function buildActivityWorkspaceTabs(input: {
       active: input.activeTab === "terminal",
     },
     ...workspacePluginTabs,
+    ...browserTabs,
     {
       id: "browser",
       label: "浏览器",
       title: "浏览器",
-      visible: true,
+      visible: browserTabs.length === 0,
       active: input.activeTab === "browser",
     },
   ];
@@ -188,6 +217,13 @@ export function buildActivityWorkspaceCreateOptions(input: {
   workspacePlugins?: WorkspacePluginDescriptor[];
 }): ActivityWorkspaceCreateOption[] {
   return [
+    input.canCreateBrowserTab
+      ? {
+          id: "browser",
+          label: "浏览器",
+          title: "打开新浏览器",
+        }
+      : null,
     input.canCreateSidechatTab
       ? {
           id: "sidechat",
@@ -212,14 +248,14 @@ export function buildActivityWorkspaceCreateOptions(input: {
     ...(input.workspacePlugins ?? []).map((plugin) => ({
       id: getWorkspacePluginTabId(plugin.id),
       label: plugin.label,
-      title: `Open ${plugin.label}`,
+      title: `打开${plugin.label}`,
     })),
   ].filter((option): option is ActivityWorkspaceCreateOption => Boolean(option));
 }
 
 export function shouldShowCreateBrowserTab(_showBrowserTab: boolean): boolean {
   void _showBrowserTab;
-  return false;
+  return true;
 }
 
 export function shouldShowCreateGitTab(showGitTab: boolean): boolean {

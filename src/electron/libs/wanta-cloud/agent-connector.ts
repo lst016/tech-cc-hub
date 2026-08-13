@@ -61,6 +61,10 @@ function isActiveApp(value: unknown): boolean {
   return !isRecord(value) || typeof value.status !== "string" || value.status === "active";
 }
 
+function isDefaultApp(value: unknown): boolean {
+  return isRecord(value) && value.isDefault === true;
+}
+
 function errorCodeFromPayload(payload: unknown): string {
   if (!isRecord(payload)) return "";
   return asString(payload.errorCode) || (isRecord(payload.error) ? asString(payload.error.code) : "");
@@ -166,7 +170,7 @@ export class WantaCloudAgentConnector {
     connectionName?: string;
   }): Promise<unknown> {
     const context = await this.requireContext();
-    const connectionName = asString(input.connectionName);
+    let connectionName = asString(input.connectionName);
     if (connectionName) {
       try {
         const apps = asList(await this.request("/v1/apps", context));
@@ -191,6 +195,21 @@ export class WantaCloudAgentConnector {
           errorCode: "connection_inventory_unavailable",
           message: error instanceof Error ? error.message : "Connection inventory is unavailable.",
         };
+      }
+    } else {
+      // The Connector API otherwise chooses a connection implicitly. Prefer its
+      // active default so an older reauth-required connection cannot shadow it.
+      try {
+        const apps = asList(await this.request("/v1/apps", context));
+        const defaultApp = apps.find((app) => (
+          serviceFromApp(app) === input.service
+          && isActiveApp(app)
+          && isDefaultApp(app)
+          && Boolean(connectionNameFromApp(app))
+        ));
+        connectionName = defaultApp ? connectionNameFromApp(defaultApp) : "";
+      } catch {
+        // Preserve the previous backend-default behavior when the inventory is unavailable.
       }
     }
 

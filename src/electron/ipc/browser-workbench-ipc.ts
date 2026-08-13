@@ -11,16 +11,32 @@ export type BrowserWorkbenchIpcDependencies = {
   closeBrowserWorkbench: (sessionId?: string) => BrowserWorkbenchState;
   hideAllBrowserWorkbenches: () => BrowserWorkbenchState[];
   getBrowserWorkbench: (sessionId?: string) => BrowserWorkbenchManager | null;
+  getInspectableBrowserWorkbench?: (sessionId?: string) => BrowserWorkbenchManager | null;
+  setActiveDemoBounds?: (bounds: BrowserWorkbenchBounds) => void;
 };
 
 export function registerBrowserWorkbenchIpcHandlers(
   ipcMainHandle: typeof import("../util.js").ipcMainHandle,
   dependencies: BrowserWorkbenchIpcDependencies,
 ): void {
-  const { openBrowserWorkbench, closeBrowserWorkbench, getBrowserWorkbench, hideAllBrowserWorkbenches } = dependencies;
+  const {
+    openBrowserWorkbench,
+    closeBrowserWorkbench,
+    getBrowserWorkbench,
+    getInspectableBrowserWorkbench,
+    hideAllBrowserWorkbenches,
+    setActiveDemoBounds,
+  } = dependencies;
+  const getInspectableWorkbench = (sessionId?: string): BrowserWorkbenchManager | null => (
+    getInspectableBrowserWorkbench?.(sessionId) ?? getBrowserWorkbench(sessionId)
+  );
 
   ipcMainHandle("browser-open", (_event, url: string, sessionId?: string) => openBrowserWorkbench(url, sessionId));
-  ipcMainHandle("browser-set-bounds", (_event, bounds: BrowserWorkbenchBounds, sessionId?: string) => getBrowserWorkbench(sessionId)!.setBounds(bounds));
+  ipcMainHandle("browser-set-bounds", (_event, bounds: BrowserWorkbenchBounds, sessionId?: string) => {
+    const state = getBrowserWorkbench(sessionId)!.setBounds(bounds);
+    setActiveDemoBounds?.(bounds);
+    return state;
+  });
   ipcMainHandle("browser-close", (_event, sessionId?: string) => closeBrowserWorkbench(sessionId));
   ipcMainHandle("browser-hide-all", () => hideAllBrowserWorkbenches());
   ipcMainHandle("browser-reload", (_event, sessionId?: string) => getBrowserWorkbench(sessionId)!.reload());
@@ -35,9 +51,9 @@ export function registerBrowserWorkbenchIpcHandlers(
   ipcMainHandle("browser-clear-annotations", async (_event, sessionId?: string) => await getBrowserWorkbench(sessionId)!.clearAnnotations());
   ipcMainHandle("browser-remove-annotation", async (_event, annotationId: string, sessionId?: string) => await getBrowserWorkbench(sessionId)!.removeAnnotation(annotationId));
   ipcMainHandle("browser-annotation-mode", async (_event, enabled: boolean, sessionId?: string) => await getBrowserWorkbench(sessionId)!.setAnnotationMode(enabled));
-  ipcMainHandle("browser-open-devtools", (_event, sessionId?: string) => getBrowserWorkbench(sessionId)!.openDevTools());
-  ipcMainHandle("browser-close-devtools", (_event, sessionId?: string) => getBrowserWorkbench(sessionId)!.closeDevTools());
-  ipcMainHandle("browser-is-devtools-open", (_event, sessionId?: string) => getBrowserWorkbench(sessionId)!.isDevToolsOpened());
+  ipcMainHandle("browser-open-devtools", (_event, sessionId?: string) => getInspectableWorkbench(sessionId)?.openDevTools() ?? { opened: false });
+  ipcMainHandle("browser-close-devtools", (_event, sessionId?: string) => getInspectableWorkbench(sessionId)?.closeDevTools() ?? { opened: false });
+  ipcMainHandle("browser-is-devtools-open", (_event, sessionId?: string) => getInspectableWorkbench(sessionId)?.isDevToolsOpened() ?? false);
   ipcMainHandle("browser-recording-start", async (_event, sessionId?: string) => await getBrowserWorkbench(sessionId)!.startRecording());
   ipcMainHandle("browser-recording-stop", async (_event, sessionId?: string) => await getBrowserWorkbench(sessionId)!.stopRecording());
   ipcMainHandle("browser-recording-state", (_event, sessionId?: string) => getBrowserWorkbench(sessionId)!.getRecordingState());

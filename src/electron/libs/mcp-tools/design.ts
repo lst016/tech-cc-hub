@@ -7,7 +7,7 @@ import {
 } from "@anthropic-ai/claude-agent-sdk";
 import { app, nativeImage } from "electron";
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "fs";
-import { basename, join, sep } from "path";
+import { basename, extname, join, sep } from "path";
 import { z } from "zod";
 
 import type {
@@ -29,7 +29,7 @@ import {
   readElementBoxFromInfoResult,
   type ElementBox,
 } from "./design-element-region.js";
-import { toTextToolResult } from "./tool-result.js";
+import { toImageFallbackToolResult, toTextToolResult } from "./tool-result.js";
 
 export const DESIGN_TOOL_NAMES = [
   "design_capture_current_view",
@@ -174,6 +174,22 @@ function describeBaseURL(value: string): string {
     return `${url.origin}${pathname}`;
   } catch {
     return value;
+  }
+}
+
+function resolveVisualContentMimeType(imagePath: string): string | null {
+  switch (extname(imagePath).toLowerCase()) {
+    case ".png":
+      return "image/png";
+    case ".jpg":
+    case ".jpeg":
+      return "image/jpeg";
+    case ".gif":
+      return "image/gif";
+    case ".webp":
+      return "image/webp";
+    default:
+      return null;
   }
 }
 
@@ -1230,11 +1246,31 @@ export function getDesignMcpServer(sessionId = "global"): McpSdkServerConfigWith
           note: "图片只在工具内部交给视觉模型处理，主 Agent 收到的是文本摘要，不包含 base64。",
         });
       } catch (error) {
+        const message = error instanceof Error ? error.message : "图片分析失败。";
+        try {
+          const imagePath = normalizeImagePath(input.imagePath, "图片路径");
+          const mimeType = resolveVisualContentMimeType(imagePath);
+          if (mimeType) {
+            return toImageFallbackToolResult({
+              action: "design_inspect_image",
+              success: false,
+              fallback: "visual_content_block",
+              imageRoute,
+              error: message,
+              note: "视觉预处理失效，原图已作为 MCP image content block 交给主模型继续识别。",
+            }, {
+              data: readFileSync(imagePath).toString("base64"),
+              mimeType,
+            });
+          }
+        } catch {
+          // Fall through to the original text error when the local image cannot be read.
+        }
         return toTextToolResult({
           action: "design_inspect_image",
           success: false,
           imageRoute,
-          error: error instanceof Error ? error.message : "图片分析失败。",
+          error: message,
         }, true);
       }
     },

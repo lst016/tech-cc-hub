@@ -36,3 +36,44 @@ test("inline dataset configurators stay visible instead of folding into process 
 
   assert.equal(isProcessMessage(message), false);
 });
+
+test("structured dataset configurators stay visible when text content is generic", () => {
+  const message = {
+    type: "user",
+    tool_use_result: {
+      structuredContent: JSON.parse(datasetLaunchText()) as unknown,
+    },
+    message: {
+      role: "user",
+      content: [{
+        type: "tool_result",
+        tool_use_id: "tool-structured",
+        content: "Tool completed successfully",
+      }],
+    },
+  } as unknown as StreamMessage;
+
+  assert.equal(isProcessMessage(message), false);
+});
+
+test("process-wrapped dataset tool results stay visible in EventCard", () => {
+  const wrappedLaunch = `工具返回：\n${JSON.stringify({
+    ui: BACKEND_DATASET_UI_KIND,
+    requestId: "request-wrapped",
+    projectId: "C:\\Users\\tester\\Desktop\\project",
+    title: "配置后台页面数据集",
+  }, null, 2)}`;
+  const message = {
+    type: "user",
+    message: {
+      role: "user",
+      content: [{
+        type: "tool_result",
+        tool_use_id: "tool-wrapped",
+        content: [{ type: "text", text: wrappedLaunch }],
+      }],
+    },
+  } as unknown as StreamMessage;
+
+  assert.equal(isProcessMessage(message), false);
+});

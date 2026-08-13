@@ -106,6 +106,7 @@ export type CanonicalPluginManifest = {
     skills?: string;
     mcpServers?: string;
     apps?: string;
+    runtimeMain?: string;
     surfaces: PluginSurfaceContribution[];
     commands: PluginCommandContribution[];
     hooks: string[];

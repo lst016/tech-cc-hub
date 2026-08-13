@@ -339,7 +339,7 @@ function ExpandableMarkdownBlock({
 
   return (
     <>
-      <div className={className} onDoubleClick={() => setExpanded(true)}>
+      <div className={className}>
         <MarkdownBlockActions
           copyLabel={copyLabel}
           copyText={copyText}

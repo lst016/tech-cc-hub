@@ -5,7 +5,7 @@ import { Download, Loader2, PackageCheck } from "lucide-react";
 import { Toaster, toast } from "sonner";
 import { useIPC } from "./hooks/useIPC";
 import { useMessageWindow } from "./hooks/useMessageWindow";
-import { useAppStore } from "./store/useAppStore";
+import { DEFAULT_BROWSER_WORKBENCH_INSTANCE_ID, useAppStore } from "./store/useAppStore";
 import { useBtwStore } from "./store/useBtwStore";
 import { useWorkflowRunStore } from "./store/workflowRunStore";
 import type { AppUpdateStatus, PromptAttachment, ServerEvent, SettingsPageId, StreamMessage } from "./types";
@@ -43,6 +43,9 @@ import {
   TASK_BOARD_PLUGIN_ID,
   buildWorkflowAgentWorkspaceTabs,
   getActivityRailTabAfterClosingWorkflowAgent,
+  getBrowserInstanceIdFromTab,
+  isBrowserInstanceTab,
+  getBrowserInstanceTabId,
   getWorkspacePluginIdFromTab,
   getWorkspacePluginTabId,
   getWorkflowAgentIdFromTab,
@@ -350,7 +353,6 @@ function App() {
   const [gitTabBySessionId, setGitTabBySessionId] = useState<Record<string, boolean>>({});
   const [terminalTabBySessionId, setTerminalTabBySessionId] = useState<Record<string, boolean>>({});
   const [sidechatTabBySessionId, setSidechatTabBySessionId] = useState<Record<string, boolean>>({});
-  const [browserCloseRequestVersion, setBrowserCloseRequestVersion] = useState(0);
   const [browserOpenRequestVersion, setBrowserOpenRequestVersion] = useState(0);
   const [workspacePlugins, setWorkspacePlugins] = useState<WorkspacePluginDescriptor[]>([]);
   const [openWorkspacePluginIdsBySessionId, setOpenWorkspacePluginIdsBySessionId] = useState<Record<string, string[]>>({});
@@ -613,6 +615,9 @@ function App() {
   const runtimeModel = useAppStore((s) => s.runtimeModel);
   const runtimeConfigProfileId = useAppStore((s) => s.runtimeConfigProfileId);
   const setBrowserWorkbenchSessionUrl = useAppStore((s) => s.setBrowserWorkbenchUrl);
+  const createBrowserWorkbenchInstance = useAppStore((s) => s.createBrowserWorkbenchInstance);
+  const closeBrowserWorkbenchInstance = useAppStore((s) => s.closeBrowserWorkbenchInstance);
+  const setActiveBrowserWorkbenchInstance = useAppStore((s) => s.setActiveBrowserWorkbenchInstance);
   const browserWorkbenchBySessionId = useAppStore((s) => s.browserWorkbenchBySessionId);
   const reasoningMode = useAppStore((s) => s.reasoningMode);
   const permissionMode = useAppStore((s) => s.permissionMode);
@@ -862,7 +867,22 @@ function App() {
   const permissionRequests = activeSession?.permissionRequests ?? EMPTY_PERMISSION_REQUESTS;
   const isRunning = activeSession?.status === "running";
   const activeBrowserWorkbenchState = activeSessionId ? browserWorkbenchBySessionId[activeSessionId] : undefined;
-  const activeHasBrowserTab = activeBrowserWorkbenchState?.hasBrowserTab ?? Boolean(activeBrowserWorkbenchState?.url);
+  const activeBrowserInstanceId = activeBrowserWorkbenchState?.activeInstanceId;
+  const activeBrowserTabs = (activeBrowserWorkbenchState?.order ?? [])
+    .map((instanceId) => activeBrowserWorkbenchState?.instances[instanceId])
+    .filter((instance): instance is NonNullable<typeof instance> => Boolean(instance))
+    .map((instance) => ({
+      id: getBrowserInstanceTabId(instance.id),
+      label: instance.url ? (() => {
+        try {
+          return new URL(instance.url).host || "浏览器";
+        } catch {
+          return "浏览器";
+        }
+      })() : "新浏览器",
+      title: instance.url || "最近 / 本地",
+    }));
+  const activeHasBrowserTab = activeBrowserTabs.length > 0 || activeBrowserWorkbenchState?.hasBrowserTab === true;
   const activeHasSidechatTab = activeSessionId ? sidechatTabBySessionId[activeSessionId] === true : false;
   const activeHasGitTab = activeSessionId ? gitTabBySessionId[activeSessionId] === true : false;
   const activeHasTerminalTab = activeSessionId ? terminalTabBySessionId[activeSessionId] === true : false;
@@ -1810,13 +1830,41 @@ function App() {
   const selectActivityWorkspaceTab = useCallback((tab: ActivityWorkspaceTab) => {
     setShowActivityRail(true);
     setShowSessionAnalysis(false);
-    if (tab === "browser") {
+    const browserInstanceId = getBrowserInstanceIdFromTab(tab);
+    if (tab === "browser" || isBrowserInstanceTab(tab)) {
+      if (activeSessionId && browserInstanceId) {
+        setActiveBrowserWorkbenchInstance(activeSessionId, browserInstanceId);
+      }
       setActiveSessionWorkspaceView("browser");
       return;
     }
     setActiveSessionActivityRailTab(tab);
     setActiveSessionWorkspaceView("chat");
-  }, [setActiveSessionActivityRailTab, setActiveSessionWorkspaceView]);
+  }, [activeSessionId, setActiveBrowserWorkbenchInstance, setActiveSessionActivityRailTab, setActiveSessionWorkspaceView]);
+
+  const createBrowserWorkspace = useCallback(() => {
+    if (!activeSessionId) return;
+    const instanceId = `browser-${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
+    createBrowserWorkbenchInstance(activeSessionId, instanceId);
+    setShowActivityRail(true);
+    setShowSessionAnalysis(false);
+    setActiveSessionWorkspaceView("browser");
+  }, [activeSessionId, createBrowserWorkbenchInstance, setActiveSessionWorkspaceView]);
+
+  const closeBrowserWorkspace = useCallback((tab: ReturnType<typeof getBrowserInstanceTabId> | "browser") => {
+    if (!activeSessionId) return;
+    const instanceId = getBrowserInstanceIdFromTab(tab) ?? activeBrowserInstanceId;
+    if (!instanceId) return;
+    const browserWorkbenchSessionId = instanceId === DEFAULT_BROWSER_WORKBENCH_INSTANCE_ID
+      ? activeSessionId
+      : `${activeSessionId}::browser::${instanceId}`;
+    void window.electron.closeBrowserWorkbench(browserWorkbenchSessionId);
+    closeBrowserWorkbenchInstance(activeSessionId, instanceId);
+    if (activeBrowserTabs.length <= 1) {
+      setActiveSessionWorkspaceView("chat");
+      setActiveSessionActivityRailTab(DEFAULT_ACTIVITY_RAIL_TAB);
+    }
+  }, [activeBrowserInstanceId, activeBrowserTabs.length, activeSessionId, closeBrowserWorkbenchInstance, setActiveSessionActivityRailTab, setActiveSessionWorkspaceView]);
 
   const openTerminalWorkspace = useCallback(() => {
     if (!activeSessionId) return;
@@ -2476,8 +2524,9 @@ function App() {
             style={{ width: effectiveActivityRailWidth, minWidth: effectiveActivityRailWidth }}
           >
             <ActivityWorkspaceTabs
-              activeTab={workspaceView === "browser" ? "browser" : activityRailTab}
+              activeTab={workspaceView === "browser" ? (activeBrowserInstanceId ? getBrowserInstanceTabId(activeBrowserInstanceId) : "browser") : activityRailTab}
               showBrowserTab={activeHasBrowserTab}
+              browserTabs={activeBrowserTabs}
               showSidechatTab={activeHasSidechatTab}
               showGitTab={activeHasGitTab}
               showTerminalTab={activeHasTerminalTab}
@@ -2489,7 +2538,8 @@ function App() {
               showCreateGitTab={!activeHasGitTab}
               showCreateTerminalTab={!activeHasTerminalTab}
               onSelectTab={selectActivityWorkspaceTab}
-              onCloseBrowserTab={activeHasBrowserTab ? () => setBrowserCloseRequestVersion((current) => current + 1) : undefined}
+              onCreateBrowserTab={createBrowserWorkspace}
+              onCloseBrowserTab={activeHasBrowserTab ? closeBrowserWorkspace : undefined}
               onCreateSidechatTab={openSidechatWorkspace}
               onCloseSidechatTab={activeHasSidechatTab ? closeSidechatWorkspace : undefined}
               onCreateGitTab={openGitWorkspace}
@@ -2563,12 +2613,12 @@ function App() {
           >
             <Suspense fallback={<PanelLoadFallback label="正在加载浏览器工作台..." />}>
               <BrowserWorkbenchPage
-                key={activeSessionId ?? "browser-workbench"}
+                key={`${activeSessionId ?? "browser-workbench"}:${activeBrowserInstanceId ?? "default"}`}
                 active={workspaceView === "browser"}
                 initialUrl={activeSessionId ? (activeBrowserWorkbenchState?.url ?? "") : ""}
+                browserInstanceId={activeBrowserInstanceId}
                 occluded={browserWorkbenchOccluded}
                 sessionId={activeSessionId}
-                closeRequestVersion={browserCloseRequestVersion}
                 openRequestVersion={browserOpenRequestVersion}
               />
             </Suspense>
@@ -2600,14 +2650,16 @@ function App() {
             className="w-full max-w-[420px] rounded-2xl border border-ink-900/8 bg-white p-6 shadow-elevated"
             onClick={(event) => event.stopPropagation()}
           >
-            <span className="mb-4 inline-flex h-10 w-10 items-center justify-center rounded-xl bg-error-light text-error">
-              <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-                <path d="M4 7h16" />
-                <path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" />
-                <path d="M7 7l1 12a1 1 0 0 0 1 .9h6a1 1 0 0 0 1-.9l1-12" />
-              </svg>
-            </span>
-            <h2 id="session-delete-title" className="m-0 text-lg font-bold text-ink-900">删除会话？</h2>
+            <div className="mb-4 flex items-center gap-3">
+              <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-error-light text-error">
+                <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                  <path d="M4 7h16" />
+                  <path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" />
+                  <path d="M7 7l1 12a1 1 0 0 0 1 .9h6a1 1 0 0 0 1-.9l1-12" />
+                </svg>
+              </span>
+              <h2 id="session-delete-title" className="m-0 text-lg font-bold text-ink-900">删除会话？</h2>
+            </div>
             <p id="session-delete-description" className="mb-6 mt-2 text-sm leading-6 text-ink-600">
               “{sessionPendingDeletion.title}”将被永久删除，此操作无法撤销。
             </p>
