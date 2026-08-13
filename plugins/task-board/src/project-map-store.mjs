@@ -157,6 +157,48 @@ export class ProjectMapStore {
     await this.#persist();
     return this.listBindings();
   }
+
+  async setDefault(mapId) {
+    await this.ensureLoaded();
+    const id = String(mapId || "").trim();
+    if (!id) return this.listBindings();
+    for (const binding of this.#state.bindings) {
+      const selected = binding.workspaces.find((workspace) => workspace.id === id);
+      if (!selected) continue;
+      for (const workspace of binding.workspaces) {
+        workspace.isDefault = workspace.id === id;
+        workspace.updatedAt = now();
+      }
+      await this.#persist();
+      return this.listBindings();
+    }
+    return this.listBindings();
+  }
+
+  async linkRef(input) {
+    await this.ensureLoaded();
+    const bindingId = String(input.bindingId || "").trim();
+    const provider = input.provider === "feishu-project" ? "feishu-project" : "tb";
+    const projectId = String(input.projectId || "").trim();
+    if (!bindingId || !projectId) throw new Error("bindingId and projectId are required");
+
+    const binding = this.#state.bindings.find((item) => item.bindingId === bindingId);
+    if (!binding) throw new Error("绑定不存在");
+    const existing = this.#state.bindings.find((item) => (
+      item.bindingId !== bindingId
+      && (item.refs || []).some((ref) => ref.provider === provider && String(ref.projectId) === projectId)
+    ));
+    if (existing) throw new Error("该项目已关联到其他映射，请先解除后再关联");
+    if (!(binding.refs || []).some((ref) => ref.provider === provider && String(ref.projectId) === projectId)) {
+      binding.refs = [...(binding.refs || []), {
+        provider,
+        projectId,
+        projectName: String(input.projectName || "").trim() || undefined,
+      }];
+      await this.#persist();
+    }
+    return this.listBindings();
+  }
 }
 
 let singleton = null;

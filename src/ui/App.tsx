@@ -1,7 +1,7 @@
 // @refresh reset
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { PermissionResult } from "@anthropic-ai/claude-agent-sdk";
-import { Download, Loader2, PackageCheck } from "lucide-react";
+import { ChevronDown, Download, Loader2, PackageCheck } from "lucide-react";
 import { Toaster, toast } from "sonner";
 import { useIPC } from "./hooks/useIPC";
 import { useMessageWindow } from "./hooks/useMessageWindow";
@@ -104,11 +104,21 @@ const EMPTY_PERMISSION_REQUESTS: NonNullable<ReturnType<typeof useAppStore.getSt
 const EMPTY_WORKSPACE_PLUGIN_IDS: string[] = [];
 
 type RenderEntry =
-  | { type: "separator"; key: string; roundNumber: number }
+  | { type: "separator"; key: string; originalIndex: number; roundNumber: number }
   | { type: "message_group"; key: string; originalIndex: number; messages: Array<{ originalIndex: number; message: StreamMessage }> }
   | { type: "workflow_agent_card"; key: string; originalIndex: number; agentId: string }
   | { type: "process_group"; key: string; originalIndex: number; messages: Array<{ originalIndex: number; message: StreamMessage }> }
   | TurnFileChangesEntry;
+
+type CollapsibleConversationTurn = {
+  key: string;
+  promptOriginalIndex: number;
+  reportOriginalIndex: number;
+  endOriginalIndex: number;
+  durationMs?: number;
+  messageCount: number;
+  toolCount: number;
+};
 
 function getMessageRoleKey(message: StreamMessage): "user" | "assistant" | "system" | "other" {
   if (message.type === "user_prompt" || message.type === "user") return "user";
@@ -275,6 +285,32 @@ function getToolUseCount(message: StreamMessage): number {
   return content.filter((item) => item && typeof item === "object" && (item as { type?: string }).type === "tool_use").length;
 }
 
+function getCapturedAt(message: StreamMessage | undefined): number | undefined {
+  const capturedAt = (message as { capturedAt?: unknown } | undefined)?.capturedAt;
+  return typeof capturedAt === "number" && Number.isFinite(capturedAt) ? capturedAt : undefined;
+}
+
+function isAssistantReport(message: StreamMessage | undefined): boolean {
+  if (message?.type !== "assistant") return false;
+  const content = (message as { message?: { content?: unknown[] } }).message?.content;
+  return Array.isArray(content) && content.some((item) => (
+    item
+    && typeof item === "object"
+    && (item as { type?: unknown; text?: unknown }).type === "text"
+    && typeof (item as { text?: unknown }).text === "string"
+    && (item as { text: string }).text.trim().length > 0
+  ));
+}
+
+function formatCompletedTurnDuration(durationMs?: number): string {
+  if (!durationMs || durationMs < 1_000) return "已处理";
+  const totalSeconds = Math.round(durationMs / 1_000);
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  if (minutes === 0) return `已处理 ${seconds}s`;
+  return `已处理 ${minutes}m ${seconds}s`;
+}
+
 const runtimeSourceMeta: Record<DevElectronRuntimeSource, { label: string; tooltip: string; className: string; dotClassName: string }> = {
   bridge: {
     label: "Dev Bridge",
@@ -342,6 +378,7 @@ function App() {
   const shouldAutoScrollRef = useRef(true);
   const [hasNewMessages, setHasNewMessages] = useState(false);
   const [expandedProcessHistorySessionId, setExpandedProcessHistorySessionId] = useState<string | null>(null);
+  const [expandedCompletedTurnKeys, setExpandedCompletedTurnKeys] = useState<Record<string, boolean>>({});
   const [showSessionAnalysis, setShowSessionAnalysis] = useState(false);
   const [showCronPage, setShowCronPage] = useState(false);
   const [showTaskPanel, setShowTaskPanel] = useState(false);
@@ -997,6 +1034,7 @@ function App() {
         entries.push({
           type: "separator",
           key: `${activeSessionId}-round-${item.originalIndex}`,
+          originalIndex: item.originalIndex,
           roundNumber,
         });
       }
@@ -1043,6 +1081,50 @@ function App() {
     const entry = renderEntries.at(-1);
     return entry?.type === "turn_file_changes" ? entry : null;
   }, [renderEntries]);
+
+  const collapsibleConversationTurns = useMemo(() => {
+    const promptIndexes = messages.flatMap((message, originalIndex) => (
+      message.type === "user_prompt" ? [originalIndex] : []
+    ));
+    const turns: CollapsibleConversationTurn[] = [];
+
+    for (let index = 0; index < promptIndexes.length; index += 1) {
+      const promptOriginalIndex = promptIndexes[index]!;
+      const endOriginalIndex = promptIndexes[index + 1] ?? messages.length;
+      const isSettled = index < promptIndexes.length - 1 || activeSession?.status === "completed";
+      if (!isSettled) continue;
+
+      let reportOriginalIndex = -1;
+      for (let cursor = endOriginalIndex - 1; cursor > promptOriginalIndex; cursor -= 1) {
+        if (isAssistantReport(messages[cursor])) {
+          reportOriginalIndex = cursor;
+          break;
+        }
+      }
+      if (reportOriginalIndex < 0) continue;
+
+      const processMessages = messages.slice(promptOriginalIndex + 1, endOriginalIndex)
+        .filter((_, messageIndex) => promptOriginalIndex + 1 + messageIndex !== reportOriginalIndex);
+      const startedAt = getCapturedAt(messages[promptOriginalIndex]);
+      const completedAt = getCapturedAt(messages[reportOriginalIndex]);
+      turns.push({
+        key: `${activeSessionId ?? "session"}:${promptOriginalIndex}`,
+        promptOriginalIndex,
+        reportOriginalIndex,
+        endOriginalIndex,
+        durationMs: startedAt && completedAt && completedAt >= startedAt ? completedAt - startedAt : undefined,
+        messageCount: processMessages.length,
+        toolCount: processMessages.reduce((total, message) => total + getToolUseCount(message), 0),
+      });
+    }
+
+    return turns;
+  }, [activeSession?.status, activeSessionId, messages]);
+  const getCollapsibleTurnForEntry = useCallback((originalIndex: number) => (
+    collapsibleConversationTurns.find((turn) => (
+      originalIndex >= turn.promptOriginalIndex && originalIndex < turn.endOriginalIndex
+    ))
+  ), [collapsibleConversationTurns]);
 
   const conversationTurns = useMemo(
     () => buildConversationTurns(messages.map((message, originalIndex) => ({ message, originalIndex }))),
@@ -2342,8 +2424,28 @@ function App() {
                       </p>
                     </div>
                   ) : (
-                    renderEntries.map((entry, idx) => {
+                    <>
+                    {renderEntries.map((entry, idx) => {
+                      const entryOriginalIndex = entry.type === "separator" ? entry.originalIndex : entry.originalIndex;
+                      const collapsibleTurn = getCollapsibleTurnForEntry(entryOriginalIndex);
+                      const isTurnPrompt = collapsibleTurn?.promptOriginalIndex === entryOriginalIndex;
+                      const isTurnReport = entry.type === "message_group"
+                        && entry.messages.some(({ originalIndex }) => (
+                          originalIndex === collapsibleTurn?.reportOriginalIndex
+                        ));
+                      const turnExpanded = collapsibleTurn
+                        ? expandedCompletedTurnKeys[collapsibleTurn.key] === true
+                        : false;
+                      if (
+                        collapsibleTurn
+                        && !turnExpanded
+                        && !isTurnPrompt
+                        && !isTurnReport
+                      ) {
+                        return null;
+                      }
                       if (entry.type === "separator") {
+                        if (collapsibleTurn) return null;
                         return (
                           <div key={entry.key} className="mb-4 mt-6 flex items-center justify-center">
                             <div className="flex items-center gap-2 rounded-lg border border-[#e2e6eb] bg-[#f7f9fb] px-3 py-1.5 text-xs font-medium text-muted">
@@ -2382,7 +2484,7 @@ function App() {
                             )}
                             <SharedProcessGroupCard
                               messages={entry.messages}
-                              showProcessSummary={processHistoryExpanded}
+                              showProcessSummary={processHistoryExpanded || turnExpanded}
                             />
                           </div>
                         );
@@ -2403,28 +2505,44 @@ function App() {
                       }
 
                       return (
-                        <div
-                          key={entry.key}
-                          id={`chat-message-${entry.originalIndex}`}
-                          className={entry.messages.length > 1 ? "message-group mb-3 rounded-[18px] border border-black/5 bg-white/55 px-3 py-1" : undefined}
-                        >
-                          {entry.messages.map((groupMessage, messageIndex) => (
-                            <Suspense key={`${entry.key}-${groupMessage.originalIndex}`} fallback={<MarkdownLoadFallback />}>
-                              <MessageCard
-                                message={groupMessage.message}
-                                sessionId={activeSessionId ?? undefined}
-                                isLast={isLastMessage && messageIndex === entry.messages.length - 1}
-                                isRunning={isRunning}
-                                showRoleLabel
-                                permissionRequest={permissionRequests[0]?.toolName === "AskUserQuestion" ? undefined : permissionRequests[0]}
-                                onPermissionResult={handlePermissionResult}
-                                onReviseUserPrompt={handleReviseUserPrompt}
-                              />
-                            </Suspense>
-                          ))}
+                        <div key={entry.key} id={`chat-message-${entry.originalIndex}`}>
+                          <div className={entry.messages.length > 1 ? "message-group mb-3 rounded-[18px] border border-black/5 bg-white/55 px-3 py-1" : undefined}>
+                            {entry.messages.map((groupMessage, messageIndex) => (
+                              <Suspense key={`${entry.key}-${groupMessage.originalIndex}`} fallback={<MarkdownLoadFallback />}>
+                                <MessageCard
+                                  message={groupMessage.message}
+                                  sessionId={activeSessionId ?? undefined}
+                                  isLast={isLastMessage && messageIndex === entry.messages.length - 1}
+                                  isRunning={isRunning}
+                                  showRoleLabel
+                                  permissionRequest={permissionRequests[0]?.toolName === "AskUserQuestion" ? undefined : permissionRequests[0]}
+                                  onPermissionResult={handlePermissionResult}
+                                  onReviseUserPrompt={handleReviseUserPrompt}
+                                />
+                              </Suspense>
+                            ))}
+                          </div>
+                          {isTurnPrompt && collapsibleTurn && (
+                            <button
+                              type="button"
+                              data-completed-turn-toggle={collapsibleTurn.key}
+                              aria-expanded={turnExpanded}
+                              className="mb-5 mt-4 flex w-full items-center gap-2 border-b border-black/8 pb-3 text-left text-[13px] text-muted transition hover:text-ink-800"
+                              onClick={() => setExpandedCompletedTurnKeys((current) => ({
+                                ...current,
+                                [collapsibleTurn.key]: !turnExpanded,
+                              }))}
+                            >
+                              <span>{formatCompletedTurnDuration(collapsibleTurn.durationMs)}</span>
+                              {collapsibleTurn.toolCount > 0 && <span className="text-muted-light">· {collapsibleTurn.toolCount} 次工具</span>}
+                              <ChevronDown className={`h-4 w-4 transition-transform ${turnExpanded ? "rotate-180" : "-rotate-90"}`} aria-hidden="true" />
+                              <span className="sr-only">{turnExpanded ? "收起过程" : "展开过程"}</span>
+                            </button>
+                          )}
                         </div>
                       );
                     })
+                    }</>
                   )}
 
                   {showThinkingPlaceholder && <ThinkingTextPlaceholder />}

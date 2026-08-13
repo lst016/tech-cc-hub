@@ -18,6 +18,8 @@ description: Execute a Teambition or Feishu Project board task with the workflow
 3. For Feishu Project: write back with official Feishu Project MCP tools when available.
 4. Never call Teambition `_authed` writeback tools for Feishu Project tasks.
 5. Skip unrelated mass work-item creation / IM reporting phases.
+6. Phase 12 UI testing must use the tech-cc-hub built-in browser (`mcp__tech-cc-hub-browser__*`). The user's Chrome is only a login-state source through `login-state-assistant`.
+7. Do not launch or connect external Chrome, Chrome DevTools, Playwright external browsers, or external browser MCPs for workflow testing. If the built-in browser or login bridge is unavailable, report `blocked`.
 
 ## Output
 

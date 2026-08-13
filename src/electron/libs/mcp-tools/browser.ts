@@ -40,6 +40,7 @@ import type {
   BrowserWorkbenchStyleInspection,
   BrowserWorkbenchWaitResult,
   BrowserWorkbenchEvalResult,
+  BrowserWorkbenchDialogPolicyMode,
 } from "../../browser-manager.js";
 import type {
   BrowserRenderedContentInput,
@@ -100,6 +101,7 @@ export const BROWSER_TOOL_NAMES = [
   "fill_form",
   "navigate_page",
   "resize_page",
+  "set_dialog_policy",
   "handle_dialog",
   "upload_file",
   "take_snapshot",
@@ -222,6 +224,7 @@ export type BrowserWorkbenchToolHost = {
   fillForm: (sessionId: string, input: { elements: Array<{ target: string; value: string; strategy?: "auto" | "ref" | "selector" | "xpath"; index?: number }> }) => Promise<{ success: boolean; result?: unknown; error?: string }>;
   navigatePage: (sessionId: string, input: { type?: "url" | "back" | "forward" | "reload"; url?: string; ignoreCache?: boolean }) => BrowserWorkbenchState;
   resizeView: (sessionId: string, input: { width: number; height: number }) => BrowserWorkbenchState;
+  setDialogPolicy: (sessionId: string, mode: BrowserWorkbenchDialogPolicyMode) => Promise<{ success: boolean; mode: BrowserWorkbenchDialogPolicyMode; error?: string }>;
   handleDialog: (sessionId: string, input: { action: "accept" | "dismiss"; promptText?: string }) => Promise<{ success: boolean; message?: string; error?: string }>;
   uploadFile: (sessionId: string, input: { target: string; filePath: string; strategy?: "auto" | "ref" | "selector" | "xpath"; index?: number }) => Promise<{ success: boolean; path?: string; error?: string }>;
   enhancedSnapshot: (sessionId: string, input: { maxResults?: number; visibleOnly?: boolean }) => Promise<{ success: boolean; snapshot?: BrowserWorkbenchInteractiveSnapshot; error?: string }>;
@@ -1895,6 +1898,19 @@ export function getBrowserMcpServer(sessionId = "global"): McpSdkServerConfigWit
     },
   );
 
+  const setDialogPolicyTool = tool(
+    "set_dialog_policy",
+    `Configure how JavaScript alert/confirm/prompt dialogs are handled for the current browser session. The default is manual. Use accept-all only for controlled test environments.`,
+    {
+      mode: z.enum(["manual", "accept-all"]).describe("manual leaves dialogs for explicit handling; accept-all automatically accepts them."),
+    },
+    async (input) => {
+      const host = getHost();
+      const result = await host.setDialogPolicy(resolvedSessionId, input.mode);
+      return toTextToolResult({ action: "set_dialog_policy", ...result }, !result.success);
+    },
+  );
+
   const handleDialogTool = tool(
     "handle_dialog",
     `If a browser dialog was opened, use this command to handle it.`,
@@ -2215,6 +2231,7 @@ export function getBrowserMcpServer(sessionId = "global"): McpSdkServerConfigWit
       fillFormTool,
       navigatePageTool,
       resizePageTool,
+      setDialogPolicyTool,
       handleDialogTool,
       uploadFileTool,
       takeSnapshotTool,

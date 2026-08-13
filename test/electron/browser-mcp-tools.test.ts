@@ -71,3 +71,7 @@ test("browser MCP exposes generic rendered-surface extraction", () => {
   assert.equal(getBrowserToolNames().includes("browser_extract_terminal"), false);
   assert.equal(getBrowserToolNames().includes("browser_wait_terminal"), false);
 });
+
+test("browser MCP exposes session-scoped automatic JavaScript dialog handling", () => {
+  assert.equal(getBrowserToolNames().includes("set_dialog_policy"), true);
+});

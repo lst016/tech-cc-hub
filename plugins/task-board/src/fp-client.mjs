@@ -245,6 +245,79 @@ export async function fetchFeishuSummary() {
   }
 }
 
+function collectTextValues(value, depth = 0) {
+  if (depth > 4 || value == null) return [];
+  if (typeof value === "string") return value.trim() ? [value.trim()] : [];
+  if (typeof value === "number" || typeof value === "boolean") return [String(value)];
+  if (Array.isArray(value)) return value.flatMap((item) => collectTextValues(item, depth + 1));
+  if (typeof value !== "object") return [];
+  const record = value;
+  const preferredKeys = ["text", "value", "label", "name", "content", "description", "desc", "field_value", "fieldValue"];
+  const preferred = preferredKeys.flatMap((key) => key in record ? collectTextValues(record[key], depth + 1) : []);
+  return preferred.length ? preferred : Object.values(record).flatMap((item) => collectTextValues(item, depth + 1));
+}
+
+function extractDescription(brief) {
+  const direct = pickText(brief, ["description", "desc", "detail", "content", "需求描述", "描述"]);
+  if (direct) return direct;
+  const fields = brief?.fields || brief?.field_values || brief?.fieldValues || brief?.data;
+  if (Array.isArray(fields)) {
+    for (const item of fields) {
+      const record = asRecord(item);
+      const key = record ? pickText(record, ["field_key", "fieldKey", "key", "name", "label"]) || "" : "";
+      if (/desc|description|detail|需求|描述|说明|content|正文/i.test(key)) {
+        const values = collectTextValues(record.field_value ?? record.fieldValue ?? record.value ?? record);
+        if (values.length) return values.join("\n");
+      }
+    }
+  } else if (asRecord(fields)) {
+    for (const [key, value] of Object.entries(fields)) {
+      if (/desc|description|detail|需求|描述|说明|content|正文/i.test(key)) {
+        const values = collectTextValues(value);
+        if (values.length) return values.join("\n");
+      }
+    }
+  }
+  return "";
+}
+
+function commentsPreview(payload) {
+  const items = extractItems(payload).slice(0, 5);
+  const lines = items.map((item) => {
+    const record = asRecord(item);
+    if (!record) return "";
+    const author = pickText(record, ["user_name", "userName", "name", "author", "operator"]) || "未知";
+    const content = collectTextValues(record.content ?? record.comment ?? record.text ?? record.message).join(" ").trim();
+    return content ? `- ${author}: ${content.slice(0, 240)}${content.length > 240 ? "…" : ""}` : "";
+  }).filter(Boolean);
+  return lines.join("\n");
+}
+
 export async function fetchFeishuRequirementBody(task) {
-  return String(task?.taskContent || "").trim() || "（无标题任务）";
+  const title = String(task?.taskContent || "").trim() || "（无标题任务）";
+  const taskId = String(task?.taskId || "").trim();
+  if (!taskId) return title;
+  try {
+    const projectKey = String(task?.projectId || "").trim();
+    const brief = asRecord(await callTool("get_workitem_brief", {
+      work_item_id: taskId,
+      fields: ["_all"],
+      ...(projectKey ? { project_key: projectKey } : {}),
+      ...(task?.viewUrl ? { url: task.viewUrl } : {}),
+    })) || {};
+    const comments = await callTool("list_workitem_comments", {
+      work_item_id: taskId,
+      ...(projectKey ? { project_key: projectKey } : {}),
+      page_size: 5,
+    }).catch(() => null);
+    const description = extractDescription(brief);
+    const preview = commentsPreview(comments);
+    const sections = [`# ${title}`, ""];
+    if (description) sections.push("## 需求描述", description, "");
+    if (preview) sections.push("## 近期评论", preview, "");
+    if (task.viewUrl) sections.push("## 链接", task.viewUrl, "");
+    return sections.join("\n").trim() || title;
+  } catch {
+    return title;
+  }
 }

@@ -56,6 +56,19 @@
 
     <p id="messageBar" class="message-bar" hidden></p>
   </div>
+  <div id="requirementSupplement" class="modal-backdrop" hidden>
+    <div class="modal-card">
+      <h2>补充需求信息</h2>
+      <p class="supplement-note hint"></p>
+      <div class="supplement-title task-title"></div>
+      <div class="supplement-error error-text"></div>
+      <textarea rows="12" placeholder="粘贴需求描述、验收标准、相关文档链接…"></textarea>
+      <div class="modal-actions">
+        <button type="button" class="ghost-btn" data-supplement-skip>跳过，仅用当前内容</button>
+        <button type="button" class="primary-btn" data-supplement-confirm>确认并执行</button>
+      </div>
+    </div>
+  </div>
   <script type="module" src="./app.js"></script>
 </body>
 </html>

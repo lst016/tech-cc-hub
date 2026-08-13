@@ -113,7 +113,7 @@ import { CronJobExecutor, CronBusyGuard } from "./libs/cron/cron-executor.js";
 import { createDedicatedCronTaskSession } from "./libs/cron/cron-task-session.js";
 import { setCronService } from "./libs/mcp-tools/cron.js";
 import type { ClientEvent, PromptAttachment, ServerEvent } from "./types.js";
-import { BrowserWorkbenchManager, type BrowserWorkbenchBounds, type BrowserWorkbenchEvent, type BrowserWorkbenchNetworkLogInput, type BrowserWorkbenchRecordedAction, type BrowserWorkbenchState } from "./browser-manager.js";
+import { BrowserWorkbenchManager, type BrowserWorkbenchBounds, type BrowserWorkbenchDialogPolicyMode, type BrowserWorkbenchEvent, type BrowserWorkbenchNetworkLogInput, type BrowserWorkbenchRecordedAction, type BrowserWorkbenchState } from "./browser-manager.js";
 import { registerBrowserWorkbenchIpcHandlers } from "./ipc/browser-workbench-ipc.js";
 import { selectBrowserWorkbenchEvictionIds } from "./libs/browser-workbench/browser-workbench-retention.js";
 import { WorkspacePluginManager } from "./libs/workspace-plugins/workspace-plugin-manager.js";
@@ -3525,6 +3525,13 @@ app.on("ready", async () => {
           return buildBrowserWorkbenchFallbackState();
         }
         return browserWorkbench.resizeView(input);
+      },
+      setDialogPolicy: async (sessionId, mode: BrowserWorkbenchDialogPolicyMode) => {
+        const browserWorkbench = getBrowserWorkbench(sessionId);
+        if (!browserWorkbench) {
+          return { success: false, mode, error: "浏览器工作台尚未初始化。" };
+        }
+        return await browserWorkbench.setDialogPolicy(mode);
       },
       handleDialog: async (sessionId, input) => {
         const browserWorkbench = getBrowserWorkbench(sessionId);

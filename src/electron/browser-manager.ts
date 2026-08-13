@@ -104,6 +104,14 @@ export type BrowserWorkbenchState = {
   error?: string;
 };
 
+export type BrowserWorkbenchDialogPolicyMode = "manual" | "accept-all";
+
+export type BrowserWorkbenchDialogPolicyResult = {
+  success: boolean;
+  mode: BrowserWorkbenchDialogPolicyMode;
+  error?: string;
+};
+
 export type BrowserWorkbenchConsoleLog = {
   level: "debug" | "info" | "log" | "warn" | "error";
   message: string;
@@ -726,6 +734,7 @@ export class BrowserWorkbenchManager {
   private listeners = new Set<(event: BrowserWorkbenchEvent) => void>();
   private cookieSyncCache = new Map<string, number>();
   private cookieSyncInFlight = new Map<string, Promise<BrowserWorkbenchCookieSyncOutcome>>();
+  private dialogPolicyMode: BrowserWorkbenchDialogPolicyMode = "manual";
   private readonly navigationCoordinator = new BrowserNavigationCoordinator();
   private navigationError: string | undefined;
   private readonly COOKIE_SYNC_INTERVAL = 5 * 60 * 1000; // 5 minutes
@@ -2564,6 +2573,16 @@ export class BrowserWorkbenchManager {
     return this.getState();
   }
 
+  async setDialogPolicy(mode: BrowserWorkbenchDialogPolicyMode): Promise<BrowserWorkbenchDialogPolicyResult> {
+    this.dialogPolicyMode = mode;
+    if (mode === "manual" || !this.view || this.view.webContents.isDestroyed()) {
+      return { success: true, mode };
+    }
+
+    const result = await this.enableJavaScriptDialogDomain();
+    return { ...result, mode };
+  }
+
   // Source: chrome-devtools-mcp/src/tools/input.ts (handle_dialog)
   async handleDialog(input: { action: "accept" | "dismiss"; promptText?: string }): Promise<{ success: boolean; message?: string; error?: string }> {
     if (!this.view || this.view.webContents.isDestroyed()) {
@@ -2959,6 +2978,9 @@ export class BrowserWorkbenchManager {
     });
 
     this.ensureNetworkCapture(view);
+    if (this.dialogPolicyMode === "accept-all") {
+      void this.enableJavaScriptDialogDomain();
+    }
     view.webContents.on("did-start-loading", () => {
       this.navigationError = undefined;
       this.emitState();
@@ -3084,8 +3106,34 @@ export class BrowserWorkbenchManager {
     }
   }
 
+  private async enableJavaScriptDialogDomain(): Promise<{ success: boolean; error?: string }> {
+    const view = this.view;
+    if (!view || view.webContents.isDestroyed()) {
+      return { success: true };
+    }
+
+    const client = view.webContents.debugger;
+    try {
+      if (!client.isAttached()) {
+        client.attach("1.3");
+      }
+      await client.sendCommand("Page.enable");
+      return { success: true };
+    } catch (error) {
+      return {
+        success: false,
+        error: error instanceof Error ? error.message : String(error),
+      };
+    }
+  }
+
   private handleNetworkDebuggerMessage(contents: WebContents, method: string, params: unknown): void {
     const payload = readCdpObject(params);
+    if (method === "Page.javascriptDialogOpening") {
+      this.handleJavaScriptDialogOpening(contents, payload);
+      return;
+    }
+
     const requestId = readCdpString(payload.requestId);
     if (!requestId) return;
 
@@ -3139,6 +3187,21 @@ export class BrowserWorkbenchManager {
       entry.durationMs = Math.max(0, entry.finishedAt - entry.startedAt);
       entry.errorText = readCdpString(payload.errorText) ?? "loading failed";
     }
+  }
+
+  private handleJavaScriptDialogOpening(contents: WebContents, payload: Record<string, unknown>): void {
+    if (this.dialogPolicyMode !== "accept-all" || this.view?.webContents !== contents || contents.isDestroyed()) {
+      return;
+    }
+
+    void contents.debugger.sendCommand("Page.handleJavaScriptDialog", {
+      accept: true,
+    }).catch((error) => {
+      console.warn(
+        `[browser-manager] failed to auto-accept JavaScript dialog (${readCdpString(payload.type) ?? "unknown"}):`,
+        error,
+      );
+    });
   }
 
   private rememberNetworkLog(requestId: string, entry: BrowserWorkbenchNetworkLog): void {

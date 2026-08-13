@@ -58,3 +58,19 @@ test("chat stream mounts an accessible conversation turn timeline beside its con
   assert.match(messageWindowSource, /revealMessage:/);
   assert.match(messageWindowSource, /getVisibleLimitForMessageIndex/);
 });
+
+test("completed turns fold their own process between the user request and final report", () => {
+  const appSource = readFileSync("src/ui/App.tsx", "utf8");
+
+  assert.match(appSource, /type CollapsibleConversationTurn/);
+  assert.match(appSource, /const collapsibleConversationTurns = useMemo/);
+  assert.match(appSource, /index < promptIndexes\.length - 1 \|\| activeSession\?\.status === "completed"/);
+  assert.match(appSource, /data-completed-turn-toggle=/);
+  assert.match(appSource, /const isTurnPrompt = collapsibleTurn\?\.promptOriginalIndex === entryOriginalIndex/);
+  assert.match(appSource, /const isTurnReport = entry\.type === "message_group"/);
+  assert.match(appSource, /entry\.messages\.some\(\(\{ originalIndex \}\) => \(/);
+  assert.match(appSource, /originalIndex === collapsibleTurn\?\.reportOriginalIndex/);
+  assert.match(appSource, /&& !isTurnPrompt/);
+  assert.match(appSource, /&& !isTurnReport/);
+  assert.match(appSource, /formatCompletedTurnDuration/);
+});

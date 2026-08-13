@@ -4,9 +4,12 @@ import path from "node:path";
 import {
   chooseDirectory,
   executeTask,
+  getTaskRequirementDetail,
   getBoardSummary,
+  linkProjectRef,
   listBindings,
   removeWorkspaceMap,
+  setDefaultWorkspaceMap,
   upsertWorkspaceMap,
 } from "./board-service.mjs";
 import { getTechCcHubSessionSnapshot } from "./hub-transport.mjs";
@@ -93,6 +96,18 @@ export async function createServer({ host = "127.0.0.1", port = 43227 } = {}) {
         return sendJson(response, 200, { bindings });
       }
 
+      if (request.method === "POST" && pathname === "/api/bindings/default") {
+        const body = await readJson(request);
+        const bindings = await setDefaultWorkspaceMap(body?.mapId);
+        return sendJson(response, 200, { bindings });
+      }
+
+      if (request.method === "POST" && pathname === "/api/bindings/link") {
+        const body = await readJson(request);
+        const bindings = await linkProjectRef(body || {});
+        return sendJson(response, 200, { bindings });
+      }
+
       if (request.method === "POST" && pathname === "/api/select-directory") {
         const selected = await chooseDirectory();
         return sendJson(response, 200, { path: selected });
@@ -110,6 +125,11 @@ export async function createServer({ host = "127.0.0.1", port = 43227 } = {}) {
             candidates: error.candidates || [],
           });
         }
+      }
+
+      if (request.method === "POST" && pathname === "/api/task-detail") {
+        const body = await readJson(request);
+        return sendJson(response, 200, { detail: await getTaskRequirementDetail(body || {}) });
       }
 
       if (request.method === "GET") {
