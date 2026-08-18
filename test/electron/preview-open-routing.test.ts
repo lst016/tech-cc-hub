@@ -79,7 +79,7 @@ test("Markdown source links inherit the chat workspace before dispatching a prev
   assert.match(eventCardSource, /<MDContent text=\{visibleText\} sourceRoot=\{sourceRoot\}/);
 });
 
-
+test("turn-level file-change entries are rendered in both the app and transcript", () => {
   const appSource = readFileSync("src/ui/App.tsx", "utf8");
   const transcriptSource = readFileSync("src/ui/components/chat/ChatTranscript.tsx", "utf8");
 

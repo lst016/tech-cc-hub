@@ -195,12 +195,13 @@ test("lets a native-local extension force a remote MCP package into the native r
   const result = normalizePluginPackageManifests({
     codexManifest: { name: "remote-override", version: "1.0.0", mcpServers: "./.mcp.json" },
     mcpManifest: { mcpServers: { remote: { type: "http", url: "https://example.com/mcp" } } },
-    extensionManifest: { schemaVersion: 1, runtime: { kind: "native-local" } },
+    extensionManifest: { schemaVersion: 1, runtime: { kind: "native-local", main: "./runtime/main.mjs" } },
   });
 
   assert.equal(result.ok, true);
   if (!result.ok) return;
   assert.equal(result.manifest.runtimeClass, "native-local");
+  assert.equal(result.manifest.contributions.runtimeMain, "./runtime/main.mjs");
 });
 
 test("keeps Codex interface capability labels out of host capability grants", () => {
@@ -242,7 +243,7 @@ test("normalizes declared tech-cc-hub contributions and capabilities", () => {
     codexManifest: { name: "agent-lab", version: "1.0.0" },
     extensionManifest: {
       schemaVersion: 1,
-      runtime: { kind: "native-local" },
+      runtime: { kind: "native-local", main: "./runtime/main.mjs" },
       contributes: {
         surfaces: [{ id: "workspace", placement: "activity-rail", entry: "./ui/index.html" }],
         commands: [{ id: "agent-lab.run", title: "Run Agent Lab" }],
@@ -257,6 +258,7 @@ test("normalizes declared tech-cc-hub contributions and capabilities", () => {
 
   assert.equal(result.ok, true);
   if (!result.ok) return;
+  assert.equal(result.manifest.contributions.runtimeMain, "./runtime/main.mjs");
   assert.deepEqual(result.manifest.contributions.surfaces, [
     { id: "workspace", placement: "activity-rail", entry: "./ui/index.html" },
   ]);

@@ -512,7 +512,13 @@ async function main() {
         ["npx", "electron-builder", "--win", "--x64", "--prepackaged", path.join("dist", "win-unpacked"), "--config.win.forceCodeSigning=false", "--config.win.signAndEditExecutable=false", "--config.npmRebuild=false"],
       ],
     ],
-    ["Fallback-dir", [["npx", "electron-builder", "--win", "--x64", "--dir", "--config.win.forceCodeSigning=false", "--config.win.signAndEditExecutable=false", "--config.npmRebuild=false"]]],
+    [
+      "Fallback-dir",
+      [
+        ["npx", "electron-builder", "--win", "--x64", "--dir", "--config.win.forceCodeSigning=false", "--config.win.signAndEditExecutable=false", "--config.npmRebuild=false"],
+        ["npx", "electron-builder", "--win", "--x64", "--prepackaged", path.join("dist", "win-unpacked"), "--config.win.forceCodeSigning=false", "--config.win.signAndEditExecutable=false", "--config.npmRebuild=false"],
+      ],
+    ],
     ["Fallback-no-sign-flag", [["npx", "electron-builder", "--win", "--x64", "--dir", "--config.asar=true", "--config.npmRebuild=false"]]],
   ];
 
