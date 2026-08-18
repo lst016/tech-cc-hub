@@ -183,6 +183,19 @@ export function updateSkillAfterReinstall(
   `).run({ id, name, description, sourceType, sourceRef, sourceRevision, remoteRevision, sourceRefResolved, sourceSubpath, sourceBranch, contentHash, updateStatus, now });
 }
 
+export function setSkillActivationState(
+  id: string,
+  enabled: boolean,
+  status: string,
+): void {
+  const database = getDb();
+  database.prepare(`
+    UPDATE skills
+    SET enabled = ?, status = ?, updated_at = ?
+    WHERE id = ?
+  `).run(enabled ? 1 : 0, status, Date.now(), id);
+}
+
 export function updateSkillCheckState(
   id: string, remoteRevision: string | null,
   updateStatus: string, lastCheckError: string | null,

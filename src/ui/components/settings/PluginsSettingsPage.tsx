@@ -416,7 +416,9 @@ function getPluginStatusMeta(plugin: DefaultPlugin, status?: PluginRuntimeStatus
   if (plugin.origin === "discovered") {
     return plugin.enabled === false ? statusMeta.disabled : statusMeta.loaded;
   }
-  if (plugin.id === BACKEND_DATASET_ID) return statusMeta.ready;
+  if (plugin.id === BACKEND_DATASET_ID) {
+    return plugin.enabled === false ? statusMeta.disabled : statusMeta.ready;
+  }
   if (plugin.kind === "device-emulator-plugin") {
     const eStatus = status?.status as string | undefined;
     if (eStatus === "ready" && !plugin.requiresRemoteAgent) return statusMeta.ready;
@@ -450,7 +452,6 @@ function getPluginStatusMeta(plugin: DefaultPlugin, status?: PluginRuntimeStatus
 
 function getPrimaryActionLabel(plugin: DefaultPlugin, status?: PluginRuntimeStatus, result?: PluginInstallResult, busy = false): string {
   if (busy) return "处理中...";
-  if (plugin.id === BACKEND_DATASET_ID) return "在 Agent 中使用";
 
   if (plugin.kind === "device-emulator-plugin") {
     if (plugin.requiresRemoteAgent) return "配置远程 Mac";
@@ -483,7 +484,11 @@ function getUpdateHint(plugin: DefaultPlugin, status?: PluginRuntimeStatus, resu
     if (plugin.enabled === false) return "已禁用，右侧不会显示该插件入口";
     return plugin.detail ?? "本地插件包";
   }
-  if (plugin.id === BACKEND_DATASET_ID) return "随 Tech CC Hub 内置，无需安装";
+  if (plugin.id === BACKEND_DATASET_ID) {
+    return plugin.enabled === false
+      ? "已禁用，Agent 不会加载该插件能力"
+      : "随 Tech CC Hub 内置，无需安装";
+  }
   if (plugin.id === FIGMA_OFFICIAL_ID) {
     const capabilities = status?.capabilities ?? result?.capabilities ?? ["design-context"];
     const mode = status?.mode ?? result?.mode ?? "remote";
@@ -537,6 +542,7 @@ export function PluginsSettingsPage({ onStartGuideSession, initialTab = "plugins
   const [claudeCodePluginDetails, setClaudeCodePluginDetails] = useState<ClaudeCodePluginDetail[]>([]);
   const [claudeCodePluginDetailsError, setClaudeCodePluginDetailsError] = useState<string | null>(null);
   const [discoveredPlugins, setDiscoveredPlugins] = useState<DefaultPlugin[]>([]);
+  const [curatedPluginEnablement, setCuratedPluginEnablement] = useState<Record<string, boolean>>({});
   const [pluginPackageFailures, setPluginPackageFailures] = useState<PluginPackageFailure[]>([]);
   const [pluginPackageError, setPluginPackageError] = useState<string | null>(null);
   const [togglingPluginId, setTogglingPluginId] = useState<string | null>(null);
@@ -580,6 +586,11 @@ export function PluginsSettingsPage({ onStartGuideSession, initialTab = "plugins
       void window.electron.pluginPlatform.list()
         .then((catalog) => {
           if (!mounted) return;
+          setCuratedPluginEnablement(Object.fromEntries(
+            catalog.records
+              .filter((record) => DEFAULT_PLUGINS.some((plugin) => plugin.id === record.manifest.id))
+              .map((record) => [record.manifest.id, record.enabled !== false]),
+          ));
           setDiscoveredPlugins(projectPluginPackageRows(catalog.records, {
             excludeIds: DEFAULT_PLUGINS.map((plugin) => plugin.id),
           }).map((row) => ({ ...row, origin: "discovered" as const, enabled: row.enabled })));
@@ -612,12 +623,19 @@ export function PluginsSettingsPage({ onStartGuideSession, initialTab = "plugins
   }, [activeTab]);
 
   const pluginRows = useMemo<DefaultPlugin[]>(
-    () => [...DEFAULT_PLUGINS, ...discoveredPlugins],
-    [discoveredPlugins],
+    () => [
+      ...DEFAULT_PLUGINS.map((plugin) => ({
+        ...plugin,
+        enabled: curatedPluginEnablement[plugin.id] ?? plugin.enabled,
+      })),
+      ...discoveredPlugins,
+    ],
+    [curatedPluginEnablement, discoveredPlugins],
   );
 
-  const handleToggleDiscoveredPlugin = (plugin: DefaultPlugin, enabled: boolean) => {
-    if (plugin.origin !== "discovered" || !window.electron?.pluginPlatform?.setEnabled) return;
+  const handleTogglePlugin = (plugin: DefaultPlugin, enabled: boolean) => {
+    const canToggle = plugin.origin === "discovered" || plugin.id === BACKEND_DATASET_ID;
+    if (!canToggle || !window.electron?.pluginPlatform?.setEnabled) return;
     void (async () => {
       setTogglingPluginId(plugin.id);
       try {
@@ -625,16 +643,27 @@ export function PluginsSettingsPage({ onStartGuideSession, initialTab = "plugins
           pluginId: plugin.id,
           enabled,
         });
-        setDiscoveredPlugins((current) => current.map((item) => (
-          item.id === result.pluginId ? { ...item, enabled: result.enabled } : item
-        )));
+        if (plugin.origin === "discovered") {
+          setDiscoveredPlugins((current) => current.map((item) => (
+            item.id === result.pluginId ? { ...item, enabled: result.enabled } : item
+          )));
+        } else {
+          setCuratedPluginEnablement((current) => ({
+            ...current,
+            [result.pluginId]: result.enabled,
+          }));
+        }
         window.dispatchEvent(new CustomEvent(PLUGIN_ENABLEMENT_CHANGED_EVENT, {
           detail: { pluginId: result.pluginId, enabled: result.enabled },
         }));
         toast.success(result.enabled ? `已启用 ${plugin.name}` : `已禁用 ${plugin.name}`, {
-          description: result.enabled
-            ? "该插件会重新出现在右侧工作区入口中。"
-            : "已从右侧工作区入口移除，已打开的面板会一并关闭。",
+          description: plugin.id === BACKEND_DATASET_ID
+            ? result.enabled
+              ? "聊天区已可调用后台数据集配置器。"
+              : "聊天区将不再加载后台数据集插件能力。"
+            : result.enabled
+              ? "该插件会重新出现在右侧工作区入口中。"
+              : "已从右侧工作区入口移除，已打开的面板会一并关闭。",
         });
       } catch (error) {
         toast.error(`${plugin.name} 状态更新失败`, {
@@ -655,26 +684,7 @@ export function PluginsSettingsPage({ onStartGuideSession, initialTab = "plugins
     setPluginStatus(pluginId, toRuntimeStatus(result));
   };
 
-  const handleBackendDatasetOpen = () => {
-    if (!onStartGuideSession || guideLaunchInFlightRef.current) return;
-    guideLaunchInFlightRef.current = true;
-    setLaunchingGuidePluginId(BACKEND_DATASET_ID);
-    void Promise.resolve(onStartGuideSession({
-      title: "后台数据集配置",
-      prompt: "请按内置后台数据集插件的流程，调用 woo_configure_dataset 在当前聊天中打开数据集配置器。等待我确认数据集后，再继续生成或修改后台页面。",
-      agentId: "backend-dataset-config",
-      allowedTools: "*",
-    })).catch(() => {
-      guideLaunchInFlightRef.current = false;
-      setLaunchingGuidePluginId(null);
-    });
-  };
-
   const handleInstall = (plugin: DefaultPlugin) => {
-    if (plugin.id === BACKEND_DATASET_ID) {
-      handleBackendDatasetOpen();
-      return;
-    }
     if (plugin.id === FIGMA_OFFICIAL_ID) {
       setFigmaTokenPanelOpen(true);
       return;
@@ -1097,6 +1107,7 @@ export function PluginsSettingsPage({ onStartGuideSession, initialTab = "plugins
                 ? "Remote HTTP MCP"
                 : "Figma REST API"
             : plugin.sourceLabel;
+          const canToggle = plugin.origin === "discovered" || plugin.id === BACKEND_DATASET_ID;
 
           return (
             <article
@@ -1157,7 +1168,7 @@ export function PluginsSettingsPage({ onStartGuideSession, initialTab = "plugins
               </div>
 
               <div className="mt-0.5 grid gap-2">
-                {plugin.origin === "discovered" ? (
+                {canToggle ? (
                   <>
                     <label className="inline-flex items-center justify-between gap-3 rounded-lg border border-[#DADDE5] bg-[#F7F8FA] px-3 py-2">
                       <span className="text-xs font-semibold text-[#4E5969]">
@@ -1169,7 +1180,7 @@ export function PluginsSettingsPage({ onStartGuideSession, initialTab = "plugins
                         aria-checked={plugin.enabled !== false}
                         aria-label={`${plugin.enabled === false ? "启用" : "禁用"} ${plugin.name}`}
                         disabled={togglingPluginId === plugin.id}
-                        onClick={() => handleToggleDiscoveredPlugin(plugin, plugin.enabled === false)}
+                        onClick={() => handleTogglePlugin(plugin, plugin.enabled === false)}
                         className={`relative h-5 w-9 shrink-0 rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
                           plugin.enabled === false ? "bg-[#C9CDD4]" : "bg-[#D96A3A]"
                         }`}
@@ -1183,8 +1194,12 @@ export function PluginsSettingsPage({ onStartGuideSession, initialTab = "plugins
                     </label>
                     <p className="text-xs leading-5 text-[#86909C]">
                       {plugin.enabled === false
-                        ? `已禁用 ${plugin.sourcePath}，不会出现在右侧工作区入口。`
-                        : `扫描自 ${plugin.sourcePath}，随应用启动加载。`}
+                        ? plugin.id === BACKEND_DATASET_ID
+                          ? "已禁用，聊天区不会加载后台数据集插件能力。"
+                          : `已禁用 ${plugin.sourcePath}，不会出现在右侧工作区入口。`
+                        : plugin.id === BACKEND_DATASET_ID
+                          ? "已启用，聊天区可调用后台数据集配置器。"
+                          : `扫描自 ${plugin.sourcePath}，随应用启动加载。`}
                     </p>
                   </>
                 ) : (

@@ -12,6 +12,13 @@ export type RunnerBuiltinMcpServerContext = {
   figmaToolMode?: FigmaRestToolMode;
 };
 
+type ResolveRunnerBuiltinMcpServerNamesOptions = {
+  prompt?: string;
+};
+
+const EXPLICIT_WOO_DATASET_REQUEST_PATTERN = /\b(?:mcp__tech-cc-hub-woo__)?woo_configure_dataset\b/i;
+const CONFIRMED_BACKEND_DATASET_PATTERN = /<techcc_dataset\b[^>]*>[\s\S]*?<\/techcc_dataset>/i;
+
 /**
  * 效率策略只负责挑选“可能需要”的工具包；这里再按用户开关过滤，
  * 同时补回必须随会话存在的基础设施 MCP（例如能力目录）。
@@ -19,11 +26,35 @@ export type RunnerBuiltinMcpServerContext = {
 export function resolveRunnerBuiltinMcpServerNames(
   serverNames: readonly BuiltinMcpServerName[],
   config: unknown,
+  options: ResolveRunnerBuiltinMcpServerNamesOptions = {},
 ): BuiltinMcpServerName[] {
-  return filterEnabledBuiltinMcpServerNames(
-    withAlwaysEnabledBuiltinMcpServers(serverNames),
+  const candidateServerNames = withAlwaysEnabledBuiltinMcpServers(serverNames);
+  const enabledServerNames = new Set(filterEnabledBuiltinMcpServerNames(
+    candidateServerNames,
     config,
-  );
+  ));
+
+  // Clicking the bundled backend flow is an explicit request to use this one
+  // tool. Honor it for the current turn without changing the user's persisted
+  // MCP settings or enabling unrelated Woo metadata work.
+  const prompt = options.prompt ?? "";
+  if (
+    candidateServerNames.includes("tech-cc-hub-woo")
+    && EXPLICIT_WOO_DATASET_REQUEST_PATTERN.test(prompt)
+  ) {
+    enabledServerNames.add("tech-cc-hub-woo");
+  }
+
+  // A confirmed dataset submission explicitly requires the preview loop. Keep
+  // BrowserView available for this turn without changing persisted settings.
+  if (
+    candidateServerNames.includes("tech-cc-hub-browser")
+    && CONFIRMED_BACKEND_DATASET_PATTERN.test(prompt)
+  ) {
+    enabledServerNames.add("tech-cc-hub-browser");
+  }
+
+  return candidateServerNames.filter((serverName) => enabledServerNames.has(serverName));
 }
 
 /**

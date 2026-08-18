@@ -1,7 +1,7 @@
 {
   "name": "codex-canvas",
   "version": "0.2.1",
-  "description": "Local infinite canvas for Codex image generation and editing workflows.",
+  "description": "Local infinite canvas for image generation, editing, and visual asset workflows.",
   "author": {
     "name": "Codex-Canvas Contributors"
   },
@@ -17,9 +17,9 @@
   "skills": "./skills/",
   "mcpServers": "./.mcp.json",
   "interface": {
-    "displayName": "Codex Canvas",
-    "shortDescription": "Open a local infinite canvas for Codex images.",
-    "longDescription": "Codex Canvas adds a project-local infinite canvas to Codex. It can open a browser canvas, collect ImageGen outputs, run background image-edit jobs, split images into editable element layers, and send selected canvas images back to a bound Codex thread.",
+    "displayName": "画布",
+    "shortDescription": "用于图片生成、编辑与视觉资产整理的本地无限画布。",
+    "longDescription": "画布提供项目内的无限画布，用于汇集生成图片、执行图片编辑任务、拆分可编辑元素图层，以及将选中的画布图片发送回当前对话。",
     "developerName": "Codex-Canvas Contributors",
     "category": "Productivity",
     "capabilities": [
@@ -31,9 +31,9 @@
     "privacyPolicyURL": "https://github.com/Xiangyu-CAS/codex-canvas",
     "termsOfServiceURL": "https://github.com/Xiangyu-CAS/codex-canvas",
     "defaultPrompt": [
-      "Open the Codex-Canvas board",
-      "Generate an image and collect it on canvas",
-      "Show the current canvas status"
+      "打开画布",
+      "生成图片并收集到画布",
+      "查看当前画布状态"
     ],
     "brandColor": "#14161B",
     "composerIcon": "./assets/icon.png",

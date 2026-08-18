@@ -25,10 +25,36 @@ test("dataset launch parser accepts the Woo tool payload without exposing extra 
   });
 });
 
-test("dataset launch parser ignores unrelated or malformed tool results", () => {
+test("dataset launch parser accepts real SDK wrappers and process display text", () => {
+  const payload = {
+    action: "woo_configure_dataset",
+    success: true,
+    ui: BACKEND_DATASET_UI_KIND,
+    requestId: "request-structured",
+    projectId: "C:\\Users\\tester\\Desktop\\project",
+    title: "结构化数据集配置",
+  };
+
+  for (const wrapper of [
+    { content: [{ type: "text", text: JSON.stringify(payload) }] },
+    { structuredContent: payload },
+    { result: { content: [{ type: "text", text: JSON.stringify(payload) }] } },
+    `工具返回：\n${JSON.stringify(payload, null, 2)}`,
+  ]) {
+    const launch = parseDatasetConfigLaunch(wrapper);
+    assert.equal(launch?.requestId, "request-structured");
+    assert.equal(launch?.projectId, "C:\\Users\\tester\\Desktop\\project");
+  }
+});
+
+test("dataset launch parser ignores unrelated malformed or cyclic tool results", () => {
+  const cyclic: Record<string, unknown> = {};
+  cyclic.result = cyclic;
+
   assert.equal(parseDatasetConfigLaunch("not json"), null);
   assert.equal(parseDatasetConfigLaunch({ ui: "other", requestId: "request-1" }), null);
   assert.equal(parseDatasetConfigLaunch({ ui: BACKEND_DATASET_UI_KIND, requestId: "../escape" }), null);
+  assert.equal(parseDatasetConfigLaunch(cyclic), null);
 });
 
 test("dataset contract keeps multiple sources and optional relations without an address", () => {
@@ -57,6 +83,8 @@ test("dataset contract keeps multiple sources and optional relations without an 
         filterable: true,
         sortable: true,
         required: true,
+        valueMappingEnabled: true,
+        valueMappings: [{ key: "1", value: "状态A" }, { key: "2", value: "状态B" }],
       }],
     }, {
       id: "source-2",
@@ -86,12 +114,28 @@ test("dataset contract keeps multiple sources and optional relations without an 
       toField: "activity_id",
       joinType: "left",
     }],
+    page: {
+      type: "crud",
+      name: "活动配置管理",
+      sortField: "id",
+      sortDirection: "desc",
+      operations: { detail: true, create: true, update: true, remove: false, export: true },
+    },
     updatedAt: "2026-07-22T10:00:00.000Z",
   });
   assert.equal(dataset.sources.length, 2);
   assert.equal(dataset.sources[0]?.fields[0]?.required, true);
   assert.equal(dataset.relations[0]?.joinType, "left");
+  assert.equal(dataset.page?.type, "crud");
+  assert.equal(dataset.page?.operations.remove, false);
+  assert.deepEqual(dataset.sources[0]?.fields[0]?.search, { match: "exact", control: "input" });
+  assert.deepEqual(dataset.sources[0]?.fields[0]?.valueMappings, [{ key: "1", value: "状态A" }, { key: "2", value: "状态B" }]);
   assert.equal("testBaseUrl" in dataset, false);
+
+  assert.throws(() => backendDatasetSchema.parse({
+    ...dataset,
+    page: { ...dataset.page!, sortField: "missing_field" },
+  }), /默认排序字段必须属于主表且允许排序/);
 });
 
 test("legacy single-table datasets migrate to one primary source and drop the address", () => {

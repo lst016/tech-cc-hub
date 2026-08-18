@@ -26,7 +26,7 @@ test("normalizes an unmodified Codex plugin package", () => {
   if (!result.ok) return;
   assert.equal(result.manifest.id, "codex-canvas");
   assert.equal(result.manifest.version, "0.2.1");
-  assert.equal(result.manifest.displayName, "Codex Canvas");
+  assert.equal(result.manifest.displayName, "画布");
   assert.equal(result.manifest.runtimeClass, "native-local");
   assert.deepEqual(result.manifest.contributions, {
     skills: "./skills/",

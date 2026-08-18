@@ -25,6 +25,27 @@ test("design_inspect_image retries with a non-strict summary when strict JSON re
   assert.match(inspectToolSource, /!inspectionText\?\.trim\(\)/);
 });
 
+test("design_inspect_image falls back to an MCP image content block", () => {
+  const inspectToolStart = designToolSource.indexOf('"design_inspect_image"');
+  const inspectToolEnd = designToolSource.indexOf('const compareTool = tool(', inspectToolStart);
+  const inspectToolSource = designToolSource.slice(inspectToolStart, inspectToolEnd);
+
+  assert.match(inspectToolSource, /toImageFallbackToolResult/);
+  assert.match(inspectToolSource, /fallback:\s*"visual_content_block"/);
+  assert.match(inspectToolSource, /readFileSync\(imagePath\)\.toString\("base64"\)/);
+});
+
+test("anthropic image preprocessing avoids unsupported sampling parameters", () => {
+  const source = readFileSync("src/electron/libs/image/image-preprocessor.ts", "utf8");
+  const anthropicStart = source.indexOf("async function summarizeImageBase64WithAnthropicMessages");
+  const anthropicEnd = source.indexOf("async function summarizeImageBase64WithOpenAIChat", anthropicStart);
+  const anthropicSource = source.slice(anthropicStart, anthropicEnd);
+
+  assert.doesNotMatch(anthropicSource, /temperature\s*:/);
+  assert.match(anthropicSource, /type:\s*"image"/);
+  assert.match(anthropicSource, /media_type:\s*image\.mimeType/);
+});
+
 test("codex image preprocessing sends responses instructions", () => {
   const source = readFileSync("src/electron/libs/image/image-preprocessor.ts", "utf8");
   const codexStart = source.indexOf("async function summarizeImageBase64WithCodexResponses");

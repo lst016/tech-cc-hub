@@ -1,7 +1,7 @@
 ﻿import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useCallback } from "react";
-import { Copy, CornerUpLeft, GitFork, MoreHorizontal, Pencil, Send } from "lucide-react";
+import { Copy, CornerUpLeft, Database, GitFork, MoreHorizontal, Pencil, Send } from "lucide-react";
 import type {
   PermissionResult,
   SDKAssistantMessage,
@@ -44,7 +44,14 @@ import {
 import { GeneratedImageResultCard } from "./chat/GeneratedImageResultCard";
 import { EChartsCard } from "./chat/EChartsCard";
 import { VisualizationPreviewCard } from "./chat/VisualizationPreviewCard";
-import { BackendDatasetConfigCard } from "./chat/BackendDatasetConfigCard";
+import {
+  PluginInlineInteraction,
+  hasPluginInlineInteraction,
+} from "./plugin-platform/PluginInlineInteraction";
+import {
+  BackendDemoCard,
+  extractBackendPageSpecDirective,
+} from "./chat/BackendDemoCard";
 import { LarkMessageShareDialog } from "./chat/LarkMessageShareDialog";
 import { getImageGenerationDisplayPromptFromSerialized } from "./prompt-input/image-generation-plugin";
 import { extractChartBlocks, stripChartBlocks } from "../utils/chart-blocks";
@@ -52,7 +59,10 @@ import {
   extractVisualizationDirectives,
   stripVisualizationDirectives,
 } from "../utils/visualization-directives";
-import { parseDatasetConfigLaunch, type BackendDataset } from "../../shared/backend-config";
+import {
+  extractBackendDatasetPrompt,
+  type BackendDatasetPromptBlock,
+} from "../../shared/backend-config";
 import {
   extractCodeReferencesPrompt,
   extractFileReferencesPrompt,
@@ -244,26 +254,6 @@ const appendTextToComposer = (text: string) => {
   const { prompt, setPrompt } = useAppStore.getState();
   setPrompt(prompt.trim() ? `${prompt.trim()}\n\n${trimmed}` : trimmed);
   window.dispatchEvent(new CustomEvent(PROMPT_FOCUS_EVENT));
-};
-
-const submitConfirmedDatasetToAgent = (dataset: BackendDataset, requestId: string) => {
-  appendTextToComposer([
-    "我已在内嵌配置器中确认数据集，请直接基于这份结构继续当前任务：",
-    `<techcc_dataset request_id="${requestId}">`,
-    JSON.stringify(dataset, null, 2),
-    "</techcc_dataset>",
-    "请保留当前项目已有架构和代码规范；如果是生成后台页面，先给出变更计划，再实现并验证。",
-  ].join("\n"));
-  window.setTimeout(() => {
-    window.dispatchEvent(new CustomEvent(PROMPT_SUBMIT_EVENT));
-  }, 0);
-};
-
-const submitCancelledDatasetToAgent = (requestId: string) => {
-  appendTextToComposer(`我取消了本次数据集配置（request_id: ${requestId}），请不要使用未确认的数据集。`);
-  window.setTimeout(() => {
-    window.dispatchEvent(new CustomEvent(PROMPT_SUBMIT_EVENT));
-  }, 0);
 };
 
 const appendMessageReferenceToComposer = (
@@ -940,7 +930,7 @@ const isSyntheticAttachmentPrompt = (text: string) => {
 };
 
 const extractPromptContextBlocks = (prompt: string) => (
-  Array.from(prompt.matchAll(/<(browser_annotations|code_references|message_references|file_references)>[\s\S]*?<\/\1>/g), (match) => match[0].trim())
+  Array.from(prompt.matchAll(/<(browser_annotations|code_references|message_references|file_references)>[\s\S]*?<\/\1>|<techcc_dataset\b[^>]*>[\s\S]*?<\/techcc_dataset>/g), (match) => match[0].trim())
     .filter(Boolean)
 );
 
@@ -1358,6 +1348,34 @@ const ThoughtDisplay = ({
   );
 };
 
+const BackendDatasetSummaryCard = ({ block }: { block: BackendDatasetPromptBlock }) => {
+  const { dataset } = block;
+  const fieldCount = dataset.sources.reduce((count, source) => count + source.fields.length, 0);
+  const sourceNames = dataset.sources.map((source) => source.alias || source.entityName).join("、");
+
+  return (
+    <div
+      data-techcc-dataset-summary
+      className="w-full max-w-[82%] rounded-[14px] rounded-tr-[5px] border border-[#cfd8ff] bg-[#f5f7ff] px-3.5 py-3 text-left shadow-[0_1px_3px_rgba(30,38,52,0.04)]"
+      title={block.requestId ? `request_id: ${block.requestId}` : undefined}
+    >
+      <div className="flex min-w-0 items-start gap-3">
+        <span className="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-[#e4e9ff] text-[#536df5]">
+          <Database className="h-4 w-4" aria-hidden="true" />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-[11px] font-semibold text-[#536df5]">已确认数据集</span>
+          <span className="mt-0.5 block truncate text-sm font-semibold text-[#303846]">{dataset.name}</span>
+          <span className="mt-1 block truncate text-[11px] text-[#70798a]" title={sourceNames}>
+            {dataset.projectName} · {dataset.sources.length} 张表 · {fieldCount} 个字段
+            {dataset.relations.length > 0 ? ` · ${dataset.relations.length} 个关联` : ""}
+          </span>
+        </span>
+      </div>
+    </div>
+  );
+};
+
 const UserMessageCard = ({
   message,
   showIndicator = false,
@@ -1377,24 +1395,27 @@ const UserMessageCard = ({
     codeReferences,
     fileReferences,
     messageReferences,
+    datasetBlocks,
     promptParsingSkipped,
     promptTruncated,
   } = useMemo(() => {
     const displayCompatiblePrompt = getImageGenerationDisplayPromptFromSerialized(message.prompt);
-    if (displayCompatiblePrompt.length > USER_PROMPT_PARSE_CHAR_LIMIT) {
-      const truncatedPrompt = displayCompatiblePrompt.slice(0, USER_PROMPT_RENDER_CHAR_LIMIT);
+    const datasetResult = extractBackendDatasetPrompt(displayCompatiblePrompt);
+    if (datasetResult.visiblePrompt.length > USER_PROMPT_PARSE_CHAR_LIMIT) {
+      const truncatedPrompt = datasetResult.visiblePrompt.slice(0, USER_PROMPT_RENDER_CHAR_LIMIT);
       return {
         visiblePrompt: truncatedPrompt,
         annotations: [] as BrowserAnnotationSummary[],
         codeReferences: [] as CodeReferencePromptSummary[],
         fileReferences: [] as FileReferencePromptSummary[],
         messageReferences: [] as MessageReferencePromptSummary[],
+        datasetBlocks: datasetResult.datasets,
         promptParsingSkipped: true,
-        promptTruncated: displayCompatiblePrompt.length > USER_PROMPT_RENDER_CHAR_LIMIT,
+        promptTruncated: datasetResult.visiblePrompt.length > USER_PROMPT_RENDER_CHAR_LIMIT,
       };
     }
 
-    const browserResult = extractBrowserAnnotationsPrompt(displayCompatiblePrompt);
+    const browserResult = extractBrowserAnnotationsPrompt(datasetResult.visiblePrompt);
     const codeResult = extractCodeReferencesPrompt(browserResult.visiblePrompt);
     const fileResult = extractFileReferencesPrompt(codeResult.visiblePrompt);
     const messageResult = extractMessageReferencesPrompt(fileResult.visiblePrompt);
@@ -1404,6 +1425,7 @@ const UserMessageCard = ({
       codeReferences: codeResult.codeReferences,
       fileReferences: fileResult.fileReferences,
       messageReferences: messageResult.messageReferences,
+      datasetBlocks: datasetResult.datasets,
       promptParsingSkipped: false,
       promptTruncated: false,
     };
@@ -1415,7 +1437,8 @@ const UserMessageCard = ({
     || annotations.length > 0
     || codeReferences.length > 0
     || fileReferences.length > 0
-    || messageReferences.length > 0;
+    || messageReferences.length > 0
+    || datasetBlocks.length > 0;
   const isSingleImageAttachment = message.attachments?.length === 1 && message.attachments[0]?.kind === "image";
   const shouldHidePromptBubble = hasAttachments && isSyntheticAttachmentPrompt(visiblePrompt);
   const editablePrompt = visiblePrompt || message.prompt;
@@ -1565,6 +1588,16 @@ const UserMessageCard = ({
           </div>
         ) : null}
       </div>
+      {datasetBlocks.length > 0 && (
+        <div className="mt-2 grid w-full justify-items-end gap-2">
+          {datasetBlocks.map((block, index) => (
+            <BackendDatasetSummaryCard
+              key={`${block.requestId ?? block.dataset.id}-${index}`}
+              block={block}
+            />
+          ))}
+        </div>
+      )}
       <div className="mt-1 h-5 text-[11px] text-muted opacity-0 transition group-hover:opacity-100">
         {formatTime(message.capturedAt)}
       </div>
@@ -1704,8 +1737,10 @@ const AssistantTextCard = ({
   const [expanded, setExpanded] = useState(tone !== "thinking");
   const [larkShareOpen, setLarkShareOpen] = useState(false);
   const activeSessionId = useAppStore((state) => state.activeSessionId);
-  const thoughtExtraction = useMemo(() => extractThoughtBlocks(text), [text]);
-  const visibleAssistantText = thoughtExtraction.visibleText || text;
+  const backendDemoDirective = useMemo(() => extractBackendPageSpecDirective(text), [text]);
+  const sanitizedAssistantText = backendDemoDirective?.visibleText ?? text;
+  const thoughtExtraction = useMemo(() => extractThoughtBlocks(sanitizedAssistantText), [sanitizedAssistantText]);
+  const visibleAssistantText = thoughtExtraction.visibleText || sanitizedAssistantText;
   const contentSegments = useMemo(
     () => extractVisualizationDirectives(visibleAssistantText),
     [visibleAssistantText],
@@ -1714,7 +1749,7 @@ const AssistantTextCard = ({
   const hasCharts = contentSegments.some((segment) => (
     segment.type === "text" && extractChartBlocks(segment.text).some((part) => part.type === "chart")
   ));
-  const hasRichContent = hasCharts || hasVisualizations;
+  const hasRichContent = hasCharts || hasVisualizations || Boolean(backendDemoDirective);
   const plainAssistantText = stripChartBlocks(stripVisualizationDirectives(visibleAssistantText));
   const textSurfaceClass = presentation === "agent"
     ? "text-[14px] leading-[1.75] text-ink-800"
@@ -1835,23 +1870,39 @@ const AssistantTextCard = ({
       <ThoughtDisplay thoughts={thoughtExtraction.thoughts} showIndicator={showIndicator} />
       <div>
         <div className={hasRichContent ? "min-w-0 flex-1 space-y-3" : `min-w-0 flex-1 ${textSurfaceClass}`}>
-          {hasRichContent ? contentSegments.map((segment, index) => (
-            segment.type === "visualization" ? (
-              activeSessionId ? (
-                <VisualizationPreviewCard
-                  key={`visualization-${segment.file}-${index}`}
-                  sessionId={activeSessionId}
-                  fileName={segment.file}
-                  title={segment.title || title}
-                  onFollowUp={sendVisualizationFollowUp}
+          {hasRichContent ? (
+            <>
+              {contentSegments.map((segment, index) => (
+                segment.type === "visualization" ? (
+                  activeSessionId ? (
+                    <VisualizationPreviewCard
+                      key={`visualization-${segment.file}-${index}`}
+                      sessionId={activeSessionId}
+                      fileName={segment.file}
+                      title={segment.title || title}
+                      onFollowUp={sendVisualizationFollowUp}
+                    />
+                  ) : (
+                    <div key={`visualization-error-${index}`} className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+                      当前会话不可用，无法加载交互视图。
+                    </div>
+                  )
+                ) : renderTextSegment(segment.text, `text-${index}`)
+              ))}
+              {backendDemoDirective?.pageSpec && backendDemoDirective.requestId ? (
+                <BackendDemoCard
+                  requestId={backendDemoDirective.requestId}
+                  pageSpec={backendDemoDirective.pageSpec}
+                  techCcSessionId={activeSessionId ?? ""}
+                  onGenerateRequirementsDocument={submitPromptToAgent}
                 />
-              ) : (
-                <div key={`visualization-error-${index}`} className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-                  当前会话不可用，无法加载交互视图。
+              ) : backendDemoDirective ? (
+                <div data-techcc-backend-demo-invalid className="rounded-[16px] border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+                  {backendDemoDirective.error ?? "测试页面方案校验失败，原始配置已隐藏。请让 Agent 重新生成后再试。"}
                 </div>
-              )
-            ) : renderTextSegment(segment.text, `text-${index}`)
-          )) : (
+              ) : null}
+            </>
+          ) : (
             <CollapsibleText
               text={visibleAssistantText}
               renderMarkdown
@@ -2263,15 +2314,8 @@ const ToolResult = ({ messageContent }: { messageContent: ToolResultContent }) =
     );
   }
 
-  const datasetLaunch = parseDatasetConfigLaunch(previewContent);
-  if (datasetLaunch && !isError) {
-    return (
-      <BackendDatasetConfigCard
-        launch={datasetLaunch}
-        onConfirmed={(dataset: BackendDataset) => submitConfirmedDatasetToAgent(dataset, datasetLaunch.requestId)}
-        onCancelled={() => submitCancelledDatasetToAgent(datasetLaunch.requestId)}
-      />
-    );
+  if (!isError && hasPluginInlineInteraction({ toolResultContents: [messageContent.content] })) {
+    return <PluginInlineInteraction toolResultContents={[messageContent.content]} />;
   }
 
   return (
@@ -2410,9 +2454,10 @@ const StructuredToolResultDetails = ({ result }: { result: unknown }) => {
 const ToolResultGroup = ({ contents, structuredResult }: { contents: ToolResultContent[]; structuredResult?: unknown }) => {
   const [expanded, setExpanded] = useState(false);
   const toolResults = useMemo(() => contents.filter(isToolResultContent), [contents]);
-  const datasetLaunch = useMemo(() => toolResults
-    .map((content) => parseDatasetConfigLaunch(getToolResultPreviewContent(content)))
-    .find((launch) => launch !== null) ?? null, [toolResults]);
+  const toolResultContents = useMemo(() => toolResults.map((content) => content.content), [toolResults]);
+  const hasPluginInteraction = useMemo(() => (
+    hasPluginInlineInteraction({ toolResultContents, structuredResult })
+  ), [structuredResult, toolResultContents]);
 
   useEffect(() => {
     toolResults.forEach((content) => {
@@ -2422,12 +2467,11 @@ const ToolResultGroup = ({ contents, structuredResult }: { contents: ToolResultC
 
   if (toolResults.length === 0) return null;
 
-  if (datasetLaunch && !toolResults.some((content) => content.is_error)) {
+  if (hasPluginInteraction) {
     return (
-      <BackendDatasetConfigCard
-        launch={datasetLaunch}
-        onConfirmed={(dataset) => submitConfirmedDatasetToAgent(dataset, datasetLaunch.requestId)}
-        onCancelled={() => submitCancelledDatasetToAgent(datasetLaunch.requestId)}
+      <PluginInlineInteraction
+        toolResultContents={toolResultContents}
+        structuredResult={structuredResult}
       />
     );
   }

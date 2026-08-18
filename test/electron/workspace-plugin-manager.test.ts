@@ -13,7 +13,7 @@ async function withPluginRoot<T>(run: (root: string, workspace: string) => Promi
   await mkdir(workspace, { recursive: true });
   await writeFile(join(root, "plugins", "codex-canvas", "tech-cc-hub.plugin.json"), JSON.stringify({
     id: "codex-canvas",
-    label: "Canvas",
+    label: "画布",
     surface: "browser-view",
     start: {
       command: "node",
@@ -83,7 +83,7 @@ test("workspace plugin manager discovers manifests and starts a session-scoped l
 
     assert.deepEqual(await manager.list(), [{
       id: "codex-canvas",
-      label: "Canvas",
+      label: "画布",
       surface: "browser-view",
       permissions: ["session.snapshot", "session.send", "session.images.receive"],
     }]);

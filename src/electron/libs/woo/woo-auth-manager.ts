@@ -10,6 +10,7 @@ export type WooAuthConfig = {
   projectId: string;
   metadataProjectId?: string;
   metadataClientSecret?: string;
+  metadataProjectSecrets?: Record<string, string>;
 };
 
 export type WooAuthenticatedRequestOptions = {
@@ -28,6 +29,12 @@ export const DEFAULT_WOO_AUTH_CONFIG = Object.freeze({
   // Ligu metadata is synchronized under a separate public Woo project domain.
   metadataProjectId: "942177d5ad0a41cea83f53095818655b",
 });
+
+export const WOO_BROWSER_AUTH_COOKIE_NAMES = ["_WOO_ACCESS_TOKEN", "_WOO_REFRESH_TOKEN"] as const;
+
+export function isWooBrowserAuthCookieName(name: string): boolean {
+  return WOO_BROWSER_AUTH_COOKIE_NAMES.some((cookieName) => cookieName === name);
+}
 
 type WooTokenInfo = {
   universalUserId: string;
@@ -82,6 +89,11 @@ export type WooAuthCredentials = {
   version: number;
 };
 
+export type WooProjectAuthorization = {
+  ticket: string;
+  universalUserId: string;
+};
+
 export type WooAuthChangeListener = (credentials: WooAuthCredentials | null) => void;
 
 type ThirdPartyLoginOptions = {
@@ -118,6 +130,23 @@ function asRecord(value: unknown): Record<string, unknown> | null {
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
 }
 
+function parseMetadataProjectSecrets(value: unknown): Record<string, string> {
+  if (typeof value !== "string" || !value.trim()) return {};
+  try {
+    const parsed = asRecord(JSON.parse(value));
+    if (!parsed) return {};
+    return Object.fromEntries(Object.entries(parsed).flatMap(([projectId, secret]) => (
+      /^[A-Za-z0-9_-]{1,160}$/.test(projectId)
+        && typeof secret === "string"
+        && secret.trim()
+        ? [[projectId, secret.trim()]]
+        : []
+    )));
+  } catch {
+    return {};
+  }
+}
+
 export function resolveWooAuthConfig(runtime: unknown): WooAuthConfig {
   const env = asRecord(asRecord(runtime)?.env) as WooRuntimeEnv | null;
   const baseUrl = typeof env?.WOO_BASE_URL === "string" ? env.WOO_BASE_URL.trim().replace(/\/$/, "") : "";
@@ -126,11 +155,16 @@ export function resolveWooAuthConfig(runtime: unknown): WooAuthConfig {
   const metadataClientSecret = typeof env?.WOO_METADATA_CLIENT_SECRET === "string"
     ? env.WOO_METADATA_CLIENT_SECRET.trim()
     : "";
+  const metadataProjectSecrets = parseMetadataProjectSecrets(env?.WOO_METADATA_PROJECT_SECRETS);
+  if (metadataProjectId && metadataClientSecret && !metadataProjectSecrets[metadataProjectId]) {
+    metadataProjectSecrets[metadataProjectId] = metadataClientSecret;
+  }
   if (!baseUrl && !projectId) {
     return {
       ...DEFAULT_WOO_AUTH_CONFIG,
       ...(metadataProjectId ? { metadataProjectId } : {}),
       ...(metadataClientSecret ? { metadataClientSecret } : {}),
+      ...(Object.keys(metadataProjectSecrets).length > 0 ? { metadataProjectSecrets } : {}),
     };
   }
   if (!baseUrl || !projectId) {
@@ -141,6 +175,7 @@ export function resolveWooAuthConfig(runtime: unknown): WooAuthConfig {
     projectId,
     ...(metadataProjectId ? { metadataProjectId } : {}),
     ...(metadataClientSecret ? { metadataClientSecret } : {}),
+    ...(Object.keys(metadataProjectSecrets).length > 0 ? { metadataProjectSecrets } : {}),
   };
 }
 
@@ -159,6 +194,7 @@ function getRuntimeConfig(): WooAuthConfig {
     "WOO_CLIENT_ID",
     "WOO_METADATA_PROJECT_ID",
     "WOO_METADATA_CLIENT_SECRET",
+    "WOO_METADATA_PROJECT_SECRETS",
   ].flatMap((key) => {
     const value = process.env[key]?.trim();
     return value ? [[key, value]] : [];
@@ -379,6 +415,25 @@ export class WooAuthManager {
     return this.state;
   }
 
+  async createProjectAuthorization(projectId: string): Promise<WooProjectAuthorization> {
+    const normalizedProjectId = projectId.trim();
+    if (!/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(normalizedProjectId)) {
+      throw new Error("Woo projectId format is invalid.");
+    }
+    const state = await this.getRestoredState();
+    const universalUserId = state.user?.universalUserId?.trim();
+    if (state.status !== "authenticated" || !universalUserId) {
+      throw new WooAuthenticationRequiredError();
+    }
+    const authorization = asRecord(await this.requestAuthenticated("/api/v1/auth/authorize", {
+      method: "POST",
+      body: { clientId: normalizedProjectId, clientType: "project" },
+    }));
+    const ticket = typeof authorization?.ticket === "string" ? authorization.ticket.trim() : "";
+    if (!ticket) throw new Error("Woo did not return a project authorization ticket.");
+    return { ticket, universalUserId };
+  }
+
   async requestAuthenticated(pathname: string, options: WooAuthenticatedRequestOptions = {}): Promise<unknown> {
     let authState = await this.getRestoredState();
     if (authState.status !== "authenticated" && authState.hasStoredSession) {
@@ -403,14 +458,17 @@ export class WooAuthManager {
     const targetProjectId = pathname.trim().startsWith("/api/manage/")
       ? explicitProjectId || config.metadataProjectId || config.projectId
       : undefined;
+    const metadataClientSecret = targetProjectId
+      ? config.metadataProjectSecrets?.[targetProjectId]
+        ?? (targetProjectId === config.metadataProjectId ? config.metadataClientSecret : undefined)
+      : undefined;
     const usesProjectSso = Boolean(
       targetProjectId
       && targetProjectId !== config.projectId
-      && targetProjectId === config.metadataProjectId
-      && config.metadataClientSecret,
+      && metadataClientSecret,
     );
     let activeRequestSession = usesProjectSso && targetProjectId
-      ? await this.getProjectSession(session, config, targetProjectId)
+      ? await this.getProjectSession(session, config, targetProjectId, metadataClientSecret!)
       : session;
     const execute = async (requestSession: StoredWooSession): Promise<unknown> => unwrapResponse(await this.request(url, {
       method: options.method ?? "GET",
@@ -431,7 +489,7 @@ export class WooAuthManager {
 
       if (usesProjectSso && targetProjectId) {
         this.projectSessions.delete(targetProjectId);
-        activeRequestSession = await this.getProjectSession(session, config, targetProjectId);
+        activeRequestSession = await this.getProjectSession(session, config, targetProjectId, metadataClientSecret!);
         return await execute(activeRequestSession);
       }
 
@@ -726,13 +784,14 @@ export class WooAuthManager {
     userSession: StoredWooSession,
     config: WooAuthConfig,
     projectId: string,
+    clientSecret: string,
   ): Promise<StoredWooSession> {
     const cached = this.projectSessions.get(projectId);
     if (cached) return cached;
     const pending = this.projectSessionPromises.get(projectId);
     if (pending) return await pending;
 
-    const exchange = this.exchangeProjectSession(userSession, config, projectId)
+    const exchange = this.exchangeProjectSession(userSession, config, projectId, clientSecret)
       .then((projectSession) => {
         this.projectSessions.set(projectId, projectSession);
         return projectSession;
@@ -748,9 +807,9 @@ export class WooAuthManager {
     userSession: StoredWooSession,
     config: WooAuthConfig,
     projectId: string,
+    clientSecret: string,
   ): Promise<StoredWooSession> {
-    const clientSecret = config.metadataClientSecret?.trim();
-    if (!clientSecret || projectId !== config.metadataProjectId) {
+    if (!clientSecret.trim()) {
       throw new Error("Woo 元数据项目缺少受控 SSO client 配置。");
     }
 

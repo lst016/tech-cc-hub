@@ -1280,6 +1280,11 @@ function createFallbackElectron(): typeof window.electron & Record<string, unkno
       list: async () => ({ records: [], failures: [] }),
       setEnabled: async (input) => ({ pluginId: input.pluginId, enabled: input.enabled }),
     },
+    pluginHost: {
+      snapshot: async () => [],
+      invoke: async () => ({ ok: false as const, error: { code: "PLUGIN_NOT_LOADED" as const, message: "Plugin runtimes require the Electron desktop runtime." } }),
+      reload: async () => {},
+    },
     workspacePlugins: {
       list: async () => [],
       open: async () => {
@@ -1594,8 +1599,13 @@ async function createBridgeElectron(): Promise<(typeof window.electron & Record<
       showPreviewItemInFolder: async () => ({ success: false, error: "浏览器预览态暂不支持在 Finder 中定位。" }),
       openPreviewDirectoryDialog: async () => [],
       pluginPlatform: {
-        list: async () => ({ records: [], failures: [] }),
-        setEnabled: async (input) => ({ pluginId: input.pluginId, enabled: input.enabled }),
+        list: async () => await invokeBridge("invoke", "plugin-platform:list"),
+        setEnabled: async (input) => await invokeBridge("invoke", "plugin-platform:set-enabled", input),
+      },
+      pluginHost: {
+        snapshot: async () => await invokeBridge("invoke", "plugin-host:snapshot"),
+        invoke: async (pluginId, channel, payload?: unknown) => await invokeBridge("invoke", "plugin-host:invoke", { pluginId, channel, payload }),
+        reload: async () => await invokeBridge("invoke", "plugin-host:reload"),
       },
       workspacePlugins: {
         list: async () => [],

@@ -90,6 +90,20 @@ test("Woo auth can target a metadata project independently from its login client
   assert.equal(config.metadataClientSecret, "metadata-secret");
 });
 
+test("Woo auth supports a distinct SSO secret for each metadata project", () => {
+  const config = resolveWooAuthConfig({ env: {
+    WOO_METADATA_PROJECT_SECRETS: JSON.stringify({
+      "ligu-project": "ligu-secret",
+      "boss-project": "boss-secret",
+    }),
+  } });
+
+  assert.deepEqual(config.metadataProjectSecrets, {
+    "ligu-project": "ligu-secret",
+    "boss-project": "boss-secret",
+  });
+});
+
 test("isolated dev instances can reuse the shared encrypted Woo account", () => {
   assert.equal(
     resolveWooAuthStoreDirectory("C:\\isolated-dev", {

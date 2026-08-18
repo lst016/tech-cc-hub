@@ -1,7 +1,11 @@
 ﻿import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { DEV_BROWSER_PREVIEW_FLAG, getDevElectronRuntimeSource } from "../dev-electron-shim";
 import { ADD_PROMPT_ATTACHMENT_EVENT, PROMPT_FOCUS_EVENT, type AddPromptAttachmentDetail } from "../events";
-import { type BrowserWorkbenchAnnotationTool, useAppStore } from "../store/useAppStore";
+import {
+  DEFAULT_BROWSER_WORKBENCH_INSTANCE_ID,
+  type BrowserWorkbenchAnnotationTool,
+  useAppStore,
+} from "../store/useAppStore";
 import { hasRenderableBrowserWorkbenchBounds, shouldAttachBrowserWorkbench } from "../utils/browser-workbench-visibility";
 import { formatIpcInvokeError } from "../utils/ipc-error";
 import { normalizeWorkbenchUrl } from "../utils/workbench-url";
@@ -11,6 +15,7 @@ type BrowserWorkbenchPageProps = {
   initialUrl?: string;
   occluded?: boolean;
   sessionId?: string | null;
+  browserInstanceId?: string;
   closeRequestVersion?: number;
   openRequestVersion?: number;
 };
@@ -49,7 +54,41 @@ const COMMON_LOCAL_BROWSER_PORTS = [3000, 4173, 5173, 8000, 8001, 8080];
 const MAX_LOCAL_BROWSER_TARGETS = 5;
 const MAX_RECENT_LOCAL_BROWSER_TARGETS = 5;
 
-type LocalTargetStatus = "checking" | "online" | "offline";
+type LocalTargetStatus = "checking" | "online" | "offline" | "unknown";
+
+type BrowserWorkbenchViewport = {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+};
+
+function equalBrowserWorkbenchViewport(
+  left: BrowserWorkbenchViewport | null,
+  right: BrowserWorkbenchViewport,
+): boolean {
+  return left !== null
+    && left.x === right.x
+    && left.y === right.y
+    && left.width === right.width
+    && left.height === right.height;
+}
+
+function isProbeableBrowserTarget(value: string): boolean {
+  try {
+    const url = new URL(normalizeWorkbenchUrl(value) ?? value, window.location.href);
+    const hostname = url.hostname.toLowerCase();
+    return (url.protocol === "http:" || url.protocol === "https:") && (
+      hostname === "localhost"
+      || hostname === "127.0.0.1"
+      || hostname === "0.0.0.0"
+      || hostname === "::1"
+      || hostname.endsWith(".localhost")
+    );
+  } catch {
+    return false;
+  }
+}
 
 async function probeLocalTarget(url: string, timeoutMs = 1400): Promise<LocalTargetStatus> {
   const controller = new AbortController();
@@ -243,7 +282,7 @@ function readRecentLocalBrowserTargets(workspaceKey: string): LocalBrowserTarget
     if (!Array.isArray(values)) return [];
     const targets = values
       .filter((value): value is string => typeof value === "string")
-      .map((value) => toBrowserPageTarget(value, { idPrefix: "recent", recent: true, localOnly: true }))
+      .map((value) => toBrowserPageTarget(value, { idPrefix: "recent", recent: true }))
       .filter((target): target is LocalBrowserTarget => Boolean(target));
     const normalizedUrls: string[] = [];
     const seenOrigins = new Set<string>();
@@ -258,7 +297,7 @@ function readRecentLocalBrowserTargets(workspaceKey: string): LocalBrowserTarget
       window.localStorage.setItem(storageKey, JSON.stringify(normalizedUrls));
     }
     return normalizedUrls
-      .map((value) => toBrowserPageTarget(value, { idPrefix: "recent", recent: true, localOnly: true }))
+      .map((value) => toBrowserPageTarget(value, { idPrefix: "recent", recent: true }))
       .filter((target): target is LocalBrowserTarget => Boolean(target));
   } catch {
     return [];
@@ -266,7 +305,7 @@ function readRecentLocalBrowserTargets(workspaceKey: string): LocalBrowserTarget
 }
 
 function rememberRecentLocalBrowserTarget(workspaceKey: string, value: string) {
-  const target = toBrowserPageTarget(value, { idPrefix: "recent", recent: true, localOnly: true });
+  const target = toBrowserPageTarget(value, { idPrefix: "recent", recent: true });
   if (!target || typeof window === "undefined") return false;
   try {
     const targetOrigin = getBrowserTargetOrigin(target.url);
@@ -289,10 +328,6 @@ function buildLocalBrowserTargets(workspaceKey: string): LocalBrowserTarget[] {
     const key = getBrowserTargetOrigin(target.url) || target.url;
     if (!targets.has(key)) targets.set(key, target);
   };
-
-  if (typeof window !== "undefined") {
-    addTarget(toBrowserPageTarget(window.location.href, { idPrefix: "current", current: true, localOnly: true }));
-  }
 
   for (const target of readRecentLocalBrowserTargets(workspaceKey)) {
     addTarget(target);
@@ -341,20 +376,31 @@ export function BrowserWorkbenchPage({
   initialUrl = "",
   occluded = false,
   sessionId = null,
+  browserInstanceId,
   closeRequestVersion = 0,
   openRequestVersion = 0,
 }: BrowserWorkbenchPageProps) {
   const surfaceRef = useRef<HTMLDivElement | null>(null);
   const previewFrameRef = useRef<HTMLIFrameElement | null>(null);
   const hasOpenedRef = useRef(false);
+  const lastSyncedViewportRef = useRef<BrowserWorkbenchViewport | null>(null);
   const isEditingUrlRef = useRef(false);
   const internalUrlUpdateRef = useRef<string | null>(null);
   const pendingNavigationRef = useRef<PendingNavigation | null>(null);
   const closeRequestVersionRef = useRef(closeRequestVersion);
   const openRequestVersionRef = useRef(openRequestVersion);
   const initialUrlRef = useRef(initialUrl);
-  const sessionIdRef = useRef(sessionId);
+  const browserScopeId = `${sessionId ?? ""}:${browserInstanceId ?? "default"}`;
+  const sessionIdRef = useRef(browserScopeId);
   const sessionBrowserState = useAppStore((store) => (sessionId ? store.browserWorkbenchBySessionId[sessionId] : undefined));
+  const browserState = browserInstanceId
+    ? sessionBrowserState?.instances[browserInstanceId]
+    : sessionBrowserState;
+  const browserWorkbenchSessionId = sessionId
+    && browserInstanceId
+    && browserInstanceId !== DEFAULT_BROWSER_WORKBENCH_INSTANCE_ID
+    ? `${sessionId}::browser::${browserInstanceId}`
+    : sessionId;
   const workspaceKey = useAppStore((store) => {
     const session = sessionId ? (store.sessions[sessionId] ?? store.archivedSessions[sessionId]) : undefined;
     return session?.cwd?.trim() || store.cwd.trim() || sessionId || "__global__";
@@ -363,10 +409,10 @@ export function BrowserWorkbenchPage({
   const setSessionBrowserHasTab = useAppStore((store) => store.setBrowserWorkbenchHasTab);
   const setSessionBrowserAnnotations = useAppStore((store) => store.setBrowserWorkbenchAnnotations);
   const setSessionBrowserAnnotationTool = useAppStore((store) => store.setBrowserWorkbenchAnnotationTool);
-  const [url, setUrl] = useState(() => normalizeWorkbenchUrl(sessionBrowserState?.url || initialUrl) ?? sessionBrowserState?.url ?? initialUrl);
+  const [url, setUrl] = useState(() => normalizeWorkbenchUrl(browserState?.url || initialUrl) ?? browserState?.url ?? initialUrl);
   const [state, setState] = useState<BrowserWorkbenchState>(defaultBrowserState);
-  const [annotations, setAnnotations] = useState<BrowserWorkbenchAnnotation[]>(() => sessionBrowserState?.annotations ?? []);
-  const [hasBrowserTab, setHasBrowserTab] = useState(() => sessionBrowserState?.hasBrowserTab ?? Boolean(sessionBrowserState?.url || initialUrl));
+  const [annotations, setAnnotations] = useState<BrowserWorkbenchAnnotation[]>(() => browserState?.annotations ?? []);
+  const [hasBrowserTab, setHasBrowserTab] = useState(() => browserState?.hasBrowserTab ?? Boolean(browserState?.url || initialUrl));
   const [statusText, setStatusText] = useState("准备打开页面");
   const [isPreviewRuntime] = useState(isBrowserPreviewRuntime);
   const [hasBrowserRuntime] = useState(hasBrowserWorkbenchRuntime);
@@ -374,8 +420,8 @@ export function BrowserWorkbenchPage({
   const [isEditingUrl, setIsEditingUrl] = useState(false);
   const canUseBrowserView = hasBrowserRuntime && !isPreviewRuntime;
   const [isDevToolsOpen, setIsDevToolsOpen] = useState(false);
-  const [annotationTool, setAnnotationTool] = useState<BrowserWorkbenchAnnotationTool>(() => sessionBrowserState?.annotationTool ?? null);
-  const annotationToolRef = useRef<BrowserWorkbenchAnnotationTool>(sessionBrowserState?.annotationTool ?? null);
+  const [annotationTool, setAnnotationTool] = useState<BrowserWorkbenchAnnotationTool>(() => browserState?.annotationTool ?? null);
+  const annotationToolRef = useRef<BrowserWorkbenchAnnotationTool>(browserState?.annotationTool ?? null);
   const [recordingState, setRecordingState] = useState<BrowserWorkbenchRecordingStatus>({ recording: false, actionCount: 0 });
   const showBrowserChrome = hasBrowserTab || active;
   const currentBrowserUrl = state.url || url;
@@ -396,16 +442,16 @@ export function BrowserWorkbenchPage({
   const persistUrl = useCallback((nextUrl: string) => {
     if (!sessionId) return;
     internalUrlUpdateRef.current = toComparableWorkbenchUrl(nextUrl);
-    setSessionBrowserUrl(sessionId, nextUrl);
-  }, [sessionId, setSessionBrowserUrl]);
+    setSessionBrowserUrl(sessionId, nextUrl, browserInstanceId);
+  }, [browserInstanceId, sessionId, setSessionBrowserUrl]);
 
   const persistAnnotations = useCallback((nextAnnotations: BrowserWorkbenchAnnotation[]) => {
-    if (sessionId) setSessionBrowserAnnotations(sessionId, nextAnnotations);
-  }, [sessionId, setSessionBrowserAnnotations]);
+    if (sessionId) setSessionBrowserAnnotations(sessionId, nextAnnotations, browserInstanceId);
+  }, [browserInstanceId, sessionId, setSessionBrowserAnnotations]);
 
   const persistAnnotationTool = useCallback((nextTool: BrowserWorkbenchAnnotationTool) => {
-    if (sessionId) setSessionBrowserAnnotationTool(sessionId, nextTool);
-  }, [sessionId, setSessionBrowserAnnotationTool]);
+    if (sessionId) setSessionBrowserAnnotationTool(sessionId, nextTool, browserInstanceId);
+  }, [browserInstanceId, sessionId, setSessionBrowserAnnotationTool]);
 
   const updateAnnotationTool = useCallback((nextTool: BrowserWorkbenchAnnotationTool) => {
     annotationToolRef.current = nextTool;
@@ -420,22 +466,48 @@ export function BrowserWorkbenchPage({
 
   const syncBounds = useCallback(() => {
     if (!canUseBrowserView) return;
+    const syncViewport = (nextViewport: BrowserWorkbenchViewport) => {
+      if (equalBrowserWorkbenchViewport(lastSyncedViewportRef.current, nextViewport)) return;
+      lastSyncedViewportRef.current = nextViewport;
+      void window.electron.setBrowserWorkbenchBounds(nextViewport, browserWorkbenchSessionId ?? undefined);
+    };
     if (!browserActive) {
       hasOpenedRef.current = false;
-      void window.electron.setBrowserWorkbenchBounds({ x: 0, y: 0, width: 0, height: 0 }, sessionId ?? undefined);
+      syncViewport({ x: 0, y: 0, width: 0, height: 0 });
       return;
     }
     const element = surfaceRef.current;
     if (!element) return;
     const rect = element.getBoundingClientRect();
     if (!hasRenderableBrowserWorkbenchBounds(rect)) return;
-    void window.electron.setBrowserWorkbenchBounds({
-      x: rect.x,
-      y: rect.y,
-      width: rect.width,
-      height: rect.height,
-    }, sessionId ?? undefined);
-  }, [browserActive, canUseBrowserView, sessionId]);
+    syncViewport({
+      x: Math.round(rect.x),
+      y: Math.round(rect.y),
+      width: Math.round(rect.width),
+      height: Math.round(rect.height),
+    });
+  }, [browserActive, browserWorkbenchSessionId, canUseBrowserView]);
+
+  useEffect(() => {
+    if (!hasBrowserRuntime || isPreviewRuntime) return;
+    const handleBackendDemoOpen = (event: Event) => {
+      const detail = (event as CustomEvent<{ sessionId?: unknown }>).detail;
+      if (detail?.sessionId !== browserWorkbenchSessionId) return;
+      // The Demo surface is attached after it emits its rendered event. Force
+      // a second bounds/state synchronization so a previously open browser
+      // tab cannot keep its stale (or 1×1) view and URL on screen.
+      lastSyncedViewportRef.current = null;
+      syncBounds();
+      void window.electron.getBrowserWorkbenchState(browserWorkbenchSessionId ?? undefined)
+        .then((nextState) => {
+          setState(nextState);
+          setUrl(nextState.url);
+        })
+        .catch(() => undefined);
+    };
+    window.addEventListener("techcc-backend-demo-open", handleBackendDemoOpen);
+    return () => window.removeEventListener("techcc-backend-demo-open", handleBackendDemoOpen);
+  }, [browserWorkbenchSessionId, hasBrowserRuntime, isPreviewRuntime, syncBounds]);
 
   useEffect(() => {
     const ownedSessionId = sessionId;
@@ -446,7 +518,7 @@ export function BrowserWorkbenchPage({
         ownedSessionId ?? undefined,
       );
     };
-  }, [hasBrowserRuntime, isPreviewRuntime, sessionId]);
+  }, [browserWorkbenchSessionId, hasBrowserRuntime, isPreviewRuntime]);
 
   const openUrl = useCallback(async (nextUrl = url) => {
     const rawTargetUrl = normalizeWorkbenchUrl(nextUrl) ?? nextUrl.trim();
@@ -456,14 +528,14 @@ export function BrowserWorkbenchPage({
     if (!targetUrl) {
       pendingNavigationRef.current = null;
       setHasBrowserTab(true);
-      if (sessionId) setSessionBrowserHasTab(sessionId, true);
+      if (sessionId) setSessionBrowserHasTab(sessionId, true, browserInstanceId);
       setState(defaultBrowserState);
       setUrl("");
       persistUrl("");
       setStatusText("请输入页面地址");
       if (hasBrowserRuntime) {
-        await window.electron.closeBrowserWorkbenchDevTools(sessionId ?? undefined);
-        await window.electron.closeBrowserWorkbench(sessionId ?? undefined);
+        await window.electron.closeBrowserWorkbenchDevTools(browserWorkbenchSessionId ?? undefined);
+        await window.electron.closeBrowserWorkbench(browserWorkbenchSessionId ?? undefined);
       }
       return;
     }
@@ -496,7 +568,7 @@ export function BrowserWorkbenchPage({
     persistUrl(targetUrl);
     let nextState: BrowserWorkbenchState;
     try {
-      nextState = await window.electron.openBrowserWorkbench(targetUrl, sessionId ?? undefined);
+      nextState = await window.electron.openBrowserWorkbench(targetUrl, browserWorkbenchSessionId ?? undefined);
     } catch (error) {
       pendingNavigationRef.current = null;
       hasOpenedRef.current = false;
@@ -534,19 +606,19 @@ export function BrowserWorkbenchPage({
   }, [openUrl]);
 
   useEffect(() => {
-    const sessionChanged = sessionIdRef.current !== sessionId;
-    sessionIdRef.current = sessionId;
-    setAnnotations(sessionBrowserState?.annotations ?? []);
-    setHasBrowserTab(sessionBrowserState?.hasBrowserTab ?? Boolean(sessionBrowserState?.url || initialUrl));
-    updateAnnotationTool(sessionBrowserState?.annotationTool ?? null);
+    const sessionChanged = sessionIdRef.current !== browserScopeId;
+    sessionIdRef.current = browserScopeId;
+    setAnnotations(browserState?.annotations ?? []);
+    setHasBrowserTab(browserState?.hasBrowserTab ?? Boolean(browserState?.url || initialUrl));
+    updateAnnotationTool(browserState?.annotationTool ?? null);
     if (sessionChanged) {
-      const nextUrl = normalizeWorkbenchUrl(sessionBrowserState?.url || initialUrl) ?? sessionBrowserState?.url ?? initialUrl;
+      const nextUrl = normalizeWorkbenchUrl(browserState?.url || initialUrl) ?? browserState?.url ?? initialUrl;
       setState(defaultBrowserState);
       setUrlEditing(false);
       setUrl(nextUrl);
       hasOpenedRef.current = false;
     }
-  }, [initialUrl, sessionBrowserState?.annotationTool, sessionBrowserState?.annotations, sessionBrowserState?.hasBrowserTab, sessionBrowserState?.url, sessionId, setUrlEditing, updateAnnotationTool]);
+  }, [browserInstanceId, browserState?.annotationTool, browserState?.annotations, browserState?.hasBrowserTab, browserState?.url, initialUrl, sessionId, setUrlEditing, updateAnnotationTool]);
 
   useEffect(() => {
     if (openRequestVersionRef.current !== openRequestVersion) {
@@ -554,7 +626,7 @@ export function BrowserWorkbenchPage({
       initialUrlRef.current = initialUrl;
       if (!initialUrl) return;
       setHasBrowserTab(true);
-      if (sessionId) setSessionBrowserHasTab(sessionId, true);
+      if (sessionId) setSessionBrowserHasTab(sessionId, true, browserInstanceId);
       hasOpenedRef.current = false;
       void openUrl(initialUrl);
       return;
@@ -585,7 +657,7 @@ export function BrowserWorkbenchPage({
 
   useEffect(() => {
     const unsubscribe = window.electron.onBrowserWorkbenchEvent((event) => {
-      if (event.sessionId && sessionId && event.sessionId !== sessionId) return;
+      if (event.sessionId && browserWorkbenchSessionId && event.sessionId !== browserWorkbenchSessionId) return;
       if (event.type === "browser.state") {
         const pendingNavigation = pendingNavigationRef.current;
         const payloadUrl = toComparableWorkbenchUrl(event.payload.url);
@@ -657,10 +729,10 @@ export function BrowserWorkbenchPage({
 
   useEffect(() => {
     if (!hasBrowserRuntime || isPreviewRuntime) return;
-    void window.electron.getBrowserWorkbenchRecordingState(sessionId ?? undefined)
+    void window.electron.getBrowserWorkbenchRecordingState(browserWorkbenchSessionId ?? undefined)
       .then(setRecordingState)
       .catch(() => setRecordingState({ recording: false, actionCount: 0 }));
-  }, [hasBrowserRuntime, isPreviewRuntime, sessionId]);
+  }, [browserWorkbenchSessionId, hasBrowserRuntime, isPreviewRuntime]);
 
   useEffect(() => {
     const element = surfaceRef.current;
@@ -691,7 +763,7 @@ export function BrowserWorkbenchPage({
       return;
     }
     if (!browserActive) {
-      void window.electron.setBrowserWorkbenchBounds({ x: 0, y: 0, width: 0, height: 0 }, sessionId ?? undefined);
+      void window.electron.setBrowserWorkbenchBounds({ x: 0, y: 0, width: 0, height: 0 }, browserWorkbenchSessionId ?? undefined);
       return;
     }
     syncBounds();
@@ -716,19 +788,19 @@ export function BrowserWorkbenchPage({
       setStatusText(isPreviewRuntime ? "预览态不刷新 BrowserView" : "浏览器工作台尚未就绪");
       return;
     }
-    const nextState = await window.electron.reloadBrowserWorkbench(sessionId ?? undefined);
+    const nextState = await window.electron.reloadBrowserWorkbench(browserWorkbenchSessionId ?? undefined);
     setState(nextState);
   };
 
   const handleBack = async () => {
     if (!canUseBrowserView) return;
-    const nextState = await window.electron.goBackBrowserWorkbench(sessionId ?? undefined);
+    const nextState = await window.electron.goBackBrowserWorkbench(browserWorkbenchSessionId ?? undefined);
     setState(nextState);
   };
 
   const handleForward = async () => {
     if (!canUseBrowserView) return;
-    const nextState = await window.electron.goForwardBrowserWorkbench(sessionId ?? undefined);
+    const nextState = await window.electron.goForwardBrowserWorkbench(browserWorkbenchSessionId ?? undefined);
     setState(nextState);
   };
 
@@ -737,7 +809,7 @@ export function BrowserWorkbenchPage({
       setStatusText("当前 Electron 主进程还没有截图能力，请重启应用后再试");
       return;
     }
-    const result = await window.electron.captureBrowserWorkbenchVisible(sessionId ?? undefined);
+    const result = await window.electron.captureBrowserWorkbenchVisible(browserWorkbenchSessionId ?? undefined);
     let dataUrl = result.success ? result.dataUrl : undefined;
     if (!dataUrl && isPreviewRuntime && previewFrameRef.current) {
       try {
@@ -773,8 +845,8 @@ export function BrowserWorkbenchPage({
       return;
     }
     const nextState = isDevToolsOpen
-      ? await window.electron.closeBrowserWorkbenchDevTools(sessionId ?? undefined)
-      : await window.electron.openBrowserWorkbenchDevTools(sessionId ?? undefined);
+      ? await window.electron.closeBrowserWorkbenchDevTools(browserWorkbenchSessionId ?? undefined)
+      : await window.electron.openBrowserWorkbenchDevTools(browserWorkbenchSessionId ?? undefined);
     setIsDevToolsOpen(nextState.opened);
     setStatusText(nextState.opened ? "检查器已打开" : "检查器已关闭");
   };
@@ -794,7 +866,7 @@ export function BrowserWorkbenchPage({
     }
 
     if (recordingState.recording) {
-      const result = await window.electron.stopBrowserWorkbenchRecording(sessionId ?? undefined);
+      const result = await window.electron.stopBrowserWorkbenchRecording(browserWorkbenchSessionId ?? undefined);
       setRecordingState({
         recording: false,
         id: result.id,
@@ -812,7 +884,7 @@ export function BrowserWorkbenchPage({
       return;
     }
 
-    const result = await window.electron.startBrowserWorkbenchRecording(sessionId ?? undefined);
+    const result = await window.electron.startBrowserWorkbenchRecording(browserWorkbenchSessionId ?? undefined);
     setRecordingState({
       recording: result.recording,
       id: result.id,
@@ -834,16 +906,16 @@ export function BrowserWorkbenchPage({
       return;
     }
     if (state.annotationMode && annotationTool === "screenshot") {
-      const nextState = await window.electron.setBrowserWorkbenchAnnotationMode(false, sessionId ?? undefined);
+      const nextState = await window.electron.setBrowserWorkbenchAnnotationMode(false, browserWorkbenchSessionId ?? undefined);
       setState(nextState);
       updateAnnotationTool(null);
       persistAnnotationTool(null);
       setStatusText("截图标注模式已关闭");
       return;
     }
-    const result = await window.electron.captureBrowserWorkbenchVisible(sessionId ?? undefined);
+    const result = await window.electron.captureBrowserWorkbenchVisible(browserWorkbenchSessionId ?? undefined);
     if (result.success && result.dataUrl) {
-      const nextState = await window.electron.setBrowserWorkbenchAnnotationMode(true, sessionId ?? undefined);
+      const nextState = await window.electron.setBrowserWorkbenchAnnotationMode(true, browserWorkbenchSessionId ?? undefined);
       setState(nextState);
       updateAnnotationTool("screenshot");
       persistAnnotationTool("screenshot");
@@ -867,7 +939,7 @@ export function BrowserWorkbenchPage({
     // it off rather than silently enabling it again.
     const pageAnnotationEnabled = state.annotationMode && annotationTool !== "screenshot";
     const nextEnabled = !pageAnnotationEnabled;
-    const nextState = await window.electron.setBrowserWorkbenchAnnotationMode(nextEnabled, sessionId ?? undefined);
+    const nextState = await window.electron.setBrowserWorkbenchAnnotationMode(nextEnabled, browserWorkbenchSessionId ?? undefined);
     setState(nextState);
     updateAnnotationTool(nextEnabled ? "page" : null);
     persistAnnotationTool(nextEnabled ? "page" : null);
@@ -876,7 +948,7 @@ export function BrowserWorkbenchPage({
 
   const handleCloseBrowserTab = useCallback(async () => {
     setHasBrowserTab(false);
-    if (sessionId) setSessionBrowserHasTab(sessionId, false);
+    if (sessionId) setSessionBrowserHasTab(sessionId, false, browserInstanceId);
     hasOpenedRef.current = false;
     pendingNavigationRef.current = null;
     setState(defaultBrowserState);
@@ -891,8 +963,8 @@ export function BrowserWorkbenchPage({
     setRecordingState({ recording: false, actionCount: 0 });
     setStatusText("浏览器标签已关闭");
     if (hasBrowserRuntime) {
-      await window.electron.closeBrowserWorkbenchDevTools(sessionId ?? undefined);
-      await window.electron.closeBrowserWorkbench(sessionId ?? undefined);
+      await window.electron.closeBrowserWorkbenchDevTools(browserWorkbenchSessionId ?? undefined);
+      await window.electron.closeBrowserWorkbench(browserWorkbenchSessionId ?? undefined);
     }
   }, [hasBrowserRuntime, persistAnnotationTool, persistAnnotations, persistUrl, sessionId, setSessionBrowserHasTab, setUrlEditing, updateAnnotationTool]);
 
@@ -905,7 +977,7 @@ export function BrowserWorkbenchPage({
   const handleOpenLocalTarget = useCallback((targetUrl: string) => {
     const browserTargetUrl = toBrowserWorkbenchUrl(targetUrl);
     setHasBrowserTab(true);
-    if (sessionId) setSessionBrowserHasTab(sessionId, true);
+    if (sessionId) setSessionBrowserHasTab(sessionId, true, browserInstanceId);
     setUrlEditing(false);
     setUrl(browserTargetUrl);
     persistUrl(browserTargetUrl);
@@ -927,9 +999,13 @@ export function BrowserWorkbenchPage({
 
   useEffect(() => {
     let cancelled = false;
-    setLocalTargetStatus(Object.fromEntries(localTargets.map((target) => [target.id, "checking" as const])));
+    setLocalTargetStatus(Object.fromEntries(localTargets.map((target) => [
+      target.id,
+      isProbeableBrowserTarget(target.url) ? "checking" : "unknown",
+    ])));
     void Promise.all(
       localTargets.map(async (target) => {
+        if (!isProbeableBrowserTarget(target.url)) return;
         const status = await probeLocalTarget(target.url);
         if (cancelled) return;
         setLocalTargetStatus((current) => ({ ...current, [target.id]: status }));
@@ -1055,7 +1131,8 @@ export function BrowserWorkbenchPage({
                   <div className="mb-2 text-[15px] font-medium text-muted">最近 / 本地</div>
                   <div className="grid gap-3">
                     {localTargets.slice(0, MAX_LOCAL_BROWSER_TARGETS).map((target) => {
-                      const status = localTargetStatus[target.id] ?? "checking";
+                      const status = localTargetStatus[target.id]
+                        ?? (isProbeableBrowserTarget(target.url) ? "checking" : "unknown");
                       return (
                         <button
                           key={target.id}
@@ -1075,7 +1152,7 @@ export function BrowserWorkbenchPage({
                             )}
                           </div>
                           <div className="flex h-full flex-col items-end justify-center gap-4">
-                            <span className={`h-2.5 w-2.5 rounded-full ${status === "online" ? "bg-[#00a63e]" : status === "offline" ? "bg-ink-900/18" : "animate-pulse bg-amber-500"}`} />
+                            <span className={`h-2.5 w-2.5 rounded-full ${status === "online" ? "bg-[#00a63e]" : status === "checking" ? "animate-pulse bg-amber-500" : "bg-ink-900/18"}`} />
                             <span className="rounded-lg border border-black/8 bg-white px-3 py-1 text-sm font-medium text-muted transition group-hover:text-ink-800">
                               打开
                             </span>
@@ -1108,7 +1185,8 @@ export function BrowserWorkbenchPage({
                   <div className="mb-2 text-[15px] font-medium text-muted">最近 / 本地</div>
                   <div className="grid gap-3">
                     {localTargets.slice(0, MAX_LOCAL_BROWSER_TARGETS).map((target) => {
-                      const status = localTargetStatus[target.id] ?? "checking";
+                      const status = localTargetStatus[target.id]
+                        ?? (isProbeableBrowserTarget(target.url) ? "checking" : "unknown");
                       return (
                         <button
                           key={target.id}
@@ -1128,7 +1206,7 @@ export function BrowserWorkbenchPage({
                             )}
                           </div>
                           <div className="flex h-full flex-col items-end justify-center gap-4">
-                            <span className={`h-2.5 w-2.5 rounded-full ${status === "online" ? "bg-[#00a63e]" : status === "offline" ? "bg-ink-900/18" : "animate-pulse bg-amber-500"}`} />
+                            <span className={`h-2.5 w-2.5 rounded-full ${status === "online" ? "bg-[#00a63e]" : status === "checking" ? "animate-pulse bg-amber-500" : "bg-ink-900/18"}`} />
                             <span className="rounded-lg border border-black/8 bg-white px-3 py-1 text-sm font-medium text-muted transition group-hover:text-ink-800">
                               打开
                             </span>

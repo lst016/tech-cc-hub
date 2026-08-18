@@ -187,7 +187,7 @@ function buildPluginPrompt(source: PluginBridgeSource, prompt: string): string {
   if (source.action === "execute-task") return prompt;
   const message = prompt || "请将选中的画布图片作为当前任务的上下文。";
   const label = source.pluginId === "codex-canvas"
-    ? "Codex-Canvas"
+    ? "画布"
     : source.pluginId === "task-board"
       ? "任务"
       : source.pluginId;

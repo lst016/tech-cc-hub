@@ -77,14 +77,89 @@ export type SessionView = {
   historyCursor?: SessionHistoryCursor;
 };
 
-export type BrowserWorkbenchSessionState = {
+export type BrowserWorkbenchAnnotationTool = "screenshot" | "page" | null;
+
+export const DEFAULT_BROWSER_WORKBENCH_INSTANCE_ID = "default";
+
+export type BrowserWorkbenchInstanceState = {
+  id: string;
   url?: string;
   hasBrowserTab: boolean;
   annotations: BrowserWorkbenchAnnotation[];
   annotationTool?: BrowserWorkbenchAnnotationTool;
 };
 
-export type BrowserWorkbenchAnnotationTool = "screenshot" | "page" | null;
+export type BrowserWorkbenchSessionState = {
+  instances: Record<string, BrowserWorkbenchInstanceState>;
+  order: string[];
+  activeInstanceId?: string;
+  // Compatibility mirror for the active instance. It lets older mounted browser
+  // surfaces stay functional while the UI and Electron IPC migrate to instance IDs.
+  url?: string;
+  hasBrowserTab: boolean;
+  annotations: BrowserWorkbenchAnnotation[];
+  annotationTool?: BrowserWorkbenchAnnotationTool;
+};
+
+function createBrowserWorkbenchInstance(id: string): BrowserWorkbenchInstanceState {
+  return { id, hasBrowserTab: true, annotations: [] };
+}
+
+function getBrowserWorkbenchSessionState(
+  current: BrowserWorkbenchSessionState | undefined,
+): BrowserWorkbenchSessionState {
+  const legacyInstance = current?.instances?.[DEFAULT_BROWSER_WORKBENCH_INSTANCE_ID] ?? {
+    id: DEFAULT_BROWSER_WORKBENCH_INSTANCE_ID,
+    url: current?.url,
+    hasBrowserTab: current?.hasBrowserTab ?? Boolean(current?.url),
+    annotations: current?.annotations ?? [],
+    annotationTool: current?.annotationTool,
+  };
+  const instances = current?.instances && Object.keys(current.instances).length > 0
+    ? current.instances
+    : { [DEFAULT_BROWSER_WORKBENCH_INSTANCE_ID]: legacyInstance };
+  const order = (current?.order ?? Object.keys(instances)).filter((id) => Boolean(instances[id]));
+  const activeInstanceId = current?.activeInstanceId && instances[current.activeInstanceId]
+    ? current.activeInstanceId
+    : order[0] ?? DEFAULT_BROWSER_WORKBENCH_INSTANCE_ID;
+  const activeInstance = instances[activeInstanceId] ?? legacyInstance;
+
+  return {
+    instances,
+    order,
+    activeInstanceId,
+    url: activeInstance.url,
+    hasBrowserTab: activeInstance.hasBrowserTab,
+    annotations: activeInstance.annotations,
+    annotationTool: activeInstance.annotationTool,
+  };
+}
+
+function updateBrowserWorkbenchInstance(
+  current: BrowserWorkbenchSessionState | undefined,
+  instanceId: string | undefined,
+  update: (instance: BrowserWorkbenchInstanceState) => BrowserWorkbenchInstanceState,
+): BrowserWorkbenchSessionState {
+  const session = getBrowserWorkbenchSessionState(current);
+  const targetId = instanceId ?? session.activeInstanceId ?? DEFAULT_BROWSER_WORKBENCH_INSTANCE_ID;
+  const target = session.instances[targetId] ?? createBrowserWorkbenchInstance(targetId);
+  const instances = { ...session.instances, [targetId]: update(target) };
+  const order = session.order.includes(targetId) ? session.order : [...session.order, targetId];
+  const activeInstanceId = session.activeInstanceId && instances[session.activeInstanceId]
+    ? session.activeInstanceId
+    : targetId;
+  const activeInstance = instances[activeInstanceId]!;
+
+  return {
+    instances,
+    order,
+    activeInstanceId,
+    url: activeInstance.url,
+    hasBrowserTab: activeInstance.hasBrowserTab,
+    annotations: activeInstance.annotations,
+    annotationTool: activeInstance.annotationTool,
+  };
+}
 
 export const CODE_REFERENCE_DRAFT_SESSION_ID = "__draft__";
 
@@ -162,10 +237,13 @@ interface AppState {
   setPrompt: (prompt: string) => void;
   setBrowserAnnotations: (annotations: BrowserWorkbenchAnnotation[]) => void;
   clearBrowserAnnotations: () => void;
-  setBrowserWorkbenchUrl: (sessionId: string, url: string) => void;
-  setBrowserWorkbenchHasTab: (sessionId: string, hasBrowserTab: boolean) => void;
-  setBrowserWorkbenchAnnotations: (sessionId: string, annotations: BrowserWorkbenchAnnotation[]) => void;
-  setBrowserWorkbenchAnnotationTool: (sessionId: string, annotationTool: BrowserWorkbenchAnnotationTool) => void;
+  setBrowserWorkbenchUrl: (sessionId: string, url: string, instanceId?: string) => void;
+  setBrowserWorkbenchHasTab: (sessionId: string, hasBrowserTab: boolean, instanceId?: string) => void;
+  setBrowserWorkbenchAnnotations: (sessionId: string, annotations: BrowserWorkbenchAnnotation[], instanceId?: string) => void;
+  setBrowserWorkbenchAnnotationTool: (sessionId: string, annotationTool: BrowserWorkbenchAnnotationTool, instanceId?: string) => void;
+  createBrowserWorkbenchInstance: (sessionId: string, instanceId: string) => void;
+  closeBrowserWorkbenchInstance: (sessionId: string, instanceId: string) => void;
+  setActiveBrowserWorkbenchInstance: (sessionId: string, instanceId: string) => void;
   setPreviewExpandedPaths: (workspace: string, paths: string[]) => void;
   resetPreviewExpandedPaths: (workspace: string, rootPath?: string) => void;
   addCodeReference: (
@@ -517,51 +595,111 @@ export const useAppStore = create<AppState>((set, get) => ({
   }),
   setBrowserAnnotations: (browserAnnotations) => set({ browserAnnotations }),
   clearBrowserAnnotations: () => set({ browserAnnotations: [] }),
-  setBrowserWorkbenchUrl: (sessionId, url) => set((state) => ({
+  setBrowserWorkbenchUrl: (sessionId, url, instanceId) => set((state) => ({
     browserWorkbenchBySessionId: {
       ...state.browserWorkbenchBySessionId,
-      [sessionId]: {
-        ...state.browserWorkbenchBySessionId[sessionId],
-        hasBrowserTab: url.trim()
-          ? true
-          : (state.browserWorkbenchBySessionId[sessionId]?.hasBrowserTab ?? true),
-        annotations: state.browserWorkbenchBySessionId[sessionId]?.annotations ?? [],
+      [sessionId]: updateBrowserWorkbenchInstance(state.browserWorkbenchBySessionId[sessionId], instanceId, (instance) => ({
+        ...instance,
+        hasBrowserTab: url.trim() ? true : instance.hasBrowserTab,
         url,
-      },
+      })),
     },
   })),
-  setBrowserWorkbenchHasTab: (sessionId, hasBrowserTab) => set((state) => ({
+  setBrowserWorkbenchHasTab: (sessionId, hasBrowserTab, instanceId) => set((state) => ({
     browserWorkbenchBySessionId: {
       ...state.browserWorkbenchBySessionId,
-      [sessionId]: {
-        ...state.browserWorkbenchBySessionId[sessionId],
-        url: state.browserWorkbenchBySessionId[sessionId]?.url,
-        annotations: state.browserWorkbenchBySessionId[sessionId]?.annotations ?? [],
+      [sessionId]: updateBrowserWorkbenchInstance(state.browserWorkbenchBySessionId[sessionId], instanceId, (instance) => ({
+        ...instance,
         hasBrowserTab,
-      },
+      })),
     },
   })),
-  setBrowserWorkbenchAnnotationTool: (sessionId, annotationTool) => set((state) => ({
+  setBrowserWorkbenchAnnotationTool: (sessionId, annotationTool, instanceId) => set((state) => ({
     browserWorkbenchBySessionId: {
       ...state.browserWorkbenchBySessionId,
-      [sessionId]: {
-        ...state.browserWorkbenchBySessionId[sessionId],
-        hasBrowserTab: state.browserWorkbenchBySessionId[sessionId]?.hasBrowserTab ?? true,
-        annotations: state.browserWorkbenchBySessionId[sessionId]?.annotations ?? [],
+      [sessionId]: updateBrowserWorkbenchInstance(state.browserWorkbenchBySessionId[sessionId], instanceId, (instance) => ({
+        ...instance,
         annotationTool,
-      },
+      })),
     },
   })),
-  setBrowserWorkbenchAnnotations: (sessionId, annotations) => set((state) => ({
+  setBrowserWorkbenchAnnotations: (sessionId, annotations, instanceId) => set((state) => ({
     browserWorkbenchBySessionId: {
       ...state.browserWorkbenchBySessionId,
-      [sessionId]: {
-        ...state.browserWorkbenchBySessionId[sessionId],
-        hasBrowserTab: state.browserWorkbenchBySessionId[sessionId]?.hasBrowserTab ?? true,
+      [sessionId]: updateBrowserWorkbenchInstance(state.browserWorkbenchBySessionId[sessionId], instanceId, (instance) => ({
+        ...instance,
         annotations,
-      },
+      })),
     },
   })),
+  createBrowserWorkbenchInstance: (sessionId, instanceId) => set((state) => {
+    const session = getBrowserWorkbenchSessionState(state.browserWorkbenchBySessionId[sessionId]);
+    if (session.instances[instanceId]) return state;
+    const instances = { ...session.instances, [instanceId]: createBrowserWorkbenchInstance(instanceId) };
+    const activeInstanceId = instanceId;
+    const activeInstance = instances[activeInstanceId]!;
+    return {
+      browserWorkbenchBySessionId: {
+        ...state.browserWorkbenchBySessionId,
+        [sessionId]: {
+          instances,
+          order: [...session.order, instanceId],
+          activeInstanceId,
+          url: activeInstance.url,
+          hasBrowserTab: activeInstance.hasBrowserTab,
+          annotations: activeInstance.annotations,
+          annotationTool: activeInstance.annotationTool,
+        },
+      },
+    };
+  }),
+  closeBrowserWorkbenchInstance: (sessionId, instanceId) => set((state) => {
+    const session = getBrowserWorkbenchSessionState(state.browserWorkbenchBySessionId[sessionId]);
+    if (!session.instances[instanceId]) return state;
+    const instances = { ...session.instances };
+    delete instances[instanceId];
+    const order = session.order.filter((id) => id !== instanceId);
+    if (order.length === 0) return {
+      browserWorkbenchBySessionId: {
+        ...state.browserWorkbenchBySessionId,
+        [sessionId]: { instances: {}, order: [], hasBrowserTab: false, annotations: [] },
+      },
+    };
+    const activeInstanceId = session.activeInstanceId === instanceId ? order[order.length - 1] : session.activeInstanceId!;
+    const activeInstance = instances[activeInstanceId]!;
+    return {
+      browserWorkbenchBySessionId: {
+        ...state.browserWorkbenchBySessionId,
+        [sessionId]: {
+          instances,
+          order,
+          activeInstanceId,
+          url: activeInstance.url,
+          hasBrowserTab: activeInstance.hasBrowserTab,
+          annotations: activeInstance.annotations,
+          annotationTool: activeInstance.annotationTool,
+        },
+      },
+    };
+  }),
+  setActiveBrowserWorkbenchInstance: (sessionId, instanceId) => set((state) => {
+    const session = getBrowserWorkbenchSessionState(state.browserWorkbenchBySessionId[sessionId]);
+    const activeInstance = session.instances[instanceId];
+    if (!activeInstance) return state;
+    return {
+      browserWorkbenchBySessionId: {
+        ...state.browserWorkbenchBySessionId,
+        [sessionId]: {
+          ...session,
+          activeInstanceId: instanceId,
+          url: activeInstance.url,
+          hasBrowserTab: activeInstance.hasBrowserTab,
+          annotations: activeInstance.annotations,
+          annotationTool: activeInstance.annotationTool,
+        },
+      },
+    };
+  }),
   setPreviewExpandedPaths: (workspace, paths) => set((state) => {
     const key = workspace.trim();
     if (!key) return state;

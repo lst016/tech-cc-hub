@@ -101,7 +101,7 @@ test("projects a legacy Workspace plugin without treating its loopback URL as a 
   assert.deepEqual(getPluginActivityRailDescriptor(result.manifest), {
     pluginId: "codex-canvas",
     surfaceId: "workspace",
-    label: "Codex Canvas",
+    label: "画布",
     source: "legacy-workspace",
   });
 });
@@ -194,7 +194,7 @@ test("adds a legacy workspace only when no enhanced Activity Rail surface replac
     {
       pluginId: "codex-canvas",
       surfaceId: "quick-action",
-      label: "Codex Canvas",
+      label: "画布",
       placement: "composer",
       source: "enhanced",
       entry: "./ui/action.html",
@@ -202,7 +202,7 @@ test("adds a legacy workspace only when no enhanced Activity Rail surface replac
     {
       pluginId: "codex-canvas",
       surfaceId: "workspace",
-      label: "Codex Canvas",
+      label: "画布",
       placement: "activity-rail",
       source: "legacy-workspace",
     },

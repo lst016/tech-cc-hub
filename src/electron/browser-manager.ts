@@ -1,6 +1,6 @@
-import { BrowserView, BrowserWindow, shell, type WebContents } from "electron";
+import { BrowserWindow, shell, WebContentsView, type WebContents } from "electron";
 import { getChromeCookies, isChromeInstalled, type ChromeCookieSyncStatus } from "./libs/chrome-cookie-sync.js";
-import { getLoginBridgeCookiesForDomain } from "./libs/login-bridge/browser-cookie-source.js";
+import { isWooBrowserAuthCookieName } from "./libs/woo/woo-auth-manager.js";
 import { spawn } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -35,7 +35,6 @@ import {
 } from "./libs/browser-workbench/browser-rendered-content.js";
 import {
   appendBrowserWorkbenchRecordedAction,
-  buildBrowserWorkbenchRecordingDocument,
   buildBrowserWorkbenchRecorderInjectionScript,
   createBrowserWorkbenchRecordingSession,
   finalizeBrowserWorkbenchRecording,
@@ -44,7 +43,6 @@ import {
   readBrowserWorkbenchRecordingPackage,
   runBrowserWorkbenchRecordingPackage,
   updateBrowserWorkbenchRecordingArtifact,
-  writeBrowserWorkbenchRecordingDocument,
   writeBrowserWorkbenchRecordingPackage,
   type BrowserWorkbenchRecordingArtifactUpdateResult,
   type BrowserWorkbenchRecordingCancelRunResult,
@@ -84,8 +82,12 @@ type BrowserWorkbenchCookieSyncOutcome = {
 
 type BrowserWorkbenchManagerOptions = {
   resolveWorkspaceRoot?: () => string | undefined;
-  createView?: () => BrowserView;
+  createView?: () => WebContentsView;
+  attachView?: (view: WebContentsView) => void;
+  detachView?: (view: WebContentsView) => void;
   syncCookies?: (url: string) => Promise<BrowserWorkbenchCookieSyncOutcome>;
+  syncAuthCookies?: (url: string) => Promise<BrowserWorkbenchCookieSyncOutcome>;
+  onRenderProcessGone?: (details: { reason: string; exitCode: number }) => void;
 };
 
 type BrowserWorkbenchCookieSyncResult = BrowserWorkbenchCookieSyncOutcome & {
@@ -560,6 +562,7 @@ const NETWORK_BODY_PREVIEW_CHARS = 600;
 const MAX_JSON_FIELD_COUNT = 60;
 const DEFAULT_BROWSER_HTTP_TIMEOUT_MS = 10_000;
 const MAX_BROWSER_HTTP_TIMEOUT_MS = 60_000;
+const REDACTED_COOKIE_VALUE = "[redacted]";
 const SENSITIVE_HEADER_NAMES = new Set([
   "authorization",
   "cookie",
@@ -716,7 +719,7 @@ function networkStartedAt(params: Record<string, unknown>): number {
 }
 
 export class BrowserWorkbenchManager {
-  private view: BrowserView | null = null;
+  private view: WebContentsView | null = null;
   private bounds: BrowserWorkbenchBounds = { x: 0, y: 0, width: 0, height: 0 };
   private logs: BrowserWorkbenchConsoleLog[] = [];
   private networkLogs: BrowserWorkbenchNetworkLog[] = [];
@@ -744,6 +747,54 @@ export class BrowserWorkbenchManager {
     private readonly sessionId?: string,
     private readonly options: BrowserWorkbenchManagerOptions = {},
   ) {}
+
+  /**
+   * Reserves the normal Browser Workbench view for a trusted, managed runtime.
+   * The caller must install its navigation/network guard before loading a URL.
+   */
+  prepareManagedView(): WebContentsView {
+    return this.ensureView();
+  }
+
+  async openManagedUrl(url: string): Promise<BrowserWorkbenchState> {
+    const targetUrl = normalizeUrl(url);
+    this.navigationError = undefined;
+    this.emit({ type: "browser.open-requested", payload: { url: targetUrl } });
+    const view = this.ensureView();
+    const navigationGeneration = this.navigationCoordinator.begin();
+    this.clearNetworkLogs();
+    await this.syncBrowserCookies(targetUrl);
+    if (
+      !this.navigationCoordinator.isCurrent(navigationGeneration)
+      || this.view !== view
+      || view.webContents.isDestroyed()
+    ) {
+      throw new Error("Managed Browser Workbench navigation was superseded.");
+    }
+    try {
+      await view.webContents.loadURL(targetUrl);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (!/ERR_ABORTED|-3/.test(message)) {
+        this.navigationError = formatBrowserNavigationError(message, targetUrl);
+        this.emitState();
+        throw error;
+      }
+    }
+    this.emitState();
+    return this.getState();
+  }
+
+  hideManagedView(): void {
+    this.detachView();
+  }
+
+  showManagedView(): void {
+    if (!this.view || this.view.webContents.isDestroyed()) return;
+    this.attachView(this.view);
+    this.view.setBounds(this.bounds);
+    this.emitState();
+  }
 
   open(url: string): BrowserWorkbenchState {
     const targetUrl = normalizeUrl(url);
@@ -796,9 +847,7 @@ export class BrowserWorkbenchManager {
       const closingView = this.view;
       this.view = null;
       try {
-        if (!this.window.isDestroyed()) {
-          this.window.removeBrowserView(closingView);
-        }
+        this.detachViewFromWindow(closingView);
       } catch {
         // BrowserWindow destruction can race cleanup; the view is already detached logically.
       }
@@ -807,7 +856,7 @@ export class BrowserWorkbenchManager {
           closingView.webContents.close({ waitForBeforeUnload: false });
         }
       } catch {
-        // The BrowserView may be destroyed between the state check and close().
+        // The WebContentsView may be destroyed between the state check and close().
       }
     }
     this.logs = [];
@@ -825,13 +874,22 @@ export class BrowserWorkbenchManager {
   }
 
   setBounds(bounds: BrowserWorkbenchBounds): BrowserWorkbenchState {
-    this.bounds = sanitizeBrowserWorkbenchBounds(bounds);
+    const nextBounds = sanitizeBrowserWorkbenchBounds(bounds);
+    if (
+      this.bounds.x === nextBounds.x
+      && this.bounds.y === nextBounds.y
+      && this.bounds.width === nextBounds.width
+      && this.bounds.height === nextBounds.height
+    ) {
+      return this.getState();
+    }
+    this.bounds = nextBounds;
     if (this.view) {
       if (shouldDetachBrowserWorkbenchForBounds(this.bounds)) {
         this.detachView();
         return this.getState();
       }
-      this.window.setBrowserView(this.view);
+      this.attachView(this.view);
       this.view.setBounds(this.bounds);
     }
     return this.getState();
@@ -840,11 +898,29 @@ export class BrowserWorkbenchManager {
   private detachView(): void {
     if (!this.view) return;
     try {
-      this.window.removeBrowserView(this.view);
+      this.detachViewFromWindow(this.view);
     } catch {
       // The view may already be detached by another active browser surface.
     }
     this.view.setBounds(this.bounds);
+  }
+
+  private attachView(view: WebContentsView): void {
+    if (this.window.isDestroyed()) return;
+    if (this.options.attachView) {
+      this.options.attachView(view);
+      return;
+    }
+    this.window.contentView.addChildView(view);
+  }
+
+  private detachViewFromWindow(view: WebContentsView): void {
+    if (this.window.isDestroyed()) return;
+    if (this.options.detachView) {
+      this.options.detachView(view);
+      return;
+    }
+    this.window.contentView.removeChildView(view);
   }
 
   private shouldSyncCookies(domain: string): boolean {
@@ -857,7 +933,9 @@ export class BrowserWorkbenchManager {
     const existing = this.cookieSyncInFlight.get(url);
     if (existing) return existing;
 
-    const task = this.options.syncCookies?.(url) ?? this.syncChromeCookies(url);
+    const task = this.options.syncAuthCookies
+      ? this.syncCookieSources(url)
+      : (this.options.syncCookies?.(url) ?? this.syncChromeCookies(url));
     this.cookieSyncInFlight.set(url, task);
     const clearInFlight = () => {
       if (this.cookieSyncInFlight.get(url) === task) {
@@ -868,23 +946,18 @@ export class BrowserWorkbenchManager {
     return task;
   }
 
+  private async syncCookieSources(url: string): Promise<BrowserWorkbenchCookieSyncOutcome> {
+    const browserResult = await (this.options.syncCookies?.(url) ?? this.syncChromeCookies(url));
+    const authResult = await this.options.syncAuthCookies?.(url);
+    return { imported: browserResult.imported + (authResult?.imported ?? 0) };
+  }
+
   private async syncChromeCookies(url: string): Promise<BrowserWorkbenchCookieSyncResult> {
     try {
       const urlObj = new URL(url);
       const domain = urlObj.hostname;
 
       if (!this.shouldSyncCookies(domain)) return { status: "skipped", imported: 0, failed: 0, cacheable: true };
-
-      // 优先从 LoginStateBridge 取最新登录态（扩展采集的 cookies）。
-      // 缓存有数据直接用；缓存空且扩展在线时主动 pull 一次。
-      // 无数据才 fallback 旧 Chrome DB 直读。
-      const bridgeCookies = await getLoginBridgeCookiesForDomain(domain);
-      if (bridgeCookies) {
-        return await this.injectCookiesToSession(domain, bridgeCookies.cookies, urlObj.protocol, {
-          status: "ok",
-        });
-      }
-
       if (!isChromeInstalled()) {
         this.cookieSyncCache.set(domain, Date.now());
         return { status: "unavailable", imported: 0, failed: 0, cacheable: true };
@@ -895,7 +968,33 @@ export class BrowserWorkbenchManager {
         return { status: result.status, imported: 0, failed: 0, cacheable: result.status === "ok" };
       }
 
-      const injected = await this.injectCookiesToSession(domain, result.cookies, urlObj.protocol, result);
+      const session = this.view.webContents.session;
+      let imported = 0;
+      let failed = 0;
+
+      for (const cookie of result.cookies) {
+        try {
+          await session.cookies.set({
+            url: cookie.url || `${urlObj.protocol}//${cookie.domain}${cookie.path}`,
+            name: cookie.name,
+            value: cookie.value,
+            domain: cookie.domain,
+            path: cookie.path,
+            secure: cookie.secure,
+            httpOnly: cookie.httpOnly,
+            expirationDate: cookie.expirationDate,
+            sameSite: cookie.sameSite as "unspecified" | "no_restriction" | "lax" | "strict" | undefined,
+          });
+          imported += 1;
+        } catch {
+          failed += 1;
+          // Single cookie injection failure should not affect others
+        }
+      }
+
+      if (imported > 0) {
+        await session.cookies.flushStore();
+      }
       const cacheable = result.status === "ok" || result.status === "unsupported" || result.status === "unavailable";
       if (cacheable) {
         this.cookieSyncCache.set(domain, Date.now());
@@ -908,59 +1007,16 @@ export class BrowserWorkbenchManager {
         console.warn(
           `[browser-manager] Chrome cookie sync failed for ${domain}: ${result.errors.join("; ") || "unknown error"}`,
         );
+      } else if (imported > 0 || failed > 0) {
+        console.info(
+          `[browser-manager] Chrome cookie sync for ${domain}: imported=${imported}, failed=${failed}, profiles=${result.profilesScanned}, rows=${result.rowsRead}, skipped=${result.skipped}`,
+        );
       }
-      return injected;
-    } catch (err) {
-      console.warn("[browser-manager] Chrome cookie sync failed:", err);
+      return { status: result.status, imported, failed, cacheable };
+    } catch (error) {
+      console.warn("[browser-manager] Chrome cookie sync failed:", error);
       return { status: "error", imported: 0, failed: 0, cacheable: false };
     }
-  }
-
-  /** 把结构化 cookies 注入当前 BrowserView session，返回导入统计。 */
-  private async injectCookiesToSession(
-    domain: string,
-    cookies: Array<{ url?: string; name: string; value: string; domain: string; path: string; secure: boolean; httpOnly: boolean; expirationDate?: number; sameSite?: "unspecified" | "no_restriction" | "lax" | "strict" | undefined }>,
-    protocol: string,
-    source: { status: ChromeCookieSyncStatus; errors?: string[]; profilesScanned?: number; rowsRead?: number; skipped?: number },
-  ): Promise<BrowserWorkbenchCookieSyncResult> {
-    if (!this.view || this.view.webContents.isDestroyed()) {
-      return { status: source.status, imported: 0, failed: 0, cacheable: true };
-    }
-
-    const session = this.view.webContents.session;
-    let imported = 0;
-    let failed = 0;
-
-    for (const cookie of cookies) {
-      try {
-        await session.cookies.set({
-          url: cookie.url || `${protocol}//${cookie.domain}${cookie.path}`,
-          name: cookie.name,
-          value: cookie.value,
-          domain: cookie.domain,
-          path: cookie.path,
-          secure: cookie.secure,
-          httpOnly: cookie.httpOnly,
-          expirationDate: cookie.expirationDate,
-          sameSite: cookie.sameSite,
-        });
-        imported += 1;
-      } catch {
-        failed += 1;
-        // Single cookie injection failure should not affect others
-      }
-    }
-
-    if (imported > 0) {
-      await session.cookies.flushStore();
-    }
-    this.cookieSyncCache.set(domain, Date.now());
-    if (imported > 0 || failed > 0) {
-      console.info(
-        `[browser-manager] cookie sync for ${domain} (${source.status}): imported=${imported}, failed=${failed}, profiles=${source.profilesScanned ?? 0}, rows=${source.rowsRead ?? 0}, skipped=${source.skipped ?? 0}`,
-      );
-    }
-    return { status: source.status, imported, failed, cacheable: true };
   }
 
   reload(): BrowserWorkbenchState {
@@ -1174,7 +1230,7 @@ export class BrowserWorkbenchManager {
 
     this.recordingSession = null;
     await this.uninstallRecordingScript();
-    const generatedRecording = buildBrowserWorkbenchRecordingDocument(session, Date.now(), {
+    const result = finalizeBrowserWorkbenchRecording(session, {
       evidence: {
         console: this.logs.slice(-80).map((entry, index) => ({
           id: `console-${index + 1}`,
@@ -1195,46 +1251,16 @@ export class BrowserWorkbenchManager {
         snapshots: [],
       },
     });
-    const recording = {
-      ...generatedRecording,
-      capabilities: {
-        ...generatedRecording.capabilities,
-        locatorCandidates: false,
-        assertions: false,
-        replay: false,
-        repairLoop: false,
-        runEvents: false,
-        traceViewer: false,
-        scriptEditing: false,
-        suites: false,
-        parameterizedEnvironment: false,
-        dataDriven: false,
-        diagnostics: false,
-        expandedAssertions: false,
-      },
-      dataScenarios: [],
-      diagnostics: [],
-      locatorCandidates: [],
-    };
-    const result: BrowserWorkbenchRecordingResult = {
-      success: true,
-      recording: false,
-      id: recording.id,
-      startedAt: recording.startedAt,
-      url: recording.source.url,
-      title: recording.source.title,
-      actionCount: recording.actions.length,
-      actions: [...recording.actions],
-      recordingJson: JSON.stringify(recording, null, 2),
-    };
     this.recordingAssertionMode = false;
     this.recordingLocatorPickActionId = undefined;
-    try {
-      const workspaceRoot = this.options.resolveWorkspaceRoot?.() || process.cwd();
-      const writeResult = writeBrowserWorkbenchRecordingDocument(recording, workspaceRoot);
-      result.savedRootPath = writeResult.rootPath;
-    } catch (error) {
-      result.saveError = error instanceof Error ? error.message : String(error);
+    if (result.recordingPackage) {
+      try {
+        const workspaceRoot = this.options.resolveWorkspaceRoot?.() || process.cwd();
+        const writeResult = writeBrowserWorkbenchRecordingPackage(result.recordingPackage, workspaceRoot);
+        result.savedRootPath = writeResult.rootPath;
+      } catch (error) {
+        result.saveError = error instanceof Error ? error.message : String(error);
+      }
     }
     this.lastRecordingResult = result;
     this.emit({ type: "browser.recording", payload: this.getRecordingState() });
@@ -1578,7 +1604,7 @@ export class BrowserWorkbenchManager {
           path: filePath,
           bytes: 0,
           format,
-          error: "BrowserView screenshot capture returned an empty image.",
+          error: "Browser workbench screenshot capture returned an empty image.",
         };
         return { success: false, result, error: result.error };
       }
@@ -2257,7 +2283,11 @@ export class BrowserWorkbenchManager {
     const url = input.url?.trim() || currentUrl;
     try {
       if (input.action === "list") {
-        const cookies = await this.view.webContents.session.cookies.get({ url });
+        const cookies = (await this.view.webContents.session.cookies.get({ url })).map((cookie) => (
+          isWooBrowserAuthCookieName(cookie.name)
+            ? { ...cookie, value: REDACTED_COOKIE_VALUE }
+            : cookie
+        ));
         const result: BrowserWorkbenchCookieResult = {
           url: currentUrl,
           title: this.view.webContents.getTitle(),
@@ -2280,6 +2310,9 @@ export class BrowserWorkbenchManager {
       }
       if (!input.name) {
         throw new Error("Cookie name is required.");
+      }
+      if (isWooBrowserAuthCookieName(input.name)) {
+        throw new Error("Woo auth cookies are managed by the desktop login session and cannot be changed here.");
       }
       if (input.action === "remove") {
         await this.view.webContents.session.cookies.remove(url, input.name);
@@ -2893,12 +2926,12 @@ export class BrowserWorkbenchManager {
 
   selectPage(pageId: number): BrowserWorkbenchState {
     void pageId;
-    // Single BrowserView: page selection is identity
+    // The workbench currently owns one WebContentsView, so page selection is identity.
     return this.getState();
   }
 
   async newPage(input: { url: string; background?: boolean }): Promise<BrowserWorkbenchState> {
-    // Open the URL in the current BrowserView
+    // Open the URL in the current workbench view.
     this.open(input.url);
     return this.getState();
   }
@@ -2946,22 +2979,22 @@ export class BrowserWorkbenchManager {
     }
   }
 
-  private ensureView(): BrowserView {
+  private ensureView(): WebContentsView {
     if (this.view && !this.view.webContents.isDestroyed()) {
-      this.window.setBrowserView(this.view);
+      this.attachView(this.view);
       this.view.setBounds(this.bounds);
       this.ensureNetworkCapture(this.view);
       return this.view;
     }
 
-    const view = this.options.createView?.() ?? new BrowserView({
+    const view = this.options.createView?.() ?? new WebContentsView({
       webPreferences: buildBrowserWorkbenchWebPreferences(getBrowserWorkbenchPreloadPath()),
     });
 
     this.view = view;
-    this.window.setBrowserView(view);
+    this.attachView(view);
     view.setBounds(this.bounds);
-    view.setAutoResize({ width: false, height: false });
+    view.setBackgroundColor("#00000000");
     view.webContents.setWindowOpenHandler(({ url }) => {
       if (url) {
         const navigationGeneration = this.navigationCoordinator.begin();
@@ -3022,6 +3055,10 @@ export class BrowserWorkbenchManager {
     });
     view.webContents.on("render-process-gone", (_event, details) => {
       if (this.view !== view) return;
+      this.options.onRenderProcessGone?.({
+        reason: details.reason,
+        exitCode: details.exitCode,
+      });
       this.navigationError = `页面进程已退出：${details.reason}`;
       this.emitState();
     });
@@ -3040,7 +3077,7 @@ export class BrowserWorkbenchManager {
     return view;
   }
 
-  private loadUrl(view: BrowserView, url: string, navigationGeneration: number): void {
+  private loadUrl(view: WebContentsView, url: string, navigationGeneration: number): void {
     try {
       void view.webContents.loadURL(url).catch((error) => {
         if (!this.navigationCoordinator.isCurrent(navigationGeneration) || this.view !== view || view.webContents.isDestroyed()) {
@@ -3060,7 +3097,7 @@ export class BrowserWorkbenchManager {
     }
   }
 
-  private ensureNetworkCapture(view: BrowserView): void {
+  private ensureNetworkCapture(view: WebContentsView): void {
     const contents = view.webContents;
     if (contents.isDestroyed()) return;
 

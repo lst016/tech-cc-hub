@@ -189,6 +189,12 @@ electron.contextBridge.exposeInMainWorld("electron", {
         setEnabled: (input: { pluginId: string; enabled: boolean }) =>
             ipcInvoke("plugin-platform:set-enabled", input),
     },
+    pluginHost: {
+        snapshot: () => ipcInvoke("plugin-host:snapshot"),
+        invoke: (pluginId: string, channel: string, payload?: unknown) =>
+            ipcInvoke("plugin-host:invoke", { pluginId, channel, payload }),
+        reload: () => ipcInvoke("plugin-host:reload"),
+    },
     workspacePlugins: {
         list: () => ipcInvoke("workspace-plugins:list"),
         open: (input: { pluginId: string; sessionId: string }) => ipcInvoke("workspace-plugins:open", input),

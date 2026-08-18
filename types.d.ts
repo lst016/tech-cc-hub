@@ -342,6 +342,9 @@ type EventPayloadMapping = {
         "preprocess-image-attachments": ImagePreprocessResult;
         "plugin-platform:list": import("./src/electron/libs/plugin-platform/plugin-package-registry").PluginPackageCatalog;
         "plugin-platform:set-enabled": { pluginId: string; enabled: boolean };
+        "plugin-host:snapshot": import("./src/electron/libs/plugin-platform/plugin-runtime-manager").PluginRuntimeSnapshot[];
+        "plugin-host:invoke": import("./src/shared/plugin-sdk/sdk").PluginInvokeResult;
+        "plugin-host:reload": void;
         "workspace-plugins:list": import("./src/shared/workspace-plugins").WorkspacePluginDescriptor[];
         "workspace-plugins:open": import("./src/electron/libs/workspace-plugins/workspace-plugin-manager").WorkspacePluginLaunch;
         "workspace-plugins:close": void;
@@ -489,6 +492,11 @@ interface Window {
         pluginPlatform: {
             list: () => Promise<import("./src/electron/libs/plugin-platform/plugin-package-registry").PluginPackageCatalog>;
             setEnabled: (input: { pluginId: string; enabled: boolean }) => Promise<{ pluginId: string; enabled: boolean }>;
+        };
+        pluginHost: {
+            snapshot: () => Promise<import("./src/electron/libs/plugin-platform/plugin-runtime-manager").PluginRuntimeSnapshot[]>;
+            invoke: (pluginId: string, channel: string, payload?: unknown) => Promise<import("./src/shared/plugin-sdk/sdk").PluginInvokeResult>;
+            reload: () => Promise<void>;
         };
         workspacePlugins: {
             list: () => Promise<import("./src/shared/workspace-plugins").WorkspacePluginDescriptor[]>;

@@ -1,3 +1,5 @@
+import type { DatasetConfigLaunch } from "../shared/backend-config";
+
 export const PROMPT_FOCUS_EVENT = "techcc:prompt-focus";
 export const PROMPT_SUBMIT_EVENT = "techcc:prompt-submit";
 export const PROMPT_SENT_EVENT = "techcc:prompt-sent";
@@ -10,6 +12,7 @@ export const OPEN_BROWSER_WORKBENCH_URL_EVENT = "tech-cc-hub:open-browser-workbe
 export const OPEN_WORKSPACE_PLUGIN_EVENT = "tech-cc-hub:open-workspace-plugin";
 export const OPEN_SIDE_CONVERSATION_EVENT = "tech-cc-hub:open-side-conversation";
 export const ADD_PROMPT_ATTACHMENT_EVENT = "techcc:add-prompt-attachment";
+export const OPEN_BACKEND_DATASET_CONFIG_EVENT = "techcc:open-backend-dataset-config";
 
 export type PreviewOpenFileDetail = {
   filePath: string;
@@ -45,6 +48,10 @@ export type AddPromptAttachmentDetail = {
   data: string;
   preview?: string;
   size?: number;
+};
+
+export type OpenBackendDatasetConfigDetail = {
+  launch: DatasetConfigLaunch;
 };
 
 export type PromptAppendResultDetail = {

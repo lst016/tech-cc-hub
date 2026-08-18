@@ -10,44 +10,70 @@ function resetStore(): void {
   useAppStore.setState(useAppStore.getInitialState(), true);
 }
 
-test("a non-empty browser URL intent reopens a closed browser tab", (t) => {
+test("a non-empty browser URL intent reopens the active browser instance", (t) => {
   t.after(resetStore);
   resetStore();
 
   useAppStore.getState().setBrowserWorkbenchHasTab(SESSION_ID, false);
   useAppStore.getState().setBrowserWorkbenchUrl(SESSION_ID, "https://example.com/path");
 
-  assert.deepEqual(useAppStore.getState().browserWorkbenchBySessionId[SESSION_ID], {
+  const browserState = useAppStore.getState().browserWorkbenchBySessionId[SESSION_ID];
+  assert.deepEqual(browserState?.order, ["default"]);
+  assert.equal(browserState?.activeInstanceId, "default");
+  assert.deepEqual(browserState?.instances.default, {
+    id: "default",
     url: "https://example.com/path",
     hasBrowserTab: true,
     annotations: [],
   });
+  assert.equal(browserState?.url, "https://example.com/path");
 });
 
-test("an empty browser URL update preserves the closed-tab state", (t) => {
+test("an empty browser URL update preserves the active instance closed-tab state", (t) => {
   t.after(resetStore);
   resetStore();
 
   useAppStore.getState().setBrowserWorkbenchHasTab(SESSION_ID, false);
   useAppStore.getState().setBrowserWorkbenchUrl(SESSION_ID, "");
 
-  assert.deepEqual(useAppStore.getState().browserWorkbenchBySessionId[SESSION_ID], {
-    url: "",
-    hasBrowserTab: false,
-    annotations: [],
-  });
+  const browserState = useAppStore.getState().browserWorkbenchBySessionId[SESSION_ID];
+  assert.equal(browserState?.instances.default?.url, "");
+  assert.equal(browserState?.instances.default?.hasBrowserTab, false);
+  assert.equal(browserState?.hasBrowserTab, false);
 });
 
-test("browser annotation tool survives the session state updates used during remount", (t) => {
+test("browser instances retain independent state and update the active compatibility mirror", (t) => {
   t.after(resetStore);
   resetStore();
 
-  useAppStore.getState().setBrowserWorkbenchAnnotationTool(SESSION_ID, "page");
-  useAppStore.getState().setBrowserWorkbenchHasTab(SESSION_ID, true);
-  useAppStore.getState().setBrowserWorkbenchUrl(SESSION_ID, "https://example.com/path");
-  useAppStore.getState().setBrowserWorkbenchAnnotations(SESSION_ID, []);
+  useAppStore.getState().setBrowserWorkbenchUrl(SESSION_ID, "https://example.com/default");
+  useAppStore.getState().createBrowserWorkbenchInstance(SESSION_ID, "docs");
+  useAppStore.getState().setBrowserWorkbenchAnnotationTool(SESSION_ID, "page", "docs");
+  useAppStore.getState().setBrowserWorkbenchUrl(SESSION_ID, "https://example.com/docs", "docs");
+  useAppStore.getState().setBrowserWorkbenchAnnotations(SESSION_ID, [], "docs");
+  useAppStore.getState().setActiveBrowserWorkbenchInstance(SESSION_ID, "default");
 
-  assert.equal(useAppStore.getState().browserWorkbenchBySessionId[SESSION_ID]?.annotationTool, "page");
+  const browserState = useAppStore.getState().browserWorkbenchBySessionId[SESSION_ID];
+  assert.deepEqual(browserState?.order, ["default", "docs"]);
+  assert.equal(browserState?.instances.default?.url, "https://example.com/default");
+  assert.equal(browserState?.instances.docs?.annotationTool, "page");
+  assert.equal(browserState?.url, "https://example.com/default");
+
+  useAppStore.getState().setActiveBrowserWorkbenchInstance(SESSION_ID, "docs");
+  assert.equal(useAppStore.getState().browserWorkbenchBySessionId[SESSION_ID]?.url, "https://example.com/docs");
+});
+
+test("closing the active browser instance selects its previous sibling", (t) => {
+  t.after(resetStore);
+  resetStore();
+
+  useAppStore.getState().createBrowserWorkbenchInstance(SESSION_ID, "first");
+  useAppStore.getState().createBrowserWorkbenchInstance(SESSION_ID, "second");
+  useAppStore.getState().closeBrowserWorkbenchInstance(SESSION_ID, "second");
+
+  const browserState = useAppStore.getState().browserWorkbenchBySessionId[SESSION_ID];
+  assert.deepEqual(browserState?.order, ["default", "first"]);
+  assert.equal(browserState?.activeInstanceId, "first");
 });
 
 test("browser annotation mode restores its session tool and closes a legacy enabled page mode", () => {
