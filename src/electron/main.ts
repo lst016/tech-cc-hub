@@ -88,6 +88,7 @@ import { setDefaultWooAuthManager, WooAuthManager } from "./libs/woo/woo-auth-ma
 import { configureWooAuthAccess, getWooAuthCredentials } from "./libs/woo/woo-auth-accessor.js";
 import { BackendDatasetService } from "./libs/backend-dataset/backend-dataset-service.js";
 import { loadAgentRuleDocuments, saveUserAgentRuleDocument } from "./libs/agent-rule-docs.js";
+import { addKnowledgeDirectory, addKnowledgeFiles, addKnowledgeNote, addKnowledgeUrl, createKnowledgeBase, deleteKnowledgeBase, deleteKnowledgeItems, getKnowledgeItemPreview, getKnowledgeWorkspaceBinding, listKnowledgeBases, listKnowledgeDirectoryEntries, listKnowledgeItemChunks, listKnowledgeItems, reindexFailedKnowledgeItems, reindexKnowledgeDirectory, reindexKnowledgeItem, searchKnowledge, setKnowledgeWorkspaceBinding, startKnowledgeDirectoryWatchers, stopKnowledgeDirectoryWatchers, updateKnowledgeBase } from "./libs/knowledge-base/service.js";
 import { handleSkillManagerInvoke, initSkillManager, registerSkillManagerHandlers } from "./libs/skill-manager/ipc-handlers.js";
 import { getAllSkills, getTagsMap } from "./libs/skill-manager/db.js";
 import { initializeProjectWorkspaceMapStore, getProjectWorkspaceMapStore } from "./libs/teambtion-task/project-workspace-map-store.js";
@@ -2570,6 +2571,7 @@ function cleanup(): void {
   cleanupRunning = true;
   try {
     globalShortcut.unregisterAll();
+    stopKnowledgeDirectoryWatchers();
     stopPolling();
     stopDevBackendBridge?.();
     stopDevBackendBridge = null;
@@ -3367,6 +3369,7 @@ app.on("ready", async () => {
     if (!hasSingleInstanceLock) return;
     installOomolCorsShim();
     installTechccVisualizationProtocol();
+    startKnowledgeDirectoryWatchers();
     Menu.setApplicationMenu(null);
     logStartupEnvironment();
     addServerEventListener((event) => {
@@ -4537,6 +4540,50 @@ app.on("ready", async () => {
     ipcMainHandle("clipboard:read-image", () => {
         return readNativeClipboardImagePayload(clipboard.readImage());
     });
+
+    // 独立知识库 IPC：不复用 CodeGraph 的存储、事件或工具。
+    ipcMainHandle("knowledge-base:list", () => listKnowledgeBases());
+    ipcMainHandle("knowledge-base:workspace-binding:get", (_: IpcMainInvokeEvent, workspaceCwd: string) => getKnowledgeWorkspaceBinding(workspaceCwd));
+    ipcMainHandle("knowledge-base:workspace-binding:set", (_: IpcMainInvokeEvent, input: { workspaceCwd: string; baseIds: string[] }) => setKnowledgeWorkspaceBinding(input.workspaceCwd, input.baseIds));
+    ipcMainHandle("knowledge-base:create", async (_: IpcMainInvokeEvent, input: Parameters<typeof createKnowledgeBase>[0]) => await createKnowledgeBase(input));
+    ipcMainHandle("knowledge-base:delete", (_: IpcMainInvokeEvent, baseId: string) => deleteKnowledgeBase(baseId));
+    ipcMainHandle("knowledge-base:items", (_: IpcMainInvokeEvent, baseId: string) => listKnowledgeItems(baseId));
+    ipcMainHandle("knowledge-base:directory-items", (_: IpcMainInvokeEvent, input: { baseId: string; directoryId: string; browsePath?: string }) => listKnowledgeDirectoryEntries(input.baseId, input.directoryId, input.browsePath));
+    ipcMainHandle("knowledge-base:item-preview", (_: IpcMainInvokeEvent, input: { baseId: string; itemId: string }) => getKnowledgeItemPreview(input.baseId, input.itemId));
+    ipcMainHandle("knowledge-base:item-chunks", (_: IpcMainInvokeEvent, input: { baseId: string; itemId: string }) => listKnowledgeItemChunks(input.baseId, input.itemId));
+    ipcMainHandle("knowledge-base:reindex-item", (_: IpcMainInvokeEvent, input: { baseId: string; itemId: string; traceId?: string }) => reindexKnowledgeItem(input.baseId, input.itemId, input.traceId));
+    ipcMainHandle("knowledge-base:reindex-directory", (_: IpcMainInvokeEvent, input: { baseId: string; directoryId: string; traceId?: string }) => reindexKnowledgeDirectory(input.baseId, input.directoryId, input.traceId));
+    ipcMainHandle("knowledge-base:reindex-failed", (_: IpcMainInvokeEvent, input: { baseId: string; directoryId: string; browsePath?: string; traceId?: string }) => reindexFailedKnowledgeItems(input.baseId, input.directoryId, input.browsePath, input.traceId));
+    ipcMainHandle("knowledge-base:update", (_: IpcMainInvokeEvent, input: { baseId: string; patch: Parameters<typeof updateKnowledgeBase>[1] }) => updateKnowledgeBase(input.baseId, input.patch));
+    ipcMainHandle("knowledge-base:delete-items", (_: IpcMainInvokeEvent, input: { baseId: string; itemIds: string[] }) => deleteKnowledgeItems(input.baseId, input.itemIds));
+    ipcMainHandle("knowledge-base:add-files", async (event: IpcMainInvokeEvent, input: { baseId: string; traceId: string }) => {
+        const { baseId, traceId } = input;
+        console.info("[knowledge-base][picker:open]", { traceId, kind: "files", baseId });
+        const owner = BrowserWindow.fromWebContents(event.sender) ?? undefined;
+        const options = {
+            properties: ["openFile", "multiSelections"],
+            filters: [
+                { name: "知识文件", extensions: ["txt", "md", "markdown", "mdx", "csv", "json", "html", "htm", "pdf", "docx", "xml", "yaml", "yml"] },
+                { name: "所有文件", extensions: ["*"] },
+            ],
+        } satisfies Electron.OpenDialogOptions;
+        const selection = owner ? await dialog.showOpenDialog(owner, options) : await dialog.showOpenDialog(options);
+        console.info("[knowledge-base][picker:result]", { traceId, kind: "files", canceled: selection.canceled, selectedCount: selection.filePaths.length });
+        return selection.canceled ? { canceled: true, items: [] } : { canceled: false, items: await addKnowledgeFiles(baseId, selection.filePaths, traceId) };
+    });
+    ipcMainHandle("knowledge-base:add-directory", async (event: IpcMainInvokeEvent, input: { baseId: string; traceId: string }) => {
+        const { baseId, traceId } = input;
+        console.info("[knowledge-base][picker:open]", { traceId, kind: "directory", baseId });
+        const owner = BrowserWindow.fromWebContents(event.sender) ?? undefined;
+        const options = { properties: ["openDirectory"] } satisfies Electron.OpenDialogOptions;
+        const selection = owner ? await dialog.showOpenDialog(owner, options) : await dialog.showOpenDialog(options);
+        console.info("[knowledge-base][picker:result]", { traceId, kind: "directory", canceled: selection.canceled, selectedCount: selection.filePaths.length });
+        return selection.canceled ? { canceled: true, items: [] } : { canceled: false, items: await addKnowledgeDirectory(baseId, selection.filePaths[0], traceId) };
+    });
+    ipcMainHandle("knowledge-base:add-note", (_: IpcMainInvokeEvent, input: { baseId: string; title: string; content: string }) => addKnowledgeNote(input.baseId, input.title, input.content));
+    ipcMainHandle("knowledge-base:add-url", (_: IpcMainInvokeEvent, input: { baseId: string; url: string }) => addKnowledgeUrl(input.baseId, input.url));
+    ipcMainHandle("knowledge-base:search", async (_: IpcMainInvokeEvent, input: { baseIds: string[]; query: string; topK?: number }) =>
+        await searchKnowledge(input.baseIds, input.query, input.topK));
 
     ipcMainHandle("techcc-visualization-create-launch", async (_: IpcMainInvokeEvent, payload: unknown) => {
         if (

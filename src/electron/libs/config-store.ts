@@ -56,6 +56,7 @@ export type ApiConfig = {
   smallModel?: string;
   imageModel?: string;
   imageGenerationModel?: string;
+  embeddingModel?: string;
   analysisModel?: string;
   models?: ApiModelConfig[];
   enabled: boolean;
@@ -357,6 +358,7 @@ function normalizeApiConfig(config: ApiConfig | null | undefined): ApiConfig | n
   const configuredSmallModel = normalizeOptionalText(config.smallModel);
   const configuredImageModel = normalizeOptionalText(config.imageModel);
   const configuredImageGenerationModel = normalizeOptionalText(config.imageGenerationModel);
+  const configuredEmbeddingModel = normalizeOptionalText(config.embeddingModel);
   const configuredAnalysisModel = normalizeOptionalText(config.analysisModel);
   const dedupedModels = dedupeModelConfigs(hasDeclaredModels
     ? rawModels
@@ -366,6 +368,7 @@ function normalizeApiConfig(config: ApiConfig | null | undefined): ApiConfig | n
       configuredSmallModel,
       configuredImageModel,
       configuredImageGenerationModel,
+      configuredEmbeddingModel,
       configuredAnalysisModel,
     ]);
   const compatibleModels = filterProviderCompatibleModels(provider, dedupedModels);
@@ -411,6 +414,7 @@ function normalizeApiConfig(config: ApiConfig | null | undefined): ApiConfig | n
     smallModel: pickLocalModelName(provider, managedModelNames, [configuredSmallModel, analysisModel, selectedModel]) || selectedModel,
     imageModel: normalizeOptionalModel(configuredImageModel, managedModelNames),
     imageGenerationModel: normalizeOptionalModel(configuredImageGenerationModel, managedModelNames),
+    embeddingModel: normalizeOptionalModel(configuredEmbeddingModel, managedModelNames),
     analysisModel,
     models: compatibleModels,
     enabled: Boolean(config.enabled),

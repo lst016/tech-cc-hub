@@ -3,6 +3,7 @@ import { areModelNamesEquivalent } from "../../../shared/models/model-provider-r
 import {
   getAvailableModels,
   getAvailableModelsForProfiles,
+  getEmbeddingModelsForProfiles,
   getEnabledProfiles,
   getImageGenerationModelsForProfiles,
   getImageUnderstandingModelsForProfiles,
@@ -10,7 +11,7 @@ import {
   type RoutedModelOption,
 } from "./settings-utils.js";
 
-export type ModelSlotPatch = Partial<Pick<ApiConfigProfile, "model" | "expertModel" | "smallModel" | "analysisModel" | "imageModel" | "imageGenerationModel">>;
+export type ModelSlotPatch = Partial<Pick<ApiConfigProfile, "model" | "expertModel" | "smallModel" | "analysisModel" | "imageModel" | "imageGenerationModel" | "embeddingModel">>;
 
 export type SharedModelRoutingState = {
   routedProfileIds: string[];
@@ -25,12 +26,14 @@ export type SharedModelRoutingState = {
   roleProfileName: string;
   imageUnderstandingModels: string[];
   imageGenerationModels: string[];
+  embeddingModels: string[];
   mainModel: string;
   expertModel: string;
   smallModel: string;
   analysisModel: string;
   imageModel: string;
   imageGenerationModel: string;
+  embeddingModel: string;
 };
 
 export function buildSharedModelRoutingState(profiles: ApiConfigProfile[]): SharedModelRoutingState {
@@ -71,12 +74,14 @@ export function buildSharedModelRoutingState(profiles: ApiConfigProfile[]): Shar
     roleProfileName: primaryProfile?.name?.trim() || "未命名配置",
     imageUnderstandingModels: getImageUnderstandingModelsForProfiles(routedProfiles),
     imageGenerationModels: getImageGenerationModelsForProfiles(routedProfiles),
+    embeddingModels: getEmbeddingModelsForProfiles(routedProfiles),
     mainModel,
     expertModel: pickAvailableModel(primaryProfile?.expertModel, roleModels) || mainModel,
     smallModel: pickAvailableModel(primaryProfile?.smallModel, roleModels) || mainModel,
     analysisModel: pickAvailableModel(primaryProfile?.analysisModel, analysisModels) || mainModel,
     imageModel: pickFirstConfiguredSlotModel(routedProfiles, "imageModel", availableModels),
     imageGenerationModel: pickFirstConfiguredSlotModel(routedProfiles, "imageGenerationModel", availableModels),
+    embeddingModel: pickFirstConfiguredSlotModel(routedProfiles, "embeddingModel", availableModels),
   };
 }
 
@@ -89,6 +94,7 @@ export function applySharedModelRoutingPatch(profiles: ApiConfigProfile[], patch
   const hasAnalysisModelPatch = Object.prototype.hasOwnProperty.call(patch, "analysisModel");
   const hasImageModelPatch = Object.prototype.hasOwnProperty.call(patch, "imageModel");
   const hasImageGenerationModelPatch = Object.prototype.hasOwnProperty.call(patch, "imageGenerationModel");
+  const hasEmbeddingModelPatch = Object.prototype.hasOwnProperty.call(patch, "embeddingModel");
   const routedProfiles = getEnabledProfiles(profiles);
   const modelOwners = getRoutedModelOptionsForProfiles(routedProfiles);
   const findOwnerId = (modelName: string | undefined): string | undefined => {
@@ -112,6 +118,7 @@ export function applySharedModelRoutingPatch(profiles: ApiConfigProfile[], patch
   const switchingRoleProfile = hasRolePatch && Boolean(roleOwnerId) && roleOwnerId !== state.roleProfileId;
   const imageOwnerId = hasImageModelPatch ? findOwnerId(patch.imageModel) : undefined;
   const imageGenerationOwnerId = hasImageGenerationModelPatch ? findOwnerId(patch.imageGenerationModel) : undefined;
+  const embeddingOwnerId = hasEmbeddingModelPatch ? findOwnerId(patch.embeddingModel) : undefined;
 
   const nextProfiles = profiles.map((profile) => {
     if (!routedIds.has(profile.id)) {
@@ -133,6 +140,9 @@ export function applySharedModelRoutingPatch(profiles: ApiConfigProfile[], patch
       imageGenerationModel: hasImageGenerationModelPatch
         ? profile.id === imageGenerationOwnerId ? patch.imageGenerationModel?.trim() || undefined : undefined
         : profile.imageGenerationModel,
+      embeddingModel: hasEmbeddingModelPatch
+        ? profile.id === embeddingOwnerId ? patch.embeddingModel?.trim() || undefined : undefined
+        : profile.embeddingModel,
     };
   });
 
@@ -211,7 +221,7 @@ function pickAvailableModel(model: string | undefined, availableModels: string[]
 
 function pickFirstConfiguredSlotModel(
   profiles: ApiConfigProfile[],
-  slot: "imageModel" | "imageGenerationModel",
+  slot: "imageModel" | "imageGenerationModel" | "embeddingModel",
   availableModels: string[],
 ): string {
   for (const profile of profiles) {

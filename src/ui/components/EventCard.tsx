@@ -21,6 +21,7 @@ import { toast } from "sonner";
 import {
   FORK_ASSISTANT_MESSAGE_EVENT,
   OPEN_BROWSER_WORKBENCH_URL_EVENT,
+  OPEN_KNOWLEDGE_CITATION_EVENT,
   OPEN_SIDE_CONVERSATION_EVENT,
   PREVIEW_OPEN_FILE_EVENT,
   PROMPT_FOCUS_EVENT,
@@ -985,6 +986,11 @@ const CollapsibleText = ({
   );
   const selectionText = selectionDraft?.text ?? "";
   const selectionComment = selectionDraft?.comment ?? "";
+  const handleKnowledgeCitationClick = useCallback(({ baseId, itemId }: { baseId: string; itemId: string }) => {
+    window.dispatchEvent(new CustomEvent(OPEN_KNOWLEDGE_CITATION_EVENT, {
+      detail: { baseId, itemId },
+    }));
+  }, []);
 
   const clearSelectionDraft = useCallback((options?: { clearDomSelection?: boolean }) => {
     const shouldClearDomSelection = options?.clearDomSelection ?? true;
@@ -1282,7 +1288,12 @@ const CollapsibleText = ({
         document.body,
       )}
       {renderMarkdown ? (
-        <MDContent text={visibleText} sourceRoot={sourceRoot} larkMentionTone={larkMentionTone} />
+        <MDContent
+          text={visibleText}
+          sourceRoot={sourceRoot}
+          larkMentionTone={larkMentionTone}
+          onKnowledgeCitationClick={handleKnowledgeCitationClick}
+        />
       ) : (
         <pre className="m-0 max-w-full whitespace-pre-wrap break-words font-mono text-[11px] leading-[1.55] [overflow-wrap:anywhere]">{visibleText}</pre>
       )}

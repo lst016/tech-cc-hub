@@ -12,9 +12,22 @@ import {
   buildEChartsPromptAppend,
   buildFeishuDocumentFetchPromptAppend,
   buildGlobalRuntimeSystemPromptExtAppend,
+  buildHumanInteractionPromptAppend,
   buildToolCallOptimizationPromptAppend,
   extractFeishuDocumentUrls,
 } from "../../src/electron/libs/system-prompt-presets.js";
+
+test("human interaction prompt routes every blocking user dependency through AskUserQuestion", () => {
+  const prompt = buildHumanInteractionPromptAppend();
+
+  assert.match(prompt, /AskUserQuestion/);
+  assert.match(prompt, /choice, confirmation, missing information, or user action/);
+  assert.match(prompt, /Do not merely say that you are waiting/);
+  assert.match(prompt, /any UI, browser, IDE, terminal, or external system/);
+
+  const runnerSource = readFileSync("src/electron/libs/runner/runner.ts", "utf8");
+  assert.match(runnerSource, /buildHumanInteractionPromptAppend\(\)/);
+});
 
 test("ECharts prompt teaches the standalone directive and switch-friendly explicit data", () => {
   const prompt = buildEChartsPromptAppend();

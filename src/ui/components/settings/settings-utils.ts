@@ -76,6 +76,7 @@ export function createProfile(): ApiConfigProfile {
     smallModel: "",
     imageModel: undefined,
     imageGenerationModel: undefined,
+    embeddingModel: undefined,
     analysisModel: "",
     models: [createModel()],
     enabled: true,
@@ -296,6 +297,7 @@ export function normalizeProfile(profile: ApiConfigProfile): ApiConfigProfile {
       { name: profile.smallModel ?? "" },
       { name: profile.imageModel ?? "" },
       { name: profile.imageGenerationModel ?? "" },
+      { name: profile.embeddingModel ?? "" },
       { name: profile.analysisModel ?? "" },
     ];
   const models = filterProviderCompatibleModels(provider, dedupeModels(dedupeInput));
@@ -319,6 +321,7 @@ export function normalizeProfile(profile: ApiConfigProfile): ApiConfigProfile {
   ]);
   const imageModel = profile.imageModel?.trim();
   const imageGenerationModel = profile.imageGenerationModel?.trim();
+  const embeddingModel = profile.embeddingModel?.trim();
 
   return {
     ...profile,
@@ -330,6 +333,7 @@ export function normalizeProfile(profile: ApiConfigProfile): ApiConfigProfile {
     smallModel,
     imageModel: imageModel && managedModels.some((item) => item.name === imageModel) ? imageModel : undefined,
     imageGenerationModel: imageGenerationModel && managedModels.some((item) => item.name === imageGenerationModel) ? imageGenerationModel : undefined,
+    embeddingModel: embeddingModel && managedModels.some((item) => item.name === embeddingModel) ? embeddingModel : undefined,
     analysisModel,
     models,
     enabled: Boolean(profile.enabled),
@@ -426,6 +430,7 @@ export function getAvailableModels(profile: ApiConfigProfile): string[] {
     isManagedName(profile.smallModel) ? profile.smallModel : undefined,
     isManagedName(profile.imageModel) ? profile.imageModel : undefined,
     isManagedName(profile.imageGenerationModel) ? profile.imageGenerationModel : undefined,
+    isManagedName(profile.embeddingModel) ? profile.embeddingModel : undefined,
     isManagedName(profile.analysisModel) ? profile.analysisModel : undefined,
     ...(profile.models ?? [])
       .filter((model) => model.catalogStatus !== "excluded")
@@ -469,6 +474,13 @@ export function getImageGenerationModelsForProfiles(profiles: ApiConfigProfile[]
     .map((profile) => profile.imageGenerationModel?.trim())
     .filter((model): model is string => Boolean(model)));
   return getRoutedCapabilityModels(profiles, "image-generation", selected);
+}
+
+export function getEmbeddingModelsForProfiles(profiles: ApiConfigProfile[]): string[] {
+  const selected = new Set(profiles
+    .map((profile) => profile.embeddingModel?.trim())
+    .filter((model): model is string => Boolean(model)));
+  return getRoutedCapabilityModels(profiles, "embedding", selected);
 }
 
 function getRoutedCapabilityModels(

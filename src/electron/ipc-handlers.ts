@@ -43,6 +43,8 @@ import { forkStoredSession } from "./libs/session-fork/index.js";
 import { buildSessionSlashCommands, resolveInvokedLocalSlashDefinition } from "./libs/slash-command-catalog.js";
 import { stripInlineBase64ImagesFromMessage } from "./libs/tool-output-sanitizer.js";
 import { buildSessionWorkflowCatalog } from "./libs/workflow-catalog.js";
+// 自动知识库引用：发送 prompt 时按工作区绑定检索知识库并合并进 Agent prompt。
+import { mergePromptWithKnowledgeContext } from "./libs/knowledge-base/prompt-merge.js";
 import {
   collectWorkflowToolUseNames,
   extractWorkflowRunPatchesFromMessage,
@@ -93,7 +95,11 @@ import {
   type LarkWorkflowCardSnapshot,
   type LarkWorkflowCardSendResult,
 } from "./libs/channel/lark-workflow-card.js";
-import { notifySessionFinished, notifyTaskExecutionFinished } from "./libs/desktop-notifications.js";
+import {
+  notifySessionFinished,
+  notifyTaskExecutionFinished,
+  notifyUserInputRequired,
+} from "./libs/desktop-notifications.js";
 import type { WorkflowRunRecord } from "../shared/workflows/workflow-runs.js";
 import {
   getClaudeConversationResetId,
@@ -862,6 +868,14 @@ function emit(event: ServerEvent) {
       input: nextEvent.payload.input,
     });
     void syncLarkWorkflowCard(nextEvent.payload.sessionId);
+    const session = sessions.getSession(nextEvent.payload.sessionId);
+    notifyUserInputRequired({
+      sessionId: nextEvent.payload.sessionId,
+      toolUseId: nextEvent.payload.toolUseId,
+      sessionTitle: session?.title,
+      workspacePath: session?.cwd,
+      summary: getPermissionRequestSummary(nextEvent.payload),
+    });
   }
 
   if (nextEvent.type === "session.status") {
@@ -1065,6 +1079,31 @@ function withFigmaAuthUrlPermissionInput(
       },
     },
   };
+}
+
+function getPermissionRequestSummary(payload: {
+  title?: string;
+  displayName?: string;
+  description?: string;
+  toolName: string;
+  input: unknown;
+}): string {
+  if (payload.title?.trim()) return payload.title.trim();
+  if (payload.description?.trim()) return payload.description.trim();
+
+  if (isRecord(payload.input)) {
+    const questions = Array.isArray(payload.input.questions) ? payload.input.questions : [];
+    const firstQuestion = questions.find((question) => isRecord(question) && typeof question.question === "string");
+    if (isRecord(firstQuestion) && typeof firstQuestion.question === "string" && firstQuestion.question.trim()) {
+      return firstQuestion.question.trim();
+    }
+    for (const key of ["question", "prompt", "message"] as const) {
+      const value = payload.input[key];
+      if (typeof value === "string" && value.trim()) return value.trim();
+    }
+  }
+
+  return payload.displayName?.trim() || payload.toolName;
 }
 
 function extractFigmaAuthUrl(text: string): string | null {
@@ -2202,7 +2241,8 @@ export async function handleClientEvent(event: ClientEvent, context: ClientEvent
 
   if (event.type === "session.start") {
     const displayPrompt = event.payload.prompt;
-    const agentPrompt = event.payload.agentPrompt?.trim() ? event.payload.agentPrompt : displayPrompt;
+    const agentPromptInput = event.payload.agentPrompt?.trim() ? event.payload.agentPrompt : displayPrompt;
+    const agentPrompt = await mergePromptWithKnowledgeContext(agentPromptInput, event.payload.cwd);
     const { displayAttachments, agentAttachments } = await preparePromptAttachmentsForSession(event.payload.attachments);
     const config = getCurrentApiConfig();
     const requestedModel = event.payload.runtime?.model?.trim() || config?.model;
@@ -2366,7 +2406,8 @@ export async function handleClientEvent(event: ClientEvent, context: ClientEvent
 
     const defaultConfig = getCurrentApiConfig();
     const displayPrompt = event.payload.prompt;
-    const agentPrompt = event.payload.agentPrompt?.trim() ? event.payload.agentPrompt : displayPrompt;
+    const agentPromptInput = event.payload.agentPrompt?.trim() ? event.payload.agentPrompt : displayPrompt;
+    const agentPrompt = await mergePromptWithKnowledgeContext(agentPromptInput, session.cwd);
     const storagePrompt = redactFigmaMcpOAuthCallbackPrompt(displayPrompt);
     const isFigmaOAuthCallback = isFigmaMcpOAuthCallbackPrompt(displayPrompt);
     const { displayAttachments, agentAttachments: currentAgentAttachments } = await preparePromptAttachmentsForSession(event.payload.attachments);
@@ -2972,7 +3013,8 @@ export async function handleClientEvent(event: ClientEvent, context: ClientEvent
     }
 
     const displayPrompt = event.payload.prompt;
-    const agentPrompt = event.payload.agentPrompt?.trim() ? event.payload.agentPrompt : displayPrompt;
+    const agentPromptInput = event.payload.agentPrompt?.trim() ? event.payload.agentPrompt : displayPrompt;
+    const agentPrompt = await mergePromptWithKnowledgeContext(agentPromptInput, session.cwd);
 
     try {
       const preparedAttachmentsPromise = preparePromptAttachmentsForSession(event.payload.attachments);

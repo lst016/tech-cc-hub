@@ -8,6 +8,7 @@ import {
   getAutomaticRoutedModelOptionsForProfiles,
   getAvailableModelsForProfiles,
   getEnabledProfiles,
+  getEmbeddingModelsForProfiles,
   getImageGenerationModelsForProfiles,
   getImageUnderstandingModelsForProfiles,
   getModelDeploymentOptionsForProfiles,
@@ -885,6 +886,52 @@ test("image preprocessing route ignores model-list matches without an executable
 
   assert.equal(resolved?.id, "image");
   assert.equal(resolved?.imageModel, "gemini-3-pro-image-preview");
+});
+
+test("embeddingModel persists, routes, and clears independently", () => {
+  const profiles = [
+    {
+      id: "gateway-a",
+      name: "Gateway A",
+      apiKey: "sk-test",
+      baseURL: "https://example.com/v1",
+      model: "chat-model",
+      expertModel: "chat-model",
+      smallModel: "chat-model",
+      analysisModel: "chat-model",
+      embeddingModel: "text-embedding-3-small",
+      models: [{ name: "chat-model" }, { name: "text-embedding-3-small", supportedEndpointTypes: ["embeddings"] }],
+      enabled: true,
+      provider: "custom" as const,
+      apiType: "anthropic" as const,
+    },
+    {
+      id: "gateway-b",
+      name: "Gateway B",
+      apiKey: "sk-test",
+      baseURL: "https://example.org/v1",
+      model: "other-chat-model",
+      expertModel: "other-chat-model",
+      smallModel: "other-chat-model",
+      analysisModel: "other-chat-model",
+      models: [{ name: "other-chat-model" }, { name: "text-embedding-3-large", supportedEndpointTypes: ["embeddings"] }],
+      enabled: true,
+      provider: "custom" as const,
+      apiType: "anthropic" as const,
+    },
+  ];
+
+  assert.deepEqual(getEmbeddingModelsForProfiles(profiles), ["text-embedding-3-small", "text-embedding-3-large"]);
+  assert.equal(buildSharedModelRoutingState(profiles).embeddingModel, "text-embedding-3-small");
+  assert.equal(normalizeProfile(profiles[0]).embeddingModel, "text-embedding-3-small");
+
+  const moved = applySharedModelRoutingPatch(profiles, { embeddingModel: "text-embedding-3-large" });
+  assert.equal(moved[0]?.embeddingModel, undefined);
+  assert.equal(moved[1]?.embeddingModel, "text-embedding-3-large");
+
+  const cleared = applySharedModelRoutingPatch(moved, { embeddingModel: "" });
+  assert.equal(cleared[0]?.embeddingModel, undefined);
+  assert.equal(cleared[1]?.embeddingModel, undefined);
 });
 
 test("imageGenerationModel persists, normalizes, and clears independently from imageModel", () => {

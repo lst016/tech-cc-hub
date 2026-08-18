@@ -5,6 +5,7 @@ import {
   buildCronDesktopNotification,
   buildSessionDesktopNotification,
   buildTaskExecutionDesktopNotification,
+  buildUserInputDesktopNotification,
   type DesktopNotificationAttentionCue,
   type CronNotificationInput,
   type DesktopNotificationIntent,
@@ -12,6 +13,7 @@ import {
   type DesktopNotificationWindowState,
   type SessionNotificationInput,
   type TaskExecutionNotificationInput,
+  type UserInputNotificationInput,
 } from "./desktop-notification-model.js";
 import {
   createUnreadBadgePng,
@@ -49,6 +51,10 @@ export function notifyTaskExecutionFinished(input: TaskExecutionNotificationInpu
 
 export function notifySessionFinished(input: SessionNotificationInput): boolean {
   return showDesktopNotification(buildSessionDesktopNotification(input));
+}
+
+export function notifyUserInputRequired(input: UserInputNotificationInput): boolean {
+  return showDesktopNotification(buildUserInputDesktopNotification(input));
 }
 
 export function notifyCronFinished(input: CronNotificationInput): boolean {

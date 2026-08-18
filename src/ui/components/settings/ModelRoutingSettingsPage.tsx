@@ -1,5 +1,5 @@
 import { ModelSelect } from "../models/ModelSelect";
-import { ChartNoAxesColumnIncreasing, ImageIcon, Route } from "lucide-react";
+import { ChartNoAxesColumnIncreasing, ImageIcon, Route, ScanSearch } from "lucide-react";
 import {
   applySharedModelRoutingPatch,
   buildSharedModelRoutingState,
@@ -197,6 +197,35 @@ export function ModelRoutingSettingsPage({ profiles, onChange }: ModelRoutingSet
               </div>
             </section>
           </div>
+
+          <section className="relative overflow-visible rounded-[18px] border border-ink-900/10 bg-white p-6 shadow-[0_1px_2px_rgba(24,32,46,0.04)]">
+            <div className="flex items-start gap-3">
+              <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-accent/15 bg-accent-subtle text-accent">
+                <ScanSearch className="h-5 w-5" />
+              </span>
+              <div>
+                <div className="text-base font-semibold text-ink-900">知识库检索</div>
+                <p className="mt-1 text-xs leading-5 text-muted">
+                  用于知识库的文本向量化与语义检索；未选择时知识库仍可使用关键词检索。
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-6">
+              <ModelSelect
+                label="向量模型"
+                value={state.embeddingModel}
+                models={state.embeddingModels}
+                emptyOption={{ value: "", label: "不启用向量检索" }}
+                onChange={(embeddingModel) => patchRouting({ embeddingModel: embeddingModel || undefined })}
+              />
+              {state.embeddingModels.length === 0 && (
+                <p className="mt-2 text-xs leading-5 text-warning">
+                  暂无嵌入能力模型。请在“模型目录”中将 Embeddings API 模型纳入可用池。
+                </p>
+              )}
+            </div>
+          </section>
         </>
       )}
     </div>

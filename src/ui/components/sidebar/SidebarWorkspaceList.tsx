@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Delete, LinkTwo, More } from "@icon-park/react";
+import { Book, Delete, LinkTwo, More } from "@icon-park/react";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import type { SessionView } from "../../store/useAppStore";
 import { getImageGenerationDisplayPromptFromSerialized } from "../prompt-input/image-generation-plugin";
@@ -30,6 +30,7 @@ interface SidebarWorkspaceListProps {
   onHideWorkspaceHoverCard: () => void;
   onNewSession: (cwd?: string) => void;
   onOpenWorkspaceLinkDialog: (group: SidebarWorkspaceGroup) => void;
+  onOpenWorkspaceKnowledgeBase: (group: SidebarWorkspaceGroup) => void;
   onHideWorkspace: (group: SidebarWorkspaceGroup) => void;
   onDeleteWorkspace: (sessionIds: string[], workspaceName: string) => void;
   onSelectSession: (sessionId: string) => void;
@@ -56,6 +57,7 @@ export function SidebarWorkspaceList({
   onHideWorkspaceHoverCard,
   onNewSession,
   onOpenWorkspaceLinkDialog,
+  onOpenWorkspaceKnowledgeBase,
   onHideWorkspace,
   onDeleteWorkspace,
   onSelectSession,
@@ -179,6 +181,13 @@ export function SidebarWorkspaceList({
                       sideOffset={5}
                       className="z-50 min-w-[176px] rounded-xl border border-black/10 bg-white p-1.5 shadow-[0_14px_38px_rgba(15,23,42,0.16)]"
                     >
+                      <DropdownMenu.Item
+                        className="flex cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] font-medium text-ink-700 outline-none transition-colors data-[highlighted]:bg-black/[0.045] data-[highlighted]:text-ink-900"
+                        onSelect={() => onOpenWorkspaceKnowledgeBase(group)}
+                      >
+                        <Book aria-hidden="true" className="shrink-0 text-ink-500" size={15} strokeWidth={3} />
+                        关联知识库
+                      </DropdownMenu.Item>
                       <DropdownMenu.Item
                         className="flex cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] font-medium text-ink-700 outline-none transition-colors data-[highlighted]:bg-black/[0.045] data-[highlighted]:text-ink-900"
                         onSelect={() => onOpenWorkspaceLinkDialog(group)}

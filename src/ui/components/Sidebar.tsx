@@ -22,6 +22,10 @@ import {
   type SidebarRenameDialogState,
   type WorkspaceLinkDialogState,
 } from "./sidebar/SidebarDialogs";
+import {
+  WorkspaceKnowledgeBaseDialog,
+  type WorkspaceKnowledgeBaseDialogState,
+} from "./sidebar/WorkspaceKnowledgeBaseDialog";
 import { WooAuthDialog, WooAvatar } from "./WooAuthDialog";
 
 interface SidebarProps {
@@ -35,6 +39,7 @@ interface SidebarProps {
   onDeleteWorkspace: (sessionIds: string[], workspaceName: string) => void;
   onOpenSettings?: (pageId?: SettingsPageId) => void;
   onOpenCronPage?: () => void;
+  onOpenKnowledgeBase?: () => void;
   width?: number;
 }
 
@@ -120,6 +125,7 @@ export function Sidebar({
   onDeleteWorkspace,
   onOpenSettings,
   onOpenCronPage,
+  onOpenKnowledgeBase,
   width = DEFAULT_SIDEBAR_WIDTH,
 }: SidebarProps) {
   const sidebarHeaderOffsetClass = typeof window !== "undefined" && window.electron?.platform === "darwin" ? "top-12" : "top-10";
@@ -138,6 +144,7 @@ export function Sidebar({
   const previousSessionStatusRef = useRef<Record<string, string | undefined>>({});
   const [unreadSessionIds, setUnreadSessionIds] = useState<Record<string, SidebarUnreadSessionStatus>>({});
   const [workspaceLinkDialog, setWorkspaceLinkDialog] = useState<WorkspaceLinkDialogState>(null);
+  const [workspaceKnowledgeBaseDialog, setWorkspaceKnowledgeBaseDialog] = useState<WorkspaceKnowledgeBaseDialogState>(null);
   const [linkedWorkspacesByGroup, setLinkedWorkspacesByGroup] = useState<Record<string, string[]>>({});
   const [linkedWorkspacesHydrated, setLinkedWorkspacesHydrated] = useState(false);
   const [recentCwds, setRecentCwds] = useState<string[]>([]);
@@ -566,6 +573,10 @@ export function Sidebar({
             onHideWorkspaceHoverCard={() => setWorkspaceHoverCard(null)}
             onNewSession={onNewSession}
             onOpenWorkspaceLinkDialog={openWorkspaceLinkDialog}
+            onOpenWorkspaceKnowledgeBase={(group) => setWorkspaceKnowledgeBaseDialog({
+              name: formatWorkspaceName(group.cwd),
+              cwd: group.cwd,
+            })}
             onHideWorkspace={hideWorkspaceGroup}
             onDeleteWorkspace={onDeleteWorkspace}
             onSelectSession={setActiveSessionId}
@@ -577,6 +588,14 @@ export function Sidebar({
           />
 
           <div className="mt-auto space-y-1">
+            <button
+              className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-ink-700 transition-colors hover:bg-[#e2e2e2] hover:text-ink-950"
+              onClick={() => onOpenKnowledgeBase?.()}
+              aria-label="知识库"
+            >
+              <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21.5z"/><path d="M4 5.5v16M8 7h8M8 11h8"/></svg>
+              <span className="min-w-0 truncate">知识库</span>
+            </button>
             <button
               className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-ink-700 transition-colors hover:bg-[#e2e2e2] hover:text-ink-950"
               onClick={() => onOpenCronPage?.()}
@@ -655,6 +674,12 @@ export function Sidebar({
           sessionId={resumeSessionId}
           onOpenChange={(open) => {
             if (!open) setResumeSessionId(null);
+          }}
+        />
+        <WorkspaceKnowledgeBaseDialog
+          dialog={workspaceKnowledgeBaseDialog}
+          onOpenChange={(open) => {
+            if (!open) setWorkspaceKnowledgeBaseDialog(null);
           }}
         />
         <WorkspaceLinkDialog

@@ -166,6 +166,33 @@ test("Chinese confirmation prompts stop unfinished-plan auto continuation", () =
   }
 });
 
+test("Chinese user-action waits stop unfinished-plan auto continuation", () => {
+  const actionPrompts = [
+    "等待你将 BrowserView 切到后台页面后继续。",
+    "仍在等待你完成登录。",
+    "请打开授权页面并完成验证，完成后我再继续。",
+    "需要你提供新的回调地址才能继续。",
+  ];
+
+  for (const prompt of actionPrompts) {
+    assert.equal(isAssistantAwaitingUserInput(prompt), true, prompt);
+    assert.equal(
+      shouldAutoContinueUnfinishedPlan(
+        { type: "result", subtype: "success", terminal_reason: "completed", result: prompt },
+        {
+          backgroundActive: false,
+          hasAssistantTextActivity: true,
+          hasUnfinishedPlan: true,
+          retryCount: 0,
+          maxRetries: 3,
+        },
+      ),
+      false,
+      prompt,
+    );
+  }
+});
+
 test("the latest empty success breaks provider resume until a later terminal result", () => {
   const emptySuccess = {
     type: "result",

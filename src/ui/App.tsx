@@ -10,6 +10,7 @@ import { useBtwStore } from "./store/useBtwStore";
 import { useWorkflowRunStore } from "./store/workflowRunStore";
 import type { AppUpdateStatus, PromptAttachment, ServerEvent, SettingsPageId, StreamMessage } from "./types";
 import { DEFAULT_SIDEBAR_WIDTH, Sidebar } from "./components/Sidebar";
+import { KnowledgeBaseModal } from "./components/KnowledgeBaseModal";
 import { ConversationTurnTimeline } from "./components/ConversationTurnTimeline";
 import { ActivityWorkspaceTabs } from "./components/ActivityWorkspaceTabs";
 import { TooltipButton } from "./components/TooltipButton";
@@ -24,6 +25,7 @@ import {
   FORK_ASSISTANT_MESSAGE_EVENT,
   OPEN_BROWSER_WORKBENCH_URL_EVENT,
   OPEN_BACKEND_DATASET_CONFIG_EVENT,
+  OPEN_KNOWLEDGE_CITATION_EVENT,
   OPEN_SIDE_CONVERSATION_EVENT,
   OPEN_VISUALIZATION_PREVIEW_EVENT,
   OPEN_WORKSPACE_PLUGIN_EVENT,
@@ -32,6 +34,7 @@ import {
   type ForkAssistantMessageDetail,
   type OpenBrowserWorkbenchUrlDetail,
   type OpenBackendDatasetConfigDetail,
+  type OpenKnowledgeCitationDetail,
   type OpenVisualizationPreviewDetail,
   type OpenWorkspacePluginDetail,
   type PromptAppendResultDetail,
@@ -679,6 +682,9 @@ function App() {
   const apiConfigChecked = useAppStore((s) => s.apiConfigChecked);
   const setApiConfigChecked = useAppStore((s) => s.setApiConfigChecked);
   const [settingsInitialPageId, setSettingsInitialPageId] = useState<SettingsPageId | null>(null);
+  const [showKnowledgeBase, setShowKnowledgeBase] = useState(false);
+  const [knowledgeBaseSelectionWorkspaceCwd, setKnowledgeBaseSelectionWorkspaceCwd] = useState<string | null>(null);
+  const [knowledgeCitationTarget, setKnowledgeCitationTarget] = useState<{ baseId: string; itemId: string } | null>(null);
 
   useEffect(() => {
     const openDatasetConfig = (event: Event) => {
@@ -1573,6 +1579,18 @@ function App() {
   }, [sendEvent, setCwd, setPrompt, setShowStartModal]);
 
   useEffect(() => {
+    const handleKnowledgeCitationOpen = (event: Event) => {
+      const detail = (event as CustomEvent<OpenKnowledgeCitationDetail>).detail;
+      if (!detail?.baseId || !detail.itemId) return;
+      setKnowledgeBaseSelectionWorkspaceCwd(null);
+      setKnowledgeCitationTarget({ baseId: detail.baseId, itemId: detail.itemId });
+      setShowKnowledgeBase(true);
+    };
+    window.addEventListener(OPEN_KNOWLEDGE_CITATION_EVENT, handleKnowledgeCitationOpen);
+    return () => window.removeEventListener(OPEN_KNOWLEDGE_CITATION_EVENT, handleKnowledgeCitationOpen);
+  }, []);
+
+  useEffect(() => {
     const handleForkAssistantMessage = (event: Event) => {
       const detail = (event as CustomEvent<ForkAssistantMessageDetail>).detail;
       const sessionId = detail?.sessionId?.trim();
@@ -2356,6 +2374,11 @@ function App() {
             onDeleteWorkspace={handleDeleteWorkspace}
             onOpenSettings={openSettings}
             onOpenCronPage={() => { setShowCronPage(true); setShowTaskPanel(false); }}
+            onOpenKnowledgeBase={() => {
+              setKnowledgeBaseSelectionWorkspaceCwd(null);
+              setKnowledgeCitationTarget(null);
+              setShowKnowledgeBase(true);
+            }}
             width={sidebarWidth}
           />
         )}
@@ -2886,6 +2909,23 @@ function App() {
           />
         </Suspense>
       )}
+
+      <KnowledgeBaseModal
+        open={showKnowledgeBase}
+        onClose={() => {
+          setShowKnowledgeBase(false);
+          setKnowledgeBaseSelectionWorkspaceCwd(null);
+          setKnowledgeCitationTarget(null);
+        }}
+        workspaceCwd={knowledgeBaseSelectionWorkspaceCwd ?? activeSession?.cwd ?? cwd}
+        selectionMode={Boolean(knowledgeBaseSelectionWorkspaceCwd)}
+        initialBaseId={knowledgeCitationTarget?.baseId}
+        initialItemId={knowledgeCitationTarget?.itemId}
+        onBound={() => {
+          setShowKnowledgeBase(false);
+          setKnowledgeBaseSelectionWorkspaceCwd(null);
+        }}
+      />
 
       <UpdateToast />
       <Toaster position="top-right" richColors closeButton />

@@ -311,6 +311,25 @@ export function ModelCatalogSettingsPage({ profiles, onChange }: ModelCatalogSet
               <div><div className="mb-1.5 text-[11px] text-muted">模型能力</div><div className="flex flex-wrap gap-1">{activeEntry.capabilities.map((item) => <CapabilityBadge key={item} capability={item} inferred={activeEntry.capabilitiesInferred} />)}</div></div>
             </DetailSection>
 
+            <DetailSection icon={<SlidersHorizontal className="h-4 w-4" />} title="知识库能力">
+              <CapabilityToggle
+                label="向量嵌入"
+                description="允许知识库使用此模型生成向量索引和检索查询。"
+                checked={activeEntry.capabilities.includes("embedding")}
+                onCheckedChange={(checked) => patchActive({
+                  supportedEndpointTypes: setKnowledgeCapability(activeEntry.supportedEndpointTypes, "embedding", checked),
+                })}
+              />
+              <CapabilityToggle
+                label="结果重排"
+                description="允许知识库使用此模型对召回结果进行重排。"
+                checked={activeEntry.capabilities.includes("rerank")}
+                onCheckedChange={(checked) => patchActive({
+                  supportedEndpointTypes: setKnowledgeCapability(activeEntry.supportedEndpointTypes, "rerank", checked),
+                })}
+              />
+            </DetailSection>
+
             <DetailSection icon={<SlidersHorizontal className="h-4 w-4" />} title="本地配置">
               <div className="grid grid-cols-2 gap-2">
                 <DetailNumberInput label="本地上下文" value={activeEntry.contextWindow} min={1} onChange={(value) => patchActive({ contextWindow: value })} />
@@ -331,6 +350,38 @@ export function ModelCatalogSettingsPage({ profiles, onChange }: ModelCatalogSet
         </aside>
       )}
     </div>
+  );
+}
+
+function setKnowledgeCapability(endpointTypes: string[], capability: "embedding" | "rerank", enabled: boolean): string[] {
+  const next = endpointTypes.filter((item) => !item.toLowerCase().includes(capability === "embedding" ? "embed" : "rerank"));
+  return enabled ? [...next, capability] : next;
+}
+
+function CapabilityToggle({
+  label,
+  description,
+  checked,
+  onCheckedChange,
+}: {
+  label: string;
+  description: string;
+  checked: boolean;
+  onCheckedChange: (checked: boolean) => void;
+}) {
+  return (
+    <label className="flex cursor-pointer items-start justify-between gap-3 rounded-xl border border-ink-900/8 bg-surface px-3 py-2.5">
+      <span>
+        <span className="block text-sm font-medium text-ink-800">{label}</span>
+        <span className="mt-0.5 block text-[11px] leading-4 text-muted">{description}</span>
+      </span>
+      <input
+        type="checkbox"
+        checked={checked}
+        onChange={(event) => onCheckedChange(event.target.checked)}
+        className="mt-1 h-4 w-4 accent-[var(--color-accent)]"
+      />
+    </label>
   );
 }
 

@@ -67,6 +67,14 @@
 
 Passed. Visual-verdict score: 95/100. The remaining routing differences are a slightly lighter warm tint, marginally denser vertical spacing, and slightly stronger card-heading weights; all are P3 polish.
 
+## Knowledge RAG settings side panel
+
+- Source: `codex-clipboard-90cb3745-ae04-409c-a068-0aa35f2888cf.png`.
+- Current capture: `.omx/artifacts/knowledge-rag-config-panel.png`.
+- Passed: upstream side overlay, fixed header/body/footer shell, field order, compact selectors, Top K scale, collapsed Advanced row, reset and save actions.
+- Passed: close, embedding/rerank selectors, Top K, Advanced expansion, validation, reset, and persistence are interactive.
+- Intentional host adaptation: the slider uses the clay accent required by `DESIGN.md`; the narrow reference and desktop QA captures use different viewports but the panel keeps the same 500px width.
+
 final result: passed
 
 ---

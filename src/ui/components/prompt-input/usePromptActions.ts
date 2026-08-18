@@ -293,9 +293,10 @@ export function usePromptActions(
     const promptForAgentInput = agentPrompt ?? promptValue;
     if (!promptValue.trim() && !promptForAgentInput.trim() && attachments.length === 0) return false;
     const linkedWorkspaceContext = getLinkedWorkspaceContextForCwd(effectiveWorkspaceCwd);
-    const promptForAgent = linkedWorkspaceContext
+    const promptWithWorkspace = linkedWorkspaceContext
       ? mergePromptWithLinkedWorkspaceContext(promptForAgentInput, linkedWorkspaceContext)
       : promptForAgentInput;
+    const promptForAgent = promptWithWorkspace;
     const runtime = buildRuntimeOverrides();
     if (!runtime) return false;
 
@@ -372,9 +373,10 @@ export function usePromptActions(
     }
 
     const linkedWorkspaceContext = getLinkedWorkspaceContextForCwd(effectiveWorkspaceCwd);
-    const promptForAgent = linkedWorkspaceContext
+    const promptWithWorkspace = linkedWorkspaceContext
       ? mergePromptWithLinkedWorkspaceContext(promptForAgentInput, linkedWorkspaceContext)
       : promptForAgentInput;
+    const promptForAgent = promptWithWorkspace;
     const runtime = buildRuntimeOverrides();
     if (!runtime) return false;
 

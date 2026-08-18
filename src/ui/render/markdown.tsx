@@ -1,7 +1,7 @@
-import { isValidElement, memo, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { Children, cloneElement, isValidElement, memo, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { AnchorHTMLAttributes, MouseEvent, ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { Maximize2, X } from "lucide-react";
+import { BookOpen, Maximize2, X } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import type { Components } from "react-markdown";
 import rehypeHighlight from "rehype-highlight";
@@ -11,6 +11,10 @@ import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import { remarkRestrictRawHtml } from "./markdown-raw-html";
+import {
+  splitKnowledgeCitations,
+  type KnowledgeCitationToken,
+} from "./knowledge-citation";
 import { AppModalOverlay } from "../components/AppModalOverlay";
 import { AnnotationBadge } from "../components/annotations/AnnotationBadge";
 import { copyTextToClipboard } from "../utils/clipboard";
@@ -91,6 +95,72 @@ function stripMarkdownLinkTarget(value: string): string {
   const trimmed = value.trim();
   const markdownLink = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(trimmed);
   return (markdownLink?.[2] ?? trimmed).replace(/^<(.+)>$/, "$1").replace(/^file=/i, "");
+}
+
+/** 知识库引用标记：`【知识库来源:baseId:itemId】`。渲染成可点击的来源卡片，点击跳知识库详情。 */
+export function KnowledgeCitationChip({
+  token,
+  onClick,
+}: {
+  token: KnowledgeCitationToken;
+  onClick?: (token: KnowledgeCitationToken) => void;
+}) {
+  const baseClassName =
+    "mx-1 inline-flex max-w-full items-center gap-1.5 rounded-md border border-accent/20 bg-[#e8f3ff] px-2 py-0.5 align-baseline text-[0.9em] font-medium leading-6 text-[#3370ff] [overflow-wrap:anywhere]";
+  if (!onClick) {
+    return (
+      <span className={baseClassName} title="知识库来源">
+        <BookOpen className="h-3.5 w-3.5 shrink-0" />
+        <span className="truncate">知识库来源</span>
+      </span>
+    );
+  }
+  return (
+    <button
+      type="button"
+      onClick={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        onClick(token);
+      }}
+      title="查看知识库来源详情"
+      className={`${baseClassName} cursor-pointer transition-colors hover:bg-accent/10 hover:underline underline-offset-2`}
+    >
+      <BookOpen className="h-3.5 w-3.5 shrink-0" />
+      <span className="truncate">知识库来源</span>
+    </button>
+  );
+}
+
+/** 把文本按知识库引用标记切分，供渲染层逐个渲染为卡片。 */
+/**
+ * 递归遍历渲染子树，把文本节点里的 `【知识库来源:baseId:itemId】` 标记替换成可点击的
+ * 来源卡片。ReactMarkdown 把段落文本作为字符串 child 传入，因此只需处理字符串节点。
+ */
+function applyKnowledgeCitations(
+  children: ReactNode,
+  onClick?: (token: KnowledgeCitationToken) => void,
+): ReactNode {
+  if (children === null || children === undefined) return children;
+  return Children.map(children, (child) => {
+    if (typeof child === "string") {
+      const parts = splitKnowledgeCitations(child);
+      if (parts.length === 1 && parts[0].kind === "text") return child;
+      return parts.map((part, index) =>
+        part.kind === "citation" ? (
+          <KnowledgeCitationChip key={`kb-${index}`} token={part.token} onClick={onClick} />
+        ) : (
+          part.value
+        ),
+      );
+    }
+    if (isValidElement(child)) {
+      const { children: nested, ...restProps } = child.props as { children?: ReactNode; [key: string]: unknown };
+      if (nested === undefined || nested === null) return child;
+      return cloneElement(child, restProps as Record<string, unknown>, applyKnowledgeCitations(nested, onClick));
+    }
+    return child;
+  });
 }
 
 function parseLineTarget(value: string): { cleanPath: string; startLine?: number; endLine?: number } {
@@ -704,6 +774,7 @@ function MDContent({
   larkMentionTone = "rich-text",
   annotations,
   onAnnotationClick,
+  onKnowledgeCitationClick,
 }: {
   text: string;
   sourceRoot?: string;
@@ -713,11 +784,17 @@ function MDContent({
   annotations?: Annotation[];
   /** 点击段落末尾气泡时回调，由上层决定弹浮层或跳详情。 */
   onAnnotationClick?: (annotation: Annotation) => void;
+  /** 点击知识库引用卡片时回调。未传则保持纯展示（不发事件）。 */
+  onKnowledgeCitationClick?: (token: KnowledgeCitationToken) => void;
 }) {
   const onOpenSourceFileRef = useRef(onOpenSourceFile);
   useEffect(() => {
     onOpenSourceFileRef.current = onOpenSourceFile;
   }, [onOpenSourceFile]);
+  const onKnowledgeCitationClickRef = useRef(onKnowledgeCitationClick);
+  useEffect(() => {
+    onKnowledgeCitationClickRef.current = onKnowledgeCitationClick;
+  }, [onKnowledgeCitationClick]);
   const openSourceFile = useCallback((detail: PreviewOpenFileDetail) => {
     onOpenSourceFileRef.current?.(detail);
   }, []);
@@ -767,7 +844,7 @@ function MDContent({
           className="mt-2 min-w-0 text-[14px] leading-[1.75] text-ink-700 [overflow-wrap:anywhere]"
           {...rest}
         >
-          {children}
+          {applyKnowledgeCitations(children, onKnowledgeCitationClick)}
           {renderParagraphBadges(paragraphIndex)}
         </p>
       );
@@ -783,7 +860,7 @@ function MDContent({
           className="min-w-0 text-ink-700 marker:text-muted [overflow-wrap:anywhere]"
           {...rest}
         >
-          {children}
+          {applyKnowledgeCitations(children, onKnowledgeCitationClick)}
           {renderParagraphBadges(paragraphIndex)}
         </li>
       );

@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "upstream": {
+    "name": "Cherry Studio",
+    "repository": "https://github.com/CherryHQ/cherry-studio.git",
+    "commit": "56821db891812fa29435a2b568e20680cde65676",
+    "license": "AGPL-3.0-only"
+  },
+  "target": {
+    "baseCommit": "b2a23ee59eb1056bdb191953488265aca4c97161",
+    "branch": "feat/knowledge-base"
+  },
+  "rules": {
+    "metadataDirectory": ".tech",
+    "forbidBrandInPathNames": true,
+    "keepCodeGraphIsolated": true
+  },
+  "renames": {
+    "src/main/ai/mcp/servers/cherryKnowledgeTools.ts": "src/electron/libs/knowledge-tools/knowledgeTools.ts"
+  }
+}

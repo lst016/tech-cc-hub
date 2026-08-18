@@ -13,6 +13,7 @@ export const OPEN_WORKSPACE_PLUGIN_EVENT = "tech-cc-hub:open-workspace-plugin";
 export const OPEN_SIDE_CONVERSATION_EVENT = "tech-cc-hub:open-side-conversation";
 export const ADD_PROMPT_ATTACHMENT_EVENT = "techcc:add-prompt-attachment";
 export const OPEN_BACKEND_DATASET_CONFIG_EVENT = "techcc:open-backend-dataset-config";
+export const OPEN_KNOWLEDGE_CITATION_EVENT = "tech-cc-hub:knowledge-citation.open";
 
 export type PreviewOpenFileDetail = {
   filePath: string;
@@ -52,6 +53,11 @@ export type AddPromptAttachmentDetail = {
 
 export type OpenBackendDatasetConfigDetail = {
   launch: DatasetConfigLaunch;
+};
+
+export type OpenKnowledgeCitationDetail = {
+  baseId: string;
+  itemId: string;
 };
 
 export type PromptAppendResultDetail = {

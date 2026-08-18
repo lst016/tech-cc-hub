@@ -135,6 +135,7 @@ import {
   buildDesignParityPromptAppend,
   buildFeishuDocumentFetchPromptAppend,
   buildEChartsPromptAppend,
+  buildHumanInteractionPromptAppend,
   buildToolCallOptimizationPromptAppend,
 } from "../system-prompt-presets.js";
 import { buildInvokedLocalSlashDefinitionPromptAppend } from "../slash-command-catalog.js";
@@ -1444,6 +1445,7 @@ export async function runClaude(options: RunnerOptions): Promise<RunnerHandle> {
         agentContext.systemPromptAppend,
         runtimeProfile.includeProjectMemoryPrompt ? buildClaudeProjectMemoryPromptAppend(projectCwd) : undefined,
         enabledBuiltinMcpServerSet.has("tech-cc-hub-knowledge") ? buildKnowledgeOverviewPromptAppend(projectCwd) : undefined,
+        buildHumanInteractionPromptAppend(),
         buildToolCallOptimizationPromptAppend(),
         buildEChartsPromptAppend(),
         techccVisualizationPromptAppend,

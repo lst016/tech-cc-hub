@@ -53,6 +53,7 @@ export type ApiConfig = {
   smallModel?: string;
   imageModel?: string;
   imageGenerationModel?: string;
+  embeddingModel?: string;
   analysisModel?: string;
   models?: ApiModelConfig[];
   enabled: boolean;

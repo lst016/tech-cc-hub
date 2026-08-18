@@ -11,5 +11,9 @@
         "types": [
             "../../types"
         ]
-    }
+    },
+    "exclude": [
+        "**/__tests__/**",
+        "libs/knowledge-base/pipeline/indexing/localEmbeddingTokenLimit.ts"
+    ]
 }

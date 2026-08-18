@@ -49,15 +49,15 @@ test("left sidebar uses a compact default width", () => {
   assert.match(appSource, /useState\(DEFAULT_SIDEBAR_WIDTH\)/);
 });
 
-test("left sidebar does not expose a standalone knowledge tab", () => {
+test("left sidebar exposes the standalone local knowledge base entry", () => {
   const appSource = readFileSync(join(process.cwd(), "src/ui/App.tsx"), "utf8");
   const sidebarSource = readFileSync(join(process.cwd(), "src/ui/components/Sidebar.tsx"), "utf8");
 
   assert.doesNotMatch(sidebarSource, /SHOW_KNOWLEDGE_ENTRY/);
-  assert.doesNotMatch(sidebarSource, /onOpenKnowledgePanel/);
-  assert.doesNotMatch(sidebarSource, /aria-label="知识库"/);
-  assert.doesNotMatch(appSource, /KnowledgePanel/);
-  assert.doesNotMatch(appSource, /showKnowledgePanel/);
+  assert.match(sidebarSource, /onOpenKnowledgeBase/);
+  assert.match(sidebarSource, /aria-label="知识库"/);
+  assert.match(appSource, /KnowledgeBaseModal/);
+  assert.match(appSource, /showKnowledgeBase/);
 });
 
 test("chat overview includes a jump-to-top control", () => {

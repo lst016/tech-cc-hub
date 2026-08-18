@@ -67,7 +67,7 @@ export type ModelCatalogFilters = {
 };
 
 export type ModelCatalogEntryPatch = Pick<ApiModelConfigProfile,
-  "alias" | "tags" | "notes" | "contextWindow" | "compressionThresholdPercent" | "routingWeight" | "catalogStatus"
+  "alias" | "tags" | "notes" | "contextWindow" | "compressionThresholdPercent" | "routingWeight" | "catalogStatus" | "supportedEndpointTypes"
 >;
 
 const ROUTE_SLOTS: ModelRouteSlot[] = [
@@ -246,6 +246,9 @@ export function updateModelCatalogEntry(
       if (Object.prototype.hasOwnProperty.call(patch, "routingWeight")) {
         next.routingWeight = normalizeRoutingWeightPatch(patch.routingWeight, model.routingWeight);
       }
+      if (Object.prototype.hasOwnProperty.call(patch, "supportedEndpointTypes")) {
+        next.supportedEndpointTypes = normalizeSupportedEndpointTypes(patch.supportedEndpointTypes);
+      }
       if (Object.prototype.hasOwnProperty.call(patch, "catalogStatus")) next.catalogStatus = patch.catalogStatus;
       changed = true;
       return next;
@@ -286,4 +289,10 @@ function normalizePercentPatch(value: number | undefined, fallback: number | und
 function normalizeRoutingWeightPatch(value: number | undefined, fallback: number | undefined): number | undefined {
   if (value === undefined) return fallback;
   return Number.isFinite(value) ? Math.max(0, Math.min(100, Math.floor(value))) : undefined;
+}
+
+function normalizeSupportedEndpointTypes(value: string[] | undefined): string[] | undefined {
+  if (value === undefined) return undefined;
+  const endpointTypes = Array.from(new Set(value.map((item) => item.trim()).filter(Boolean)));
+  return endpointTypes.length > 0 ? endpointTypes : undefined;
 }

@@ -22,6 +22,13 @@ import { resolveKnowledgeWorkspacePaths, ensureKnowledgeWorkspaceDirectories } f
 import { MemoryRepository } from "../memory/memory-repository.js";
 import { MEMORY_CATEGORIES, type MemoryCategory, type MemoryScope } from "../memory/memory-types.js";
 import { toTextToolResult } from "./tool-result.js";
+import {
+  getKnowledgeWorkspaceBinding,
+  listKnowledgeBases,
+  listKnowledgeItemChunks,
+  listKnowledgeItems,
+  searchKnowledge,
+} from "../knowledge-base/service.js";
 
 export const KNOWLEDGE_TOOL_NAMES = [
   "codegraph_status",
@@ -30,6 +37,9 @@ export const KNOWLEDGE_TOOL_NAMES = [
   "codegraph_context",
   "codegraph_impact",
   "memory_update",
+  "kb_search",
+  "kb_read",
+  "kb_list",
 ] as const;
 
 const KNOWLEDGE_MCP_SERVER_NAME = "tech-cc-hub-knowledge";
@@ -87,6 +97,33 @@ const MEMORY_UPDATE_SCHEMA = {
   scope: z.enum(["global", "workspace"]).optional().describe("Defaults to workspace."),
   workspaceRoot: z.string().optional().describe("Workspace root. Defaults to current session cwd."),
 };
+
+const KB_SEARCH_SCHEMA = {
+  query: z.string().min(1).describe("Search query for the knowledge bases bound to this workspace."),
+  topK: z.number().int().min(1).max(20).optional().describe("Maximum results. Defaults to 6."),
+};
+
+const KB_READ_SCHEMA = {
+  itemId: z.string().min(1).describe("Knowledge item id returned by kb_search or kb_list."),
+  baseId: z.string().min(1).optional().describe("Knowledge base id. Required only when the item exists in more than one bound base."),
+};
+
+const KB_LIST_SCHEMA = {};
+
+function resolveBoundKnowledgeBaseIds(defaultWorkspaceRoot?: string): string[] {
+  if (!defaultWorkspaceRoot) return [];
+  return getKnowledgeWorkspaceBinding(defaultWorkspaceRoot);
+}
+
+function resolveBoundKnowledgeItem(itemId: string, baseId: string | undefined, boundBaseIds: string[]) {
+  const candidateBaseIds = baseId ? [baseId] : boundBaseIds;
+  for (const candidateBaseId of candidateBaseIds) {
+    if (!boundBaseIds.includes(candidateBaseId)) continue;
+    const item = listKnowledgeItems(candidateBaseId).find((entry) => entry.id === itemId);
+    if (item) return { baseId: candidateBaseId, item };
+  }
+  return undefined;
+}
 
 function resolveWorkspaceRoot(input: string | undefined, defaultWorkspaceRoot: string | undefined): string {
   const workspaceRoot = resolve(input?.trim() || defaultWorkspaceRoot || process.cwd());
@@ -337,6 +374,72 @@ export function getKnowledgeMcpServer(defaultWorkspaceRoot?: string): McpSdkServ
     },
   );
 
+  const knowledgeSearchHandler = tool(
+    "kb_search",
+    "Search the knowledge bases bound to this workspace when the answer depends on workspace reference material. Returns citable baseId, itemId, source name, text fragment, and score. Use kb_read to inspect a returned source in more detail.",
+    KB_SEARCH_SCHEMA,
+    async (input) => {
+      try {
+        const baseIds = resolveBoundKnowledgeBaseIds(defaultWorkspaceRoot);
+        if (baseIds.length === 0) {
+          return toTextToolResult({ success: true, results: [], message: "No knowledge bases are bound to this workspace." });
+        }
+        const results = await searchKnowledge(baseIds, input.query, input.topK ?? 6);
+        return toTextToolResult({
+          success: true,
+          results: results.map((result) => ({
+            ...result,
+            citation: `【知识库来源:${result.baseId}:${result.itemId}】`,
+          })),
+          citationGuidance: "When citing a result, copy its citation token exactly. The UI renders it as a clickable source link.",
+        });
+      } catch (error) {
+        return toTextToolResult({ success: false, error: error instanceof Error ? error.message : String(error) }, true);
+      }
+    },
+  );
+
+  const knowledgeReadHandler = tool(
+    "kb_read",
+    "Read the indexed chunks for a source item from the knowledge bases bound to this workspace. Call this after kb_search when you need fuller source context or need to cite a precise source.",
+    KB_READ_SCHEMA,
+    async (input) => {
+      try {
+        const baseIds = resolveBoundKnowledgeBaseIds(defaultWorkspaceRoot);
+        const resolved = resolveBoundKnowledgeItem(input.itemId, input.baseId, baseIds);
+        if (!resolved) {
+          return toTextToolResult({ success: false, error: "Knowledge item is unavailable in this workspace's bound knowledge bases." }, true);
+        }
+        const chunks = listKnowledgeItemChunks(resolved.baseId, resolved.item.id);
+        return toTextToolResult({ success: true, baseId: resolved.baseId, item: resolved.item, chunks });
+      } catch (error) {
+        return toTextToolResult({ success: false, error: error instanceof Error ? error.message : String(error) }, true);
+      }
+    },
+  );
+
+  const knowledgeListHandler = tool(
+    "kb_list",
+    "List the knowledge bases bound to this workspace and their top-level source items. Use this to discover available workspace reference material before searching.",
+    KB_LIST_SCHEMA,
+    async () => {
+      try {
+        const baseIds = resolveBoundKnowledgeBaseIds(defaultWorkspaceRoot);
+        const bases = listKnowledgeBases()
+          .filter((base) => baseIds.includes(base.id))
+          .map((base) => ({
+            id: base.id,
+            name: base.name,
+            itemCount: base.itemCount,
+            items: listKnowledgeItems(base.id).map((item) => ({ id: item.id, name: item.name, type: item.type, status: item.status })),
+          }));
+        return toTextToolResult({ success: true, bases });
+      } catch (error) {
+        return toTextToolResult({ success: false, error: error instanceof Error ? error.message : String(error) }, true);
+      }
+    },
+  );
+
   return createSdkMcpServer({
     name: KNOWLEDGE_MCP_SERVER_NAME,
     version: KNOWLEDGE_MCP_SERVER_VERSION,
@@ -347,6 +450,9 @@ export function getKnowledgeMcpServer(defaultWorkspaceRoot?: string): McpSdkServ
       codegraphContextHandler,
       codegraphImpactHandler,
       memoryUpdateHandler,
+      knowledgeSearchHandler,
+      knowledgeReadHandler,
+      knowledgeListHandler,
     ],
   });
 }

@@ -56,6 +56,7 @@ type ModelSelectProps = {
   placeholder?: string;
   searchPlaceholder?: string;
   emptyLabel?: string;
+  hideLabel?: boolean;
 };
 
 const GENERAL_MODEL_GROUP: ModelGroupDefinition = {
@@ -148,6 +149,7 @@ export function ModelSelect({
   placeholder = "选择模型",
   searchPlaceholder = "搜索模型 / 分组",
   emptyLabel = "没有匹配模型",
+  hideLabel = false,
 }: ModelSelectProps) {
   const labelId = useId();
   const listboxId = useId();
@@ -242,7 +244,7 @@ export function ModelSelect({
     >
       <span
         id={labelId}
-        className={isComposer ? `whitespace-nowrap text-muted ${disabled ? "" : "cursor-pointer select-none"}` : "text-xs font-medium text-muted"}
+        className={hideLabel ? "sr-only" : isComposer ? `whitespace-nowrap text-muted ${disabled ? "" : "cursor-pointer select-none"}` : "text-xs font-medium text-muted"}
         onClick={() => {
           if (isComposer && !disabled) setOpen((current) => !current);
         }}

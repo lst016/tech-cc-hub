@@ -8,6 +8,7 @@ import {
   buildCronDesktopNotification,
   buildSessionDesktopNotification,
   buildTaskExecutionDesktopNotification,
+  buildUserInputDesktopNotification,
   shouldShowDesktopNotification,
 } from "../../src/electron/libs/desktop-notification-model.js";
 import {
@@ -210,6 +211,29 @@ test("builds cron completion notifications", () => {
       urgency: "normal",
     },
   );
+});
+
+test("builds a durable user-input notification for any interactive permission request", () => {
+  assert.deepEqual(
+    buildUserInputDesktopNotification({
+      sessionId: "session-waiting",
+      toolUseId: "question-42",
+      sessionTitle: "修复登录回调",
+      workspacePath: "D:/tool/tech-cc-hub",
+      summary: "请完成登录后继续",
+    }),
+    {
+      body: "请完成登录后继续\n工作区：tech-cc-hub\n点击回答并继续任务",
+      dedupeKey: "user-input:session-waiting:question-42",
+      id: "user-input:session-waiting:question-42",
+      target: { type: "session", sessionId: "session-waiting" },
+      title: "需要你的操作：修复登录回调",
+      urgency: "normal",
+    },
+  );
+
+  const ipcSource = readFileSync("src/electron/ipc-handlers.ts", "utf8");
+  assert.match(ipcSource, /notifyUserInputRequired\(/);
 });
 
 function readPngChunks(png: Buffer): Array<{ type: string; data: Buffer }> {

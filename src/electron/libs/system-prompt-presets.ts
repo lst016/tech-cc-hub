@@ -155,6 +155,15 @@ export function buildBuiltinMcpCapabilityCatalogPromptAppend(): string {
   ].join("\n");
 }
 
+export function buildHumanInteractionPromptAppend(): string {
+  return [
+    "Interactive user-input rule: when continued execution truly depends on a user's choice, confirmation, missing information, or user action, you MUST call AskUserQuestion instead of ending the turn with an ordinary text question.",
+    "This rule is generic: use the same AskUserQuestion flow for required actions in any UI, browser, IDE, terminal, or external system. Do not merely say that you are waiting, and do not poll by producing repeated assistant turns.",
+    "Before asking, exhaust safe read-only discovery and include concise answer choices when practical while allowing a free-form answer when the user may need to correct an assumption or provide new information.",
+    "After AskUserQuestion is issued, remain suspended until the host returns the user's answer. If interactive input is unavailable or denied, report the blocker once and stop rather than retrying the question.",
+  ].join("\n");
+}
+
 export function buildClaudeCodeCompatFeaturePromptAppend(
   options?: ClaudeCodeCompatPromptAppendOptions,
 ): string {

@@ -45,6 +45,14 @@ export type SessionNotificationInput = {
   error?: string;
 };
 
+export type UserInputNotificationInput = {
+  sessionId: string;
+  toolUseId: string;
+  sessionTitle?: string;
+  workspacePath?: string;
+  summary?: string;
+};
+
 export type CronNotificationInput = {
   jobId: string;
   jobName?: string;
@@ -128,6 +136,25 @@ export function buildSessionDesktopNotification(
     target: { type: "session", sessionId: input.sessionId },
     title: buildNotificationTitle(isError ? "出错" : "完成", sessionLabel),
     urgency: isError ? "critical" : "normal",
+  };
+}
+
+export function buildUserInputDesktopNotification(input: UserInputNotificationInput): DesktopNotificationIntent {
+  const sessionTitle = normalizeLabel(input.sessionTitle, "当前任务");
+  const id = `user-input:${input.sessionId}:${input.toolUseId}`;
+  const body = buildNotificationBody([
+    normalizeSingleLine(input.summary),
+    formatLine("工作区", formatWorkspaceName(input.workspacePath)),
+    "点击回答并继续任务",
+  ], "点击回答并继续任务");
+
+  return {
+    body,
+    dedupeKey: id,
+    id,
+    target: { type: "session", sessionId: input.sessionId },
+    title: buildNotificationTitle("需要你的操作", sessionTitle),
+    urgency: "normal",
   };
 }
 

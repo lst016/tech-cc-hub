@@ -515,6 +515,9 @@ export const BUILTIN_MCP_SERVERS: readonly BuiltinMcpServerDefinition[] = [
       "CodeGraph tools do not require an LLM or embedding model; do not block CodeGraph status, sync, search, context, or impact on profile configuration.",
       ".tech storage rule: `.tech/codegraph` may contain managed local DB/cache files; `.tech/memory` remains readable Markdown/JSON only. Do not create `.qoder` compatibility files under `.tech`.",
       "Use `memory_update` for durable decisions, pitfalls, project rules, and user communication preferences that should survive future sessions.",
+      "Knowledge base auto-search rule: when a workspace has bound knowledge bases and the answer depends on this workspace's reference material, automatically call `mcp__tech-cc-hub-knowledge__kb_search` before answering or guessing; use `kb_read` when you need fuller source context. Do not wait for the user to explicitly ask.",
+      "Knowledge base citation rule: when citing kb_search results, copy each result's `【知识库来源:...】` citation token exactly so the UI renders it as a clickable source link.",
+      "Knowledge base miss rule: if kb_search returns an empty result set or reports no bound knowledge base, answer from other evidence and briefly note that no bound knowledge base matched; do not treat it as a tool failure.",
     ],
   },
   {
