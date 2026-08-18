@@ -56,6 +56,24 @@ const MAX_RECENT_LOCAL_BROWSER_TARGETS = 5;
 
 type LocalTargetStatus = "checking" | "online" | "offline" | "unknown";
 
+type BrowserWorkbenchViewport = {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+};
+
+function equalBrowserWorkbenchViewport(
+  left: BrowserWorkbenchViewport | null,
+  right: BrowserWorkbenchViewport,
+): boolean {
+  return left !== null
+    && left.x === right.x
+    && left.y === right.y
+    && left.width === right.width
+    && left.height === right.height;
+}
+
 function isProbeableBrowserTarget(value: string): boolean {
   try {
     const url = new URL(normalizeWorkbenchUrl(value) ?? value, window.location.href);
@@ -365,6 +383,7 @@ export function BrowserWorkbenchPage({
   const surfaceRef = useRef<HTMLDivElement | null>(null);
   const previewFrameRef = useRef<HTMLIFrameElement | null>(null);
   const hasOpenedRef = useRef(false);
+  const lastSyncedViewportRef = useRef<BrowserWorkbenchViewport | null>(null);
   const isEditingUrlRef = useRef(false);
   const internalUrlUpdateRef = useRef<string | null>(null);
   const pendingNavigationRef = useRef<PendingNavigation | null>(null);
@@ -447,22 +466,48 @@ export function BrowserWorkbenchPage({
 
   const syncBounds = useCallback(() => {
     if (!canUseBrowserView) return;
+    const syncViewport = (nextViewport: BrowserWorkbenchViewport) => {
+      if (equalBrowserWorkbenchViewport(lastSyncedViewportRef.current, nextViewport)) return;
+      lastSyncedViewportRef.current = nextViewport;
+      void window.electron.setBrowserWorkbenchBounds(nextViewport, browserWorkbenchSessionId ?? undefined);
+    };
     if (!browserActive) {
       hasOpenedRef.current = false;
-      void window.electron.setBrowserWorkbenchBounds({ x: 0, y: 0, width: 0, height: 0 }, browserWorkbenchSessionId ?? undefined);
+      syncViewport({ x: 0, y: 0, width: 0, height: 0 });
       return;
     }
     const element = surfaceRef.current;
     if (!element) return;
     const rect = element.getBoundingClientRect();
     if (!hasRenderableBrowserWorkbenchBounds(rect)) return;
-    void window.electron.setBrowserWorkbenchBounds({
-      x: rect.x,
-      y: rect.y,
-      width: rect.width,
-      height: rect.height,
-    }, browserWorkbenchSessionId ?? undefined);
+    syncViewport({
+      x: Math.round(rect.x),
+      y: Math.round(rect.y),
+      width: Math.round(rect.width),
+      height: Math.round(rect.height),
+    });
   }, [browserActive, browserWorkbenchSessionId, canUseBrowserView]);
+
+  useEffect(() => {
+    if (!hasBrowserRuntime || isPreviewRuntime) return;
+    const handleBackendDemoOpen = (event: Event) => {
+      const detail = (event as CustomEvent<{ sessionId?: unknown }>).detail;
+      if (detail?.sessionId !== browserWorkbenchSessionId) return;
+      // The Demo surface is attached after it emits its rendered event. Force
+      // a second bounds/state synchronization so a previously open browser
+      // tab cannot keep its stale (or 1×1) view and URL on screen.
+      lastSyncedViewportRef.current = null;
+      syncBounds();
+      void window.electron.getBrowserWorkbenchState(browserWorkbenchSessionId ?? undefined)
+        .then((nextState) => {
+          setState(nextState);
+          setUrl(nextState.url);
+        })
+        .catch(() => undefined);
+    };
+    window.addEventListener("techcc-backend-demo-open", handleBackendDemoOpen);
+    return () => window.removeEventListener("techcc-backend-demo-open", handleBackendDemoOpen);
+  }, [browserWorkbenchSessionId, hasBrowserRuntime, isPreviewRuntime, syncBounds]);
 
   useEffect(() => {
     const ownedSessionId = sessionId;

@@ -2,6 +2,7 @@ import { useCallback, useRef, useState } from "react";
 import {
   Database,
   Eye,
+  FileText,
   LoaderCircle,
   MonitorPlay,
   RotateCcw,
@@ -127,18 +128,42 @@ const createDemoControlSessionId = (requestId: string): string => {
   return `demo:${instanceId}`.slice(0, 160);
 };
 
+export function buildBackendDemoRequirementsDocumentPrompt(pageSpec: BackendPageSpec): string {
+  return [
+    "请使用当前已连接的飞书文档能力，创建一篇飞书云文档，不要调用本地 lark-cli，也不要生成本地文件。",
+    `文档标题：${pageSpec.title} - 后台需求文档。`,
+    "这是一份用于交付真实生产功能的需求文档，不是预览说明或原型说明。",
+    "文档必须清晰写明：功能范围、涉及的数据表与关联、列表展示字段、查询条件（仅已启用的字段）、每个条件的控件类型和精确/模糊/范围匹配方式、操作按钮、数据持久化规则及验收标准。",
+    "PageSpec 中 safety.dataAccess=read-only、safety.mutationMode=local-only、action.execution=local-only 等标记只用于保护当前预览沙箱，绝不能写入文档成为生产功能限制，也不要出现“只读预览”“local-only”“不写数据库”等表述。",
+    "根据 PageSpec 中实际存在的操作生成真实业务语义：新增必须通过项目现有业务接口和事务写入对应业务数据，刷新页面后可查询到；编辑必须持久化更新并在刷新后保留；删除必须按项目既有软删/硬删规范执行确认和事务处理；导出必须基于当前符合查询条件的真实业务数据由服务端生成。未出现的操作不要臆造。",
+    "查询和列表在生产环境应按项目既有数据权限读取真实业务数据；校验、错误提示、权限控制、审计要求均复用项目既有规范。对于 PageSpec 未提供的接口、枚举值、删除策略或权限细节，明确标为“需沿用项目现有规范确认”，不要虚构。",
+    "若字段的 valueMappingEnabled=true 且 valueMappings 已配置，文档必须逐项列出 Key 与 Value，并明确：列表/详情展示 Value 而不是裸 Key；该字段被启用为查询条件时使用下拉框展示 Value、精确匹配并向后端传递对应 Key；新增和编辑同样展示 Value 并提交对应 Key。未开启解析或未提供映射时，不要猜测或编造状态含义。",
+    "不要把 PageSpec 的技术元数据或预览运行参数写入需求文档，也不要把它们设为固定实现约束，包括实体 ID、repositoryId、folderId、默认/可选分页大小、单次查询最大返回条数（例如 safety.maxRowsPerQuery）及类似内部配置。分页、查询上限和项目目录结构均由后续开发按当前项目既有结构与规范确定。",
+    "验收标准须覆盖：仅展示已配置的筛选字段及其匹配规则；查询结果与条件一致；每个已配置的新增、编辑、删除操作完成后数据持久化且刷新后仍可验证；失败时有明确提示。",
+    "单独增加“预览与生产实现边界”章节：预览只用于验证页面字段和交互，最终开发必须实现本文描述的真实读写与持久化行为。",
+    "以下是已经实际渲染成功的 PageSpec；它是字段、筛选项和已启用操作的唯一事实来源，不要臆造接口、枚举选项或字段：",
+    "<techcc_rendered_page_spec>",
+    JSON.stringify(pageSpec, null, 2),
+    "</techcc_rendered_page_spec>",
+    "创建成功后仅返回飞书文档链接。",
+  ].join("\n");
+}
+
 export function BackendDemoCard({
   requestId,
   pageSpec,
   techCcSessionId,
+  onGenerateRequirementsDocument,
 }: {
   requestId: string;
   pageSpec: BackendPageSpec;
   techCcSessionId: string;
+  onGenerateRequirementsDocument: (prompt: string) => void;
 }) {
   const [status, setStatus] = useState<DemoStatus>("idle");
   const [error, setError] = useState<string | null>(null);
   const [skillRequired, setSkillRequired] = useState(false);
+  const [documentRequested, setDocumentRequested] = useState(false);
   const openAttemptRef = useRef(0);
   const [controlSessionId] = useState(() => createDemoControlSessionId(requestId));
   const sourceCount = pageSpec.dataset.sources.length;
@@ -156,6 +181,7 @@ export function BackendDemoCard({
     setStatus("opening");
     setError(null);
     setSkillRequired(false);
+    setDocumentRequested(false);
     try {
       await invokeDemoControl("backend-demo-control:open", {
         techCcSessionId,
@@ -173,6 +199,11 @@ export function BackendDemoCard({
       }
       setStatus("open");
       setSkillRequired(false);
+      // BrowserWorkbenchPage uses this to sync the newly attached Demo view
+      // to the visible browser area and refresh its URL from the real runtime.
+      window.dispatchEvent(new CustomEvent("techcc-backend-demo-open", {
+        detail: { sessionId: techCcSessionId },
+      }));
     } catch (openError) {
       if (openAttemptRef.current !== attempt) return;
       setStatus("error");
@@ -208,10 +239,17 @@ export function BackendDemoCard({
       setStatus("idle");
       setError(null);
       setSkillRequired(false);
+      setDocumentRequested(false);
     } catch (closeError) {
       setError(toErrorMessage(closeError));
     }
   }, [controlSessionId, techCcSessionId]);
+
+  const generateRequirementsDocument = useCallback(() => {
+    if (status !== "open") return;
+    onGenerateRequirementsDocument(buildBackendDemoRequirementsDocumentPrompt(pageSpec));
+    setDocumentRequested(true);
+  }, [onGenerateRequirementsDocument, pageSpec, status]);
 
   return (
     <section
@@ -276,6 +314,17 @@ export function BackendDemoCard({
           <span className="inline-flex items-center gap-1.5 font-medium text-emerald-700">
             <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />预览已渲染
           </span>
+        )}
+        {status === "open" && (
+          <button
+            type="button"
+            disabled={documentRequested}
+            className="ml-auto inline-flex h-7 items-center gap-1.5 rounded-md border border-blue-200 bg-white px-2.5 text-[11px] font-semibold text-blue-700 transition hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-60"
+            onClick={generateRequirementsDocument}
+          >
+            <FileText className="h-3.5 w-3.5" />
+            {documentRequested ? "已交给 Agent 生成" : "生成飞书需求文档"}
+          </button>
         )}
       </div>
 

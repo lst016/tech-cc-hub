@@ -247,6 +247,45 @@ test("host builds a schema-valid initial PageSpec from confirmed dataset and run
   assert.deepEqual(template.actions.map((action) => action.kind), ["query", "reset", "view", "create", "edit", "delete"]);
 });
 
+test("configuration templates expose every confirmed operation to the runtime", async () => {
+  const dataset = backendDatasetSchema.parse({
+    schemaVersion: 2,
+    id: "dataset-configuration-template",
+    name: "用户管理",
+    projectId: "woo-ligu",
+    projectName: "Ligu",
+    primarySourceId: "source-1",
+    sources: validPageSpec().dataset.sources,
+    relations: [],
+    page: {
+      type: "crud",
+      name: "用户管理",
+      operations: { detail: true, create: true, update: true, remove: true, export: true },
+    },
+    updatedAt: "2026-07-25T10:00:00.000Z",
+  });
+  const manifest = runtimeManifestSchema.parse({
+    ...validManifest(),
+    capabilities: {
+      ...validManifest().capabilities,
+      components: ["configuration-template"],
+    },
+  });
+
+  const template = await createBackendPageSpecTemplate(dataset, manifest);
+
+  assert.deepEqual(template.components[0]?.props, {
+    showView: true,
+    showCreate: true,
+    showEdit: true,
+    showDelete: true,
+    showExport: true,
+  });
+  assert.deepEqual(template.actions.map((action) => action.kind), [
+    "query", "reset", "view", "create", "edit", "delete", "export",
+  ]);
+});
+
 test("host builds a schema-valid protocol-only template when runtime Manifest is unavailable", async () => {
   const dataset = backendDatasetSchema.parse({
     schemaVersion: 2,

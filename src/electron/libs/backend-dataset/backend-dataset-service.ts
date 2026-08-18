@@ -3,6 +3,7 @@ import { join } from "node:path";
 
 import {
   backendDatasetSchema,
+  DEFAULT_DATASET_FIELD_SEARCH,
   datasetFieldSchema,
   type BackendDataset,
   type BackendDatasetField,
@@ -13,10 +14,16 @@ import { WooMetadataClient, type WooMetadataClientPort } from "../mcp-tools/woo/
 import { DEFAULT_WOO_AUTH_CONFIG } from "../woo/woo-auth-manager.js";
 import { BackendDatasetStore } from "./backend-dataset-store.js";
 
-export const DEFAULT_BACKEND_DATASET_PROJECT = Object.freeze({
-  id: DEFAULT_WOO_AUTH_CONFIG.metadataProjectId,
-  name: "Ligu",
-});
+export const DEFAULT_BACKEND_DATASET_PROJECTS = Object.freeze([
+  {
+    id: DEFAULT_WOO_AUTH_CONFIG.metadataProjectId,
+    name: "Ligu",
+  },
+  {
+    id: "7bc3b6d7bab847c79e06d440326e055e",
+    name: "BossDomino",
+  },
+]);
 
 type EntityFieldInput = {
   key: string;
@@ -26,6 +33,9 @@ type EntityFieldInput = {
   filterable?: boolean;
   sortable?: boolean;
   required?: boolean;
+  valueMappingEnabled?: boolean;
+  valueMappings?: BackendDatasetField["valueMappings"];
+  search?: BackendDatasetField["search"];
 };
 
 type SaveDatasetInput = {
@@ -87,6 +97,16 @@ function supportsFilter(dataType: string): boolean {
   return !/(?:blob|binary|image|json|text|clob)/i.test(dataType);
 }
 
+function defaultFieldSearch(dataType: string): BackendDatasetField["search"] {
+  if (/(?:date|time)/i.test(dataType)) return { match: "range", control: "date-range" };
+  if (/(?:int|decimal|numeric|number|float|double)/i.test(dataType)) {
+    return { match: "exact", control: "input" };
+  }
+  if (/(?:bool|bit)/i.test(dataType)) return { match: "exact", control: "select" };
+  if (/(?:char|string|text|varchar)/i.test(dataType)) return { match: "fuzzy", control: "input" };
+  return DEFAULT_DATASET_FIELD_SEARCH;
+}
+
 export function normalizeWooEntityFields(detail: Record<string, unknown>): BackendDatasetField[] {
   return findFieldArray(detail).flatMap((value) => {
     const field = asRecord(value);
@@ -101,9 +121,13 @@ export function normalizeWooEntityFields(detail: Record<string, unknown>): Backe
       label: firstString(field, ["displayComment", "fieldComment", "columnComment", "comment", "label"]) ?? key,
       dataType,
       visible: true,
-      filterable: supportsFilter(dataType),
+      // Searching is a product decision, not a schema capability. Keep every
+      // newly loaded field out of the query area until the user explicitly
+      // selects it in the configurator.
+      filterable: false,
       sortable: supportsFilter(dataType),
       required: primary || nullable === false,
+      search: defaultFieldSearch(dataType),
     })];
   });
 }
@@ -123,13 +147,10 @@ export class BackendDatasetService {
 
   async overview(): Promise<BackendDatasetOverview> {
     const overview = await this.#store.overview();
-    if (!overview.projects.some((project) => project.id === DEFAULT_BACKEND_DATASET_PROJECT.id)) {
-      overview.projects.unshift({
-        id: DEFAULT_BACKEND_DATASET_PROJECT.id,
-        name: DEFAULT_BACKEND_DATASET_PROJECT.name,
-        source: "default",
-      });
-    }
+    const configuredProjectIds = new Set(overview.projects.map((project) => project.id));
+    overview.projects.unshift(...DEFAULT_BACKEND_DATASET_PROJECTS
+      .filter((project) => !configuredProjectIds.has(project.id))
+      .map((project) => ({ ...project, source: "default" as const })));
     return overview;
   }
 
@@ -164,6 +185,9 @@ export class BackendDatasetService {
           filterable: field.filterable === true,
           sortable: field.sortable === true,
           required: field.required === true,
+          valueMappingEnabled: field.valueMappingEnabled === true,
+          valueMappings: field.valueMappings ?? [],
+          search: field.search ?? defaultFieldSearch(field.dataType || "unknown"),
         })),
       })),
       relations: input.relations,
@@ -173,4 +197,5 @@ export class BackendDatasetService {
     await this.#store.saveDataset(dataset);
     return dataset;
   }
+
 }

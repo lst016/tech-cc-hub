@@ -54,7 +54,10 @@ export function ImageGenerationPluginMenu({
           setPluginCommands(catalog.records.flatMap((record) => (
             record.enabled === false
               ? []
-              : record.manifest.contributions.commands.map((command) => ({
+              : record.manifest.contributions.commands
+                // 暂时仅隐藏入口；插件命令与后续工作流仍保留。
+                .filter((command) => command.title !== "配置后台数据集")
+                .map((command) => ({
                   pluginId: record.manifest.id,
                   commandId: command.id,
                   title: command.title,

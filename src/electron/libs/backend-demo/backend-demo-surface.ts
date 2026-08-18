@@ -39,7 +39,9 @@ const bootstrapInputSchema = z.object({
 
 const browserAuthenticationSchema = z.object({
   mode: z.literal("woo-sso-ticket"),
-  exchangePath: z.string().regex(/^\/api\/[A-Za-z0-9/_-]+$/).max(300),
+  // Local Java applications are commonly deployed under a context path, such
+  // as /tha_dummy_manage_war_exploded/api/wooLogin.
+  exchangePath: z.string().regex(/^\/(?!\/)[A-Za-z0-9/_-]+$/).max(300),
   ticket: z.string().trim().min(1).max(4_096),
 }).strict();
 
@@ -103,6 +105,7 @@ export function buildBackendDemoWebPreferences(
 
 export type BackendDemoSurfaceViewLike = {
   webContents: WebContents;
+  getBounds?: () => Rectangle;
   setBounds: (bounds: Rectangle) => void;
 };
 
@@ -348,14 +351,20 @@ const rootHashedBundlePattern = /^\/[^/]+\.[a-f0-9]{8,}\.(?:css|js)$/i;
 function isAllowedStaticRequest(
   details: OnBeforeRequestListenerDetails,
   requestUrl: URL,
+  demoUrl: URL,
 ): boolean {
   const resourceType = details.resourceType as keyof typeof staticResourceExtensions;
   const extensions = staticResourceExtensions[resourceType];
   if (!extensions) return false;
   const pathname = requestUrl.pathname.toLowerCase();
-  const hasAllowedPath = staticPathPrefixPattern.test(pathname)
-    || pathname === "/favicon.ico"
-    || rootHashedBundlePattern.test(pathname);
+  const demoDirectory = demoUrl.pathname.slice(0, demoUrl.pathname.lastIndexOf("/") + 1)
+    .toLowerCase();
+  const appRelativePath = demoDirectory !== "/" && pathname.startsWith(demoDirectory)
+    ? `/${pathname.slice(demoDirectory.length)}`
+    : pathname;
+  const hasAllowedPath = staticPathPrefixPattern.test(appRelativePath)
+    || appRelativePath === "/favicon.ico"
+    || rootHashedBundlePattern.test(appRelativePath);
   return hasAllowedPath && extensions.some((extension) => pathname.endsWith(extension));
 }
 
@@ -397,7 +406,7 @@ function installBackendDemoGuard(input: {
       && requestUrl.search === demoUrl.search;
     const isStaticRead = sameOrigin
       && isRead
-      && isAllowedStaticRequest(details, requestUrl);
+      && isAllowedStaticRequest(details, requestUrl, demoUrl);
     const isBootstrapRead = sameOrigin
       && method === "GET"
       && details.resourceType === "xhr"
@@ -757,10 +766,22 @@ export class BackendDemoSurfaceHost {
   setBounds(nextBounds: Rectangle): boolean {
     const bounds = normalizeBounds(nextBounds);
     if (!bounds || !this.#active) return false;
-    if (this.#active.attached) {
-      this.#options.attachView(this.#active.view);
+    const active = this.#active;
+    const currentBounds = active.view.getBounds?.();
+    if (
+      active.attached
+      && currentBounds
+      && currentBounds.x === bounds.x
+      && currentBounds.y === bounds.y
+      && currentBounds.width === bounds.width
+      && currentBounds.height === bounds.height
+    ) {
+      return false;
     }
-    this.#active.view.setBounds(bounds);
+    if (active.attached) {
+      this.#options.attachView(active.view);
+    }
+    active.view.setBounds(bounds);
     return true;
   }
 

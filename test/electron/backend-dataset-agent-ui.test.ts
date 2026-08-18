@@ -177,6 +177,7 @@ test("composer plus menu starts the backend workflow in the current chat", async
   const pluginWorkflowSource = await readFile("plugins/backend-dataset/src/workflow.ts", "utf8");
 
   assert.match(pluginMenuSource, /manifest\.contributions\.commands/);
+  assert.match(pluginMenuSource, /command\.title !== "配置后台数据集"/);
   assert.match(pluginMenuSource, /onExecutePluginCommand/);
   assert.match(pluginMenuSource, /PLUGIN_ENABLEMENT_CHANGED_EVENT/);
   assert.doesNotMatch(pluginMenuSource, /techcc-backend-dataset|backendDatasetEnabled|onStartBackendDataset/);

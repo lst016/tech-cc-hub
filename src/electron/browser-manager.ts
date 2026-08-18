@@ -865,7 +865,16 @@ export class BrowserWorkbenchManager {
   }
 
   setBounds(bounds: BrowserWorkbenchBounds): BrowserWorkbenchState {
-    this.bounds = sanitizeBrowserWorkbenchBounds(bounds);
+    const nextBounds = sanitizeBrowserWorkbenchBounds(bounds);
+    if (
+      this.bounds.x === nextBounds.x
+      && this.bounds.y === nextBounds.y
+      && this.bounds.width === nextBounds.width
+      && this.bounds.height === nextBounds.height
+    ) {
+      return this.getState();
+    }
+    this.bounds = nextBounds;
     if (this.view) {
       if (shouldDetachBrowserWorkbenchForBounds(this.bounds)) {
         this.detachView();

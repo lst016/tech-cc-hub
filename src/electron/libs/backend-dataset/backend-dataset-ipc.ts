@@ -15,6 +15,15 @@ const fieldSchema = z.object({
   filterable: z.boolean().optional(),
   sortable: z.boolean().optional(),
   required: z.boolean().optional(),
+  valueMappingEnabled: z.boolean().optional(),
+  valueMappings: z.array(z.object({
+    key: z.string().trim().min(1).max(160),
+    value: z.string().trim().min(1).max(160),
+  }).strict()).max(100).optional(),
+  search: z.object({
+    match: z.enum(["exact", "fuzzy", "range"]),
+    control: z.enum(["input", "select", "date-range", "number-range"]),
+  }).strict().optional(),
 }).strict();
 const pageSchema = z.object({
   type: z.enum(["crud", "custom"]),
@@ -58,6 +67,7 @@ const saveDatasetSchema = z.object({
   page: pageSchema.optional(),
 }).strict();
 
+
 export function registerBackendDatasetIpcHandlers(userDataPath: string): BackendDatasetService {
   const service = new BackendDatasetService({ userDataPath });
 
@@ -77,6 +87,5 @@ export function registerBackendDatasetIpcHandlers(userDataPath: string): Backend
   ipcMainHandle("backend-dataset:save", async (_event: IpcMainInvokeEvent, input: unknown) => (
     await service.saveDataset(saveDatasetSchema.parse(input))
   ));
-
   return service;
 }

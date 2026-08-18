@@ -1887,6 +1887,7 @@ const AssistantTextCard = ({
                   requestId={backendDemoDirective.requestId}
                   pageSpec={backendDemoDirective.pageSpec}
                   techCcSessionId={activeSessionId ?? ""}
+                  onGenerateRequirementsDocument={submitPromptToAgent}
                 />
               ) : backendDemoDirective ? (
                 <div data-techcc-backend-demo-invalid className="rounded-[16px] border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">

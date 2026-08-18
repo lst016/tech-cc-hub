@@ -83,6 +83,8 @@ test("dataset contract keeps multiple sources and optional relations without an 
         filterable: true,
         sortable: true,
         required: true,
+        valueMappingEnabled: true,
+        valueMappings: [{ key: "1", value: "状态A" }, { key: "2", value: "状态B" }],
       }],
     }, {
       id: "source-2",
@@ -126,6 +128,8 @@ test("dataset contract keeps multiple sources and optional relations without an 
   assert.equal(dataset.relations[0]?.joinType, "left");
   assert.equal(dataset.page?.type, "crud");
   assert.equal(dataset.page?.operations.remove, false);
+  assert.deepEqual(dataset.sources[0]?.fields[0]?.search, { match: "exact", control: "input" });
+  assert.deepEqual(dataset.sources[0]?.fields[0]?.valueMappings, [{ key: "1", value: "状态A" }, { key: "2", value: "状态B" }]);
   assert.equal("testBaseUrl" in dataset, false);
 
   assert.throws(() => backendDatasetSchema.parse({

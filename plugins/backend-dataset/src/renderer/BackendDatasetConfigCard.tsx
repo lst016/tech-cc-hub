@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   Check,
@@ -61,6 +61,26 @@ type SourceDraft = {
   entityOptionsKey: string;
   detailKey: string;
 };
+
+const SEARCH_PRESENTATIONS = [
+  { value: "fuzzy:input", label: "输入框 · 模糊搜索（包含）" },
+  { value: "exact:input", label: "输入框 · 精确搜索（=）" },
+  { value: "exact:select", label: "下拉框 · 精确搜索（=）" },
+  { value: "range:date-range", label: "日期范围 · 范围搜索" },
+  { value: "range:number-range", label: "数值范围 · 范围搜索" },
+] as const;
+
+function searchPresentationValue(field: BackendDatasetField): string {
+  return `${field.search.match}:${field.search.control}`;
+}
+
+function parseSearchPresentation(value: string): BackendDatasetField["search"] {
+  const [match, control] = value.split(":");
+  if (match === "fuzzy" && control === "input") return { match, control };
+  if (match === "exact" && (control === "input" || control === "select")) return { match, control };
+  if (match === "range" && (control === "date-range" || control === "number-range")) return { match, control };
+  return { match: "exact", control: "input" };
+}
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -505,6 +525,9 @@ export function BackendDatasetConfigCard({
         setActiveSourceId(firstSource.id);
         setPrimarySourceId(firstSource.id);
         setRelations([]);
+        if (items.length === 0) {
+          setError("当前 Woo 项目未返回可用的数据仓库。请在 Woo 为该项目配置元数据仓库及访问权限。");
+        }
       })
       .catch((reason: unknown) => !disposed && setError(errorMessage(reason)))
       .finally(() => !disposed && setBusy(null));
@@ -637,9 +660,29 @@ export function BackendDatasetConfigCard({
 
   const updateField = (index: number, patch: Partial<BackendDatasetField>) => {
     if (!activeSource) return;
-    patchSource(activeSource.id, {
-      fields: activeSource.fields.map((field, fieldIndex) => fieldIndex === index ? { ...field, ...patch } : field),
+    updateSourceField(activeSource.id, activeSource.fields[index]?.key ?? "", patch);
+  };
+
+  const updateFieldValueMapping = (
+    fieldIndex: number,
+    mappingIndex: number,
+    patch: Partial<BackendDatasetField["valueMappings"][number]>,
+  ) => {
+    if (!activeSource) return;
+    const field = activeSource.fields[fieldIndex];
+    if (!field) return;
+    updateField(fieldIndex, {
+      valueMappings: field.valueMappings.map((mapping, index) => (
+        index === mappingIndex ? { ...mapping, ...patch } : mapping
+      )),
     });
+  };
+
+  const updateSourceField = (sourceId: string, fieldKey: string, patch: Partial<BackendDatasetField>) => {
+    setSources((current) => current.map((source) => source.id !== sourceId ? source : {
+      ...source,
+      fields: source.fields.map((field) => field.key === fieldKey ? { ...field, ...patch } : field),
+    }));
   };
 
   const addSource = () => {
@@ -722,35 +765,61 @@ export function BackendDatasetConfigCard({
     setStep("page");
   };
 
-  const confirm = async () => {
+  const saveCurrentDataset = async (): Promise<BackendDataset> => {
     if (!selectedProject || !canConfirm) {
-      setError("请至少完成一张数据表及字段配置。");
+      throw new Error("请至少完成一张数据表及字段配置。");
+    }
+    const primary = sources.find((source) => source.id === primarySourceId) ?? sources[0]!;
+    for (const source of sources) {
+      for (const field of source.fields) {
+        if (!field.valueMappingEnabled) continue;
+        if (field.valueMappings.length === 0) {
+          throw new Error(`字段“${field.label}”已开启解析，请至少添加一条 Key / Value 映射。`);
+        }
+        const keys = new Set<string>();
+        for (const mapping of field.valueMappings) {
+          if (!mapping.key.trim() || !mapping.value.trim()) {
+            throw new Error(`字段“${field.label}”的解析 Key 和 Value 都必须填写。`);
+          }
+          if (keys.has(mapping.key.trim())) {
+            throw new Error(`字段“${field.label}”的解析 Key 不能重复：${mapping.key.trim()}。`);
+          }
+          keys.add(mapping.key.trim());
+        }
+      }
+    }
+    const dataset = await invokeBackendDatasetPlugin<BackendDataset>("backend-dataset:save", {
+      name: sources.length === 1 ? primary.entityName : `${primary.entityName} 等 ${sources.length} 张表`,
+      projectId,
+      projectName: selectedProject.name,
+      primarySourceId,
+      sources: sources.map((source) => ({
+        id: source.id,
+        alias: source.alias,
+        repositoryId: source.repositoryId,
+        repositoryKey: source.repositoryKey,
+        folderId: source.folderId,
+        folderKey: source.folderKey,
+        entityId: source.entityId,
+        entityName: source.entityName,
+        entityKind: source.entityKind,
+        fields: source.fields,
+      })),
+      relations,
+      page,
+    });
+    return dataset;
+  };
+
+  const confirm = async () => {
+    if (!canConfirmPage) {
+      setError("请先填写页面名称并完成页面配置。");
       return;
     }
     setBusy("save");
     setError(null);
     try {
-      const primarySource = sources.find((source) => source.id === primarySourceId) ?? sources[0]!;
-      const dataset = await invokeBackendDatasetPlugin<BackendDataset>("backend-dataset:save", {
-        name: sources.length === 1 ? primarySource.entityName : `${primarySource.entityName} 等 ${sources.length} 张表`,
-        projectId,
-        projectName: selectedProject.name,
-        primarySourceId,
-        sources: sources.map((source) => ({
-          id: source.id,
-          alias: source.alias,
-          repositoryId: source.repositoryId,
-          repositoryKey: source.repositoryKey,
-          folderId: source.folderId,
-          folderKey: source.folderKey,
-          entityId: source.entityId,
-          entityName: source.entityName,
-          entityKind: source.entityKind,
-          fields: source.fields,
-        })),
-        relations,
-        page,
-      });
+      const dataset = await saveCurrentDataset();
       await submitConfirmedDataset(dataset, launch.requestId);
       setConfirmed(dataset);
     } catch (reason) {
@@ -883,25 +952,60 @@ export function BackendDatasetConfigCard({
 
           <div className="max-h-[280px] overflow-auto px-4 py-3">
             <div className="mb-2 flex items-center justify-between">
-              <span className="text-xs font-semibold text-[#30363d]">当前表字段</span>
+              <div>
+                <span className="text-xs font-semibold text-[#30363d]">当前表字段</span>
+                <p className="mt-0.5 text-[11px] text-[#818995]">只勾选需要出现在页面查询区的字段；状态/枚举字段可勾选“解析”，再维护 Key / Value 映射。</p>
+              </div>
               <span className="text-[11px] text-[#818995]">{activeSource.fields.length} 个字段</span>
             </div>
             <div className="overflow-hidden rounded-lg border border-[#dfe3e8]">
               <table className="w-full table-fixed text-left text-xs">
                 <thead className="bg-[#f7f8fa] text-[11px] font-semibold text-[#59616b]">
-                  <tr><th className="w-[36%] px-3 py-2">字段</th><th className="w-[24%] px-3 py-2">类型</th><th className="px-2 py-2 text-center">显示</th><th className="px-2 py-2 text-center">筛选</th><th className="px-2 py-2 text-center">排序</th></tr>
+                  <tr><th className="w-[34%] px-3 py-2">字段</th><th className="w-[20%] px-3 py-2">类型</th><th className="px-2 py-2 text-center">显示</th><th className="px-2 py-2 text-center">搜索</th><th className="px-2 py-2 text-center">排序</th><th className="px-2 py-2 text-center">解析</th></tr>
                 </thead>
                 <tbody className="divide-y divide-[#edf0f2] text-[#343a42]">
                   {activeSource.fields.map((field, index) => (
-                    <tr key={field.key} className="hover:bg-[#fafbfc]">
+                    <Fragment key={field.key}>
+                    <tr className="hover:bg-[#fafbfc]">
                       <td className="truncate px-3 py-2" title={field.label}>{field.label}<span className="ml-1.5 text-[10px] text-[#9097a0]">{field.key}</span></td>
                       <td className="truncate px-3 py-2 font-mono text-[11px] text-[#66707b]">{field.dataType}</td>
                       <td className="px-2 py-2 text-center"><FieldToggle label={`${activeSource.alias}.${field.key} 显示`} checked={field.visible} onChange={(visible) => updateField(index, { visible })} /></td>
-                      <td className="px-2 py-2 text-center"><FieldToggle label={`${activeSource.alias}.${field.key} 筛选`} checked={field.filterable} onChange={(filterable) => updateField(index, { filterable })} /></td>
+                      <td className="px-2 py-2 text-center"><FieldToggle label={`${activeSource.alias}.${field.key} 作为搜索条件`} checked={field.filterable} onChange={(filterable) => updateField(index, {
+                        filterable,
+                        search: filterable && field.valueMappingEnabled ? { match: "exact", control: "select" } : field.search,
+                      })} /></td>
                       <td className="px-2 py-2 text-center"><FieldToggle label={`${activeSource.alias}.${field.key} 排序`} checked={field.sortable} onChange={(sortable) => updateField(index, { sortable })} /></td>
+                      <td className="px-2 py-2 text-center"><FieldToggle label={`${activeSource.alias}.${field.key} 解析`} checked={field.valueMappingEnabled} onChange={(valueMappingEnabled) => updateField(index, {
+                        valueMappingEnabled,
+                        valueMappings: valueMappingEnabled ? field.valueMappings : [],
+                        search: valueMappingEnabled && field.filterable ? { match: "exact", control: "select" } : field.search,
+                      })} /></td>
                     </tr>
+                    {field.valueMappingEnabled && <tr className="bg-[#fafbfc]">
+                      <td colSpan={6} className="px-3 pb-3 pt-2">
+                        <div className="rounded-md border border-[#d9dde3] bg-white p-2.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[11px] font-semibold text-[#59616b]">解析映射（列表显示 Value；搜索下拉展示 Value、提交 Key）</span>
+                            <button type="button" onClick={() => updateField(index, { valueMappings: [...field.valueMappings, { key: "", value: "" }] })} className="inline-flex h-7 items-center gap-1 rounded-md border border-[#cfd5dc] px-2 text-[11px] font-semibold text-[#39414b] hover:bg-[#f5f7f9]"><Plus className="h-3.5 w-3.5" />新增</button>
+                          </div>
+                          <div className="mt-2 space-y-2">
+                            {field.valueMappings.map((mapping, mappingIndex) => <div key={`${mappingIndex}:${mapping.key}`} className="items-center" style={{
+                              display: "grid",
+                              gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr) 28px",
+                              gap: "0.5rem",
+                            }}>
+                              <input aria-label={`${field.label} 解析 Key ${mappingIndex + 1}`} value={mapping.key} onChange={(event) => updateFieldValueMapping(index, mappingIndex, { key: event.target.value })} placeholder="Key，例如 1" className="h-8 rounded-md border border-[#cfd5dc] px-2 text-[11px] outline-none focus:border-[#6b7ff5]" />
+                              <input aria-label={`${field.label} 解析 Value ${mappingIndex + 1}`} value={mapping.value} onChange={(event) => updateFieldValueMapping(index, mappingIndex, { value: event.target.value })} placeholder="Value，例如 状态A" className="h-8 rounded-md border border-[#cfd5dc] px-2 text-[11px] outline-none focus:border-[#6b7ff5]" />
+                              <button type="button" aria-label={`删除 ${field.label} 解析映射 ${mappingIndex + 1}`} onClick={() => updateField(index, { valueMappings: field.valueMappings.filter((_, itemIndex) => itemIndex !== mappingIndex) })} className="grid h-7 w-7 place-items-center rounded-md text-[#8a929c] hover:bg-red-50 hover:text-red-600"><Trash2 className="h-3.5 w-3.5" /></button>
+                            </div>)}
+                            {field.valueMappings.length === 0 && <p className="text-[11px] text-[#818995]">点击“新增”添加 Key / Value，例如 Key：1，Value：状态A。</p>}
+                          </div>
+                        </div>
+                      </td>
+                    </tr>}
+                  </Fragment>
                   ))}
-                  {activeSource.fields.length === 0 && <tr><td colSpan={5} className="px-3 py-8 text-center text-xs text-[#8a929c]">选择表或视图后显示字段</td></tr>}
+                  {activeSource.fields.length === 0 && <tr><td colSpan={6} className="px-3 py-8 text-center text-xs text-[#8a929c]">选择表或视图后显示字段</td></tr>}
                 </tbody>
               </table>
             </div>
@@ -1003,6 +1107,21 @@ export function BackendDatasetConfigCard({
               {([ ["detail", "详情"], ["create", "新增"], ["update", "编辑"], ["remove", "删除"], ["export", "导出"] ] as const).map(([key, label]) => <label key={key} className="inline-flex items-center gap-1.5 text-xs text-ink-700"><input type="checkbox" checked={page.operations[key]} onChange={(event) => setPage((current) => ({ ...current, operations: { ...current.operations, [key]: event.target.checked } }))} className="h-3.5 w-3.5 accent-accent" />{label}</label>)}
             </div>
           </fieldset> : null}
+          <fieldset className="mt-4 border-t border-ink-900/8 pt-4">
+            <legend className="text-[11px] font-semibold text-ink-600">查询条件配置</legend>
+            <p className="mt-1 text-[11px] leading-5 text-muted">这里决定预览中的搜索条件；预览成功后可按最终页面生成需求文档。</p>
+            <div className="mt-2 space-y-2">
+              {pageFields.filter((field) => field.filterable).map((field) => (
+                <label key={field.key} className="grid items-center gap-2 rounded-lg border border-ink-900/8 bg-surface-secondary/40 px-2.5 py-2 sm:grid-cols-[minmax(0,1fr)_220px]">
+                  <span className="min-w-0 text-xs text-ink-800"><span className="font-medium">{field.label}</span><span className="ml-1.5 font-mono text-[10px] text-muted">{field.key} · {field.dataType}</span></span>
+                  <select value={searchPresentationValue(field)} onChange={(event) => primarySource && updateSourceField(primarySource.id, field.key, { search: parseSearchPresentation(event.target.value) })} className="h-8 w-full rounded-md border border-black/10 bg-white px-2 text-[11px] text-ink-800 outline-none focus:border-accent">
+                    {SEARCH_PRESENTATIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                  </select>
+                </label>
+              ))}
+              {pageFields.filter((field) => field.filterable).length === 0 && <p className="rounded-lg bg-surface-secondary px-3 py-2 text-xs text-muted">主表暂未勾选搜索字段。请返回“数据集”步骤，在字段表中勾选需要作为搜索条件的字段。</p>}
+            </div>
+          </fieldset>
         </div>
       </div>}
 

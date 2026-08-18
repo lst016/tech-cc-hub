@@ -21,6 +21,13 @@ test("backend dataset package activates through PluginHost and forwards only its
   try {
     await manager.start((manifest) => manifest.id === "techcc-backend-dataset");
     assert.deepEqual(host.snapshot(), [{ pluginId: "techcc-backend-dataset", status: "loaded" }]);
+    const workflow = await host.invoke("techcc-backend-dataset", "command:backend-dataset.configure", undefined);
+    assert.equal(workflow.ok, true);
+    if (workflow.ok) {
+      const launch = (workflow.value as { launch?: Record<string, unknown> }).launch;
+      assert.equal(launch?.ui, "techcc-dataset-config");
+      assert.match(String(launch?.requestId), /^[0-9a-f-]{36}$/);
+    }
     assert.deepEqual(await host.invoke("techcc-backend-dataset", "backend-dataset:list-entities", {
       projectId: "project-1",
       folderId: "folder-1",

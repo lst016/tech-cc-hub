@@ -1,5 +1,7 @@
+import { randomUUID } from "node:crypto";
 import type { PluginShell } from "@tech-cc-hub/plugin-sdk";
-import { buildConfirmedDatasetPrompt, START_WORKFLOW_PROMPT } from "./workflow.js";
+import { BACKEND_DATASET_UI_KIND, type DatasetConfigLaunch } from "../../../src/shared/backend-config.js";
+import { buildConfirmedDatasetPrompt } from "./workflow.js";
 
 const HOST_CHANNELS = [
   "backend-dataset:overview",
@@ -23,7 +25,17 @@ export async function activate(shell: PluginShell): Promise<void> {
       return response.value;
     });
   }
-  const startWorkflow = () => ({ prompt: START_WORKFLOW_PROMPT });
+  // The composer command is a local UI action.  Starting it through an LLM
+  // turn made the whole chat wait for a model to decide to call the same
+  // local tool, which can leave the desktop UI looking frozen when a provider
+  // is slow or unavailable.  Return the launch contract directly instead.
+  const startWorkflow = (): { launch: DatasetConfigLaunch } => ({
+    launch: {
+      ui: BACKEND_DATASET_UI_KIND,
+      requestId: randomUUID(),
+      title: "配置后台数据集",
+    },
+  });
   shell.registerChannel("workflow:start", startWorkflow);
   shell.registerChannel("command:backend-dataset.configure", startWorkflow);
   shell.registerChannel("workflow:confirm", async (payload) => {

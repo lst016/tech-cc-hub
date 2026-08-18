@@ -44,6 +44,43 @@ test("DevTools controls target the active Demo manager instead of the normal wor
   assert.deepEqual(calls, ["demo:open", "demo:close"]);
 });
 
+test("navigation controls target the active Demo manager instead of the dormant normal workbench", async () => {
+  const handlers = new Map<string, (...args: unknown[]) => unknown>();
+  const calls: string[] = [];
+  const normalManager = {
+    reload: () => { calls.push("normal:reload"); return browserState; },
+    goBack: () => { calls.push("normal:back"); return browserState; },
+    goForward: () => { calls.push("normal:forward"); return browserState; },
+    getState: () => { calls.push("normal:state"); return browserState; },
+  };
+  const demoManager = {
+    reload: () => { calls.push("demo:reload"); return browserState; },
+    goBack: () => { calls.push("demo:back"); return browserState; },
+    goForward: () => { calls.push("demo:forward"); return browserState; },
+    getState: () => { calls.push("demo:state"); return browserState; },
+  };
+
+  registerBrowserWorkbenchIpcHandlers(
+    ((channel: string, handler: (...args: unknown[]) => unknown) => {
+      handlers.set(channel, handler);
+    }) as never,
+    {
+      openBrowserWorkbench: () => browserState,
+      closeBrowserWorkbench: () => browserState,
+      hideAllBrowserWorkbenches: () => [],
+      getBrowserWorkbench: () => normalManager as never,
+      getInspectableBrowserWorkbench: () => demoManager as never,
+    },
+  );
+
+  await handlers.get("browser-reload")?.({}, "session-1");
+  await handlers.get("browser-back")?.({}, "session-1");
+  await handlers.get("browser-forward")?.({}, "session-1");
+  await handlers.get("browser-state")?.({}, "session-1");
+
+  assert.deepEqual(calls, ["demo:reload", "demo:back", "demo:forward", "demo:state"]);
+});
+
 test("browser bounds update both the active Demo surface and normal workbench", async () => {
   const handlers = new Map<string, (...args: unknown[]) => unknown>();
   const updateOrder: string[] = [];
@@ -79,4 +116,38 @@ test("browser bounds update both the active Demo surface and normal workbench", 
   assert.deepEqual(browserBounds, [bounds]);
   assert.deepEqual(updateOrder, ["browser", "demo"]);
   assert.equal(result, browserState);
+});
+
+test("browser bounds do not wake the hidden normal workbench while Demo owns the surface", async () => {
+  const handlers = new Map<string, (...args: unknown[]) => unknown>();
+  const calls: string[] = [];
+  const demoManager = {
+    setBounds: () => {
+      calls.push("demo-manager");
+      return browserState;
+    },
+  };
+
+  registerBrowserWorkbenchIpcHandlers(
+    ((channel: string, handler: (...args: unknown[]) => unknown) => {
+      handlers.set(channel, handler);
+    }) as never,
+    {
+      openBrowserWorkbench: () => browserState,
+      closeBrowserWorkbench: () => browserState,
+      hideAllBrowserWorkbenches: () => [],
+      getBrowserWorkbench: () => ({
+        setBounds: () => {
+          calls.push("normal-manager");
+          return browserState;
+        },
+      }) as never,
+      getInspectableBrowserWorkbench: () => demoManager as never,
+      setActiveDemoBounds: () => { calls.push("demo-surface"); },
+    },
+  );
+
+  await handlers.get("browser-set-bounds")?.({}, { x: 30, y: 40, width: 700, height: 400 }, "session-1");
+
+  assert.deepEqual(calls, ["demo-manager", "demo-surface"]);
 });

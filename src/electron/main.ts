@@ -252,6 +252,7 @@ let modelCatalogSyncScheduler: ModelCatalogSyncScheduler | null = null;
 let wooAuthManager: WooAuthManager | null = null;
 let backendDatasetService: BackendDatasetService | null = null;
 let backendDemoStore: BackendDemoStore | null = null;
+let backendDemoReady: Promise<void> | null = null;
 let backendDemoSkillInstaller: BackendDemoSkillInstaller | null = null;
 let backendDemoRuntime: BackendDemoMainRuntime | null = null;
 let backendDemoBrowserWorkbench: BrowserWorkbenchManager | null = null;
@@ -2079,12 +2080,14 @@ async function invokePluginHostCapability(pluginId: string, channel: string, pay
   }
   if (channel === "backend-demo-project:list") {
     if (!backendDemoStore) throw new Error("Backend Demo store is not initialized.");
+    if (backendDemoReady) await backendDemoReady;
     return await backendDemoStore.listProjects();
   }
   if (channel === "backend-demo-agent-prompt:resolve") {
     if (!backendDemoStore || !backendDemoSkillInstaller) {
       throw new Error("Backend Demo runtime is not initialized.");
     }
+    if (backendDemoReady) await backendDemoReady;
     const backendProjectId = typeof (payload as { backendProjectId?: unknown })?.backendProjectId === "string"
       ? (payload as { backendProjectId: string }).backendProjectId.trim()
       : "";
@@ -2310,16 +2313,38 @@ function initializeBackendDemoRuntime(): void {
       getTagsMap,
     )),
   });
-  const defaultEndpoint = {
-    backendProjectId: "ligu-manage",
-    wooMetadataProjectId: "942177d5ad0a41cea83f53095818655b",
-    testEndpoint: isDev()
-      ? "http://localhost:8009/api"
-      : "https://ligumanagetest.ligumahjong1.com/api",
-  } as const;
-  const backendDemoReady = (async () => {
-    if (!await demoStore.getProject(defaultEndpoint.backendProjectId)) {
-      await backendDemoProjectService.saveProject(defaultEndpoint);
+  const defaultEndpoints = [
+    {
+      backendProjectId: "ligu-manage",
+      wooMetadataProjectId: "942177d5ad0a41cea83f53095818655b",
+      testEndpoint: isDev()
+        ? "http://localhost:8009/api"
+        : "https://ligumanagetest.ligumahjong1.com/api",
+    },
+    {
+      backendProjectId: "bossdomino-manage",
+      wooMetadataProjectId: "7bc3b6d7bab847c79e06d440326e055e",
+      testEndpoint: isDev()
+        ? "http://localhost:8081/tha_dummy_manage_war_exploded/api"
+        : "https://bossdominomanagetest.123ht.net/api",
+    },
+  ] as const;
+  const migratedWooMetadataProjectIds: Readonly<Record<string, readonly string[]>> = {
+    "bossdomino-manage": ["6fbf0b1901c2442bb37e2bb72fc98a77"],
+  };
+  backendDemoReady = (async () => {
+    for (const defaultEndpoint of defaultEndpoints) {
+      const configuredProject = await demoStore.getProject(defaultEndpoint.backendProjectId);
+      const shouldMigrateWooProjectId = configuredProject
+        && migratedWooMetadataProjectIds[defaultEndpoint.backendProjectId]?.includes(
+          configuredProject.wooMetadataProjectId,
+        );
+      const shouldUseLocalBossEndpoint = isDev()
+        && defaultEndpoint.backendProjectId === "bossdomino-manage"
+        && configuredProject?.testEndpoint !== defaultEndpoint.testEndpoint;
+      if (!configuredProject || shouldMigrateWooProjectId || shouldUseLocalBossEndpoint) {
+        await backendDemoProjectService.saveProject(defaultEndpoint);
+      }
     }
   })();
   const demoSkillInstaller = new BackendDemoSkillInstaller(

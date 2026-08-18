@@ -16,12 +16,14 @@ import { TooltipButton } from "./components/TooltipButton";
 import { UpdateToast } from "./components/UpdateToast";
 import { AppModalOverlay } from "./components/AppModalOverlay";
 import { PromptInput } from "./components/prompt-input/PromptInput";
+import { PluginInlineInteraction } from "./components/plugin-platform/PluginInlineInteraction";
 import { usePromptActions } from "./components/prompt-input/usePromptActions";
 import { SessionAnalysisPage, buildSessionWorkflowOptimizationPrompt } from "./components/SessionAnalysisPage";
 // FeedbackDialog removed — uses direct browser link
 import {
   FORK_ASSISTANT_MESSAGE_EVENT,
   OPEN_BROWSER_WORKBENCH_URL_EVENT,
+  OPEN_BACKEND_DATASET_CONFIG_EVENT,
   OPEN_SIDE_CONVERSATION_EVENT,
   OPEN_VISUALIZATION_PREVIEW_EVENT,
   OPEN_WORKSPACE_PLUGIN_EVENT,
@@ -29,11 +31,13 @@ import {
   PREVIEW_OPEN_FILE_EVENT,
   type ForkAssistantMessageDetail,
   type OpenBrowserWorkbenchUrlDetail,
+  type OpenBackendDatasetConfigDetail,
   type OpenVisualizationPreviewDetail,
   type OpenWorkspacePluginDetail,
   type PromptAppendResultDetail,
   type PreviewOpenFileDetail,
 } from "./events";
+import { parseDatasetConfigLaunch, type DatasetConfigLaunch } from "../shared/backend-config";
 import { copyTextToClipboard } from "./utils/clipboard";
 import { observeBrowserWorkbenchOcclusion } from "./utils/browser-workbench-visibility";
 import { shouldShowChatThinkingPlaceholder } from "./utils/chat-thinking-state";
@@ -361,6 +365,7 @@ function App() {
   const autoPinnedTaskBoardSessionIdsRef = useRef(new Set<string>());
   const [runtimeSource, setRuntimeSource] = useState<DevElectronRuntimeSource>(() => getDevElectronRuntimeSource());
   const [appUpdateStatus, setAppUpdateStatus] = useState<AppUpdateStatus | null>(null);
+  const [directDatasetLaunchBySessionId, setDirectDatasetLaunchBySessionId] = useState<Record<string, DatasetConfigLaunch>>({});
   const [appUpdateActionBusy, setAppUpdateActionBusy] = useState(false);
   const [sidebarWidth, setSidebarWidth] = useState(DEFAULT_SIDEBAR_WIDTH);
   const [activityRailWidth, setActivityRailWidth] = useState(520);
@@ -438,6 +443,9 @@ function App() {
   }, []);
 
   const activeSessionId = useAppStore((s) => s.activeSessionId);
+  const directDatasetLaunch = activeSessionId
+    ? directDatasetLaunchBySessionId[activeSessionId] ?? null
+    : null;
   const processHistoryExpanded = expandedProcessHistorySessionId === activeSessionId;
   activeSessionIdRef.current = activeSessionId;
 
@@ -627,6 +635,20 @@ function App() {
   const apiConfigChecked = useAppStore((s) => s.apiConfigChecked);
   const setApiConfigChecked = useAppStore((s) => s.setApiConfigChecked);
   const [settingsInitialPageId, setSettingsInitialPageId] = useState<SettingsPageId | null>(null);
+
+  useEffect(() => {
+    const openDatasetConfig = (event: Event) => {
+      const detail = (event as CustomEvent<OpenBackendDatasetConfigDetail>).detail;
+      const launch = parseDatasetConfigLaunch(detail?.launch);
+      if (!launch) return;
+      const sessionId = useAppStore.getState().activeSessionId;
+      if (!sessionId) return;
+      setDirectDatasetLaunchBySessionId((current) => ({ ...current, [sessionId]: launch }));
+      requestAnimationFrame(() => messagesEndRef.current?.scrollIntoView({ block: "end" }));
+    };
+    window.addEventListener(OPEN_BACKEND_DATASET_CONFIG_EVENT, openDatasetConfig);
+    return () => window.removeEventListener(OPEN_BACKEND_DATASET_CONFIG_EVENT, openDatasetConfig);
+  }, []);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -2482,6 +2504,13 @@ function App() {
                     <TurnFileChangesCard
                       messages={trailingTurnFileChanges.messages}
                       workspace={activeSession?.cwd}
+                    />
+                  )}
+
+                  {directDatasetLaunch && (
+                    <PluginInlineInteraction
+                      key={directDatasetLaunch.requestId}
+                      toolResultContents={[directDatasetLaunch]}
                     />
                   )}
 

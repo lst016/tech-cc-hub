@@ -5,9 +5,10 @@ import test from "node:test";
 import { BackendDemoSkillInstaller } from "../../src/electron/libs/backend-demo/backend-demo-skill-installer.js";
 
 test("Backend Demo uses an isolated view in the Browser Workbench area instead of an inline preview surface", async () => {
-  const [mainSource, cardSource] = await Promise.all([
+  const [mainSource, cardSource, eventCardSource] = await Promise.all([
     readFile("src/electron/main.ts", "utf8"),
     readFile("src/ui/components/chat/BackendDemoCard.tsx", "utf8"),
+    readFile("src/ui/components/EventCard.tsx", "utf8"),
   ]);
 
   assert.match(mainSource, /const backendDemoManagers = new WeakMap<object, BrowserWorkbenchManager>\(\)/);
@@ -28,6 +29,21 @@ test("Backend Demo uses an isolated view in the Browser Workbench area instead o
   assert.doesNotMatch(cardSource, /data-techcc-backend-demo-preview/);
   assert.match(mainSource, /setActiveDemoBounds:\s*\(bounds\)[\s\S]{0,120}backendDemoRuntime\?\.setActiveBounds\(bounds\)/);
   assert.match(cardSource, /右侧浏览器/);
+  assert.match(cardSource, /buildBackendDemoRequirementsDocumentPrompt/);
+  assert.match(cardSource, /techcc_rendered_page_spec/);
+  assert.match(cardSource, /真实生产功能的需求文档/);
+  assert.match(cardSource, /只用于保护当前预览沙箱/);
+  assert.match(cardSource, /不要把 PageSpec 的技术元数据或预览运行参数写入需求文档/);
+  assert.match(cardSource, /safety\.maxRowsPerQuery/);
+  assert.match(cardSource, /valueMappingEnabled=true/);
+  assert.match(cardSource, /下拉框展示名称、精确匹配/);
+  assert.match(cardSource, /持久化/);
+  assert.match(
+    await readFile("plugins/backend-dataset/src/renderer/BackendDatasetConfigCard.tsx", "utf8"),
+    /解析映射（列表显示 Value；搜索下拉展示 Value、提交 Key）/,
+  );
+  assert.doesNotMatch(cardSource, /backend-dataset:create-requirements-document/);
+  assert.match(eventCardSource, /onGenerateRequirementsDocument=\{submitPromptToAgent\}/);
 });
 
 test("Browser Workbench and Backend Demo expose separate preload capabilities", async () => {

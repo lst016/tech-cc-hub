@@ -6,6 +6,7 @@ import test from "node:test";
 
 import {
   BackendDatasetService,
+  DEFAULT_BACKEND_DATASET_PROJECTS,
   normalizeWooEntityFields,
 } from "../../src/electron/libs/backend-dataset/backend-dataset-service.js";
 import {
@@ -45,9 +46,10 @@ test("Woo entity fields become simple display/filter/sort controls", () => {
     label: "主键",
     dataType: "bigint",
     visible: true,
-    filterable: true,
+    filterable: false,
     sortable: true,
     required: true,
+    search: { match: "exact", control: "input" },
   });
   assert.equal(fields[1]?.filterable, false);
   assert.equal(fields[1]?.sortable, false);
@@ -66,6 +68,19 @@ test("selected Woo project is forwarded as the metadata project header option", 
     pathname: "/api/manage/metadata/repository/list",
     projectId: "project-1",
   }]);
+});
+
+test("dataset configurator lists the bundled Ligu and BossDomino Woo projects", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "techcc-backend-dataset-projects-"));
+  try {
+    const service = new BackendDatasetService({ userDataPath: directory });
+    assert.deepEqual(
+      (await service.overview()).projects.map(({ id, name }) => ({ id, name })),
+      DEFAULT_BACKEND_DATASET_PROJECTS,
+    );
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
 });
 
 test("service uses the selected Woo project and saves a multi-table dataset without an address", async () => {

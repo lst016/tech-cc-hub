@@ -63,6 +63,7 @@ import {
 } from "./prompt-context-blocks";
 import {
   ADD_PROMPT_ATTACHMENT_EVENT,
+  OPEN_BACKEND_DATASET_CONFIG_EVENT,
   PROMPT_APPEND_RESULT_EVENT,
   PROMPT_FORK_RESULT_EVENT,
   PROMPT_FOCUS_EVENT,
@@ -72,6 +73,7 @@ import {
   type PromptAppendResultDetail,
   type PromptForkResultDetail,
 } from "../../events";
+import { parseDatasetConfigLaunch } from "../../../shared/backend-config";
 import { DecisionPanel } from "../DecisionPanel";
 import { CurrentSessionPlanDock } from "../CurrentSessionPlanDock";
 import {
@@ -1045,6 +1047,13 @@ export function PromptInput({
         `command:${command.commandId}`,
       );
       if (!workflow.ok) throw new Error(workflow.error.message);
+      const launch = parseDatasetConfigLaunch((workflow.value as { launch?: unknown }).launch);
+      if (launch) {
+        window.dispatchEvent(new CustomEvent(OPEN_BACKEND_DATASET_CONFIG_EVENT, {
+          detail: { launch },
+        }));
+        return;
+      }
       const pluginPrompt = (workflow.value as { prompt?: unknown }).prompt;
       if (typeof pluginPrompt !== "string" || !pluginPrompt.trim()) {
         throw new Error(`插件命令“${command.title}”没有返回可执行的启动指令。`);
@@ -1054,11 +1063,13 @@ export function PromptInput({
       incrementModelUsage(selectedRuntimeModel);
       onSendMessage?.();
       window.dispatchEvent(new CustomEvent(PROMPT_SENT_EVENT));
+    } catch (error) {
+      setGlobalError(`执行插件命令“${command.title}”失败：${error instanceof Error ? error.message : String(error)}`);
     } finally {
       setSubmissionStatus(null);
       submitInFlightRef.current = false;
     }
-  }, [disabled, onSendMessage, selectedRuntimeModel, sendPromptDraft]);
+  }, [disabled, onSendMessage, selectedRuntimeModel, sendPromptDraft, setGlobalError]);
 
   useEffect(() => {
     const handlePromptSubmit = () => {

@@ -923,7 +923,10 @@ export async function createBackendPageSpecTemplate(
 
   const visibleFields = source.fields.filter((field) => field.visible);
   const selectedFields = visibleFields.length > 0 ? visibleFields : source.fields;
-  const filterFields = selectedFields.filter((field) => field.filterable);
+  // Query fields may be intentionally hidden from the table, so do not derive
+  // them from selectedFields. Their match rule comes from the dataset contract
+  // rather than treating every filter as a text contains search.
+  const filterFields = source.fields.filter((field) => field.filterable);
   const sortField = dataset.page?.sortField
     ? selectedFields.find((field) => field.key === dataset.page?.sortField && field.sortable)
     : selectedFields.find((field) => field.sortable);
@@ -941,9 +944,11 @@ export async function createBackendPageSpecTemplate(
       sourceId: source.id,
       fieldKeys: selectedFields.map((field) => field.key),
       props: {
+        showView: dataset.page?.operations.detail !== false,
         showCreate: dataset.page?.operations.create === true,
         showEdit: dataset.page?.operations.update === true,
         showDelete: dataset.page?.operations.remove === true,
+        showExport: dataset.page?.operations.export === true,
       },
     });
   } else if (filterFields.length > 0 && manifest.capabilities.components.includes("search-form")) {
@@ -1009,7 +1014,11 @@ export async function createBackendPageSpecTemplate(
       filters: filterFields.map((field, index) => ({
         sourceId: source.id,
         fieldKey: field.key,
-        operator: "contains" as const,
+        operator: field.search.match === "fuzzy"
+          ? "contains" as const
+          : field.search.match === "range"
+            ? "between" as const
+            : "eq" as const,
         inputKey: `filter-${index + 1}`,
       })),
       sort: sortField ? [{

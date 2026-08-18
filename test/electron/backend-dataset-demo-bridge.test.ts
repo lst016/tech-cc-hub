@@ -96,6 +96,7 @@ class FakeWebContents {
 
 class FakeView implements BackendDemoSurfaceViewLike {
   readonly bounds: Rectangle[] = [];
+  #currentBounds: Rectangle = { x: 0, y: 0, width: 0, height: 0 };
 
   constructor(readonly fakeWebContents: FakeWebContents) {}
 
@@ -103,7 +104,12 @@ class FakeView implements BackendDemoSurfaceViewLike {
     return this.fakeWebContents as unknown as BackendDemoSurfaceViewLike["webContents"];
   }
 
+  getBounds(): Rectangle {
+    return this.#currentBounds;
+  }
+
   setBounds(bounds: Rectangle): void {
+    this.#currentBounds = { ...bounds };
     this.bounds.push(bounds);
   }
 }
@@ -502,6 +508,11 @@ test("Demo surface validates PageSpec compatibility before loading and attaching
     width: 900,
     height: 701,
   });
+  const attachedCount = harness.attached.length;
+  const boundsCount = harness.created[0]!.view.bounds.length;
+  assert.equal(harness.host.setBounds({ x: 0, y: 2, width: 900, height: 701 }), false);
+  assert.equal(harness.attached.length, attachedCount);
+  assert.equal(harness.created[0]!.view.bounds.length, boundsCount);
 });
 
 test("Demo surface destroys a view when attaching fails even if detach also fails", async () => {
@@ -991,6 +1002,50 @@ test("Demo network policy allows only same-origin reads and exact queryPreview P
 
   harness.host.close();
   assert.equal(contents.session.webRequest.listener, null);
+});
+
+test("Demo network policy permits static assets and exact endpoints below a local context path", async () => {
+  const harness = createHarness();
+  const manifest = {
+    ...manifestFixture(),
+    demoUrl: "http://localhost:8081/tha_dummy_manage_war_exploded/techcc-preview.html",
+    queryPreviewPath: "/tha_dummy_manage_war_exploded/api/techcc/backend-demo/query",
+    authentication: {
+      mode: "woo-sso-ticket" as const,
+      exchangePath: "/tha_dummy_manage_war_exploded/api/wooLogin",
+    },
+  };
+  await openHarness(harness, { manifest });
+  const contents = harness.created[0]!.view.fakeWebContents;
+  const listener = contents.session.webRequest.listener;
+  assert.ok(listener);
+
+  assert.deepEqual(await authorizeRequest(listener, {
+    webContentsId: contents.id,
+    method: "GET",
+    resourceType: "script",
+    url: "http://localhost:8081/tha_dummy_manage_war_exploded/js/app.js",
+  }), { cancel: false });
+  assert.deepEqual(await authorizeRequest(listener, {
+    webContentsId: contents.id,
+    method: "GET",
+    resourceType: "image",
+    url: "http://localhost:8081/tha_dummy_manage_war_exploded/images/logo.png",
+  }), { cancel: false });
+  assert.deepEqual(await authorizeRequest(listener, {
+    webContentsId: contents.id,
+    method: "POST",
+    resourceType: "xhr",
+    url: "http://localhost:8081/tha_dummy_manage_war_exploded/api/wooLogin",
+  }), { cancel: false });
+  assert.deepEqual(await authorizeRequest(listener, {
+    webContentsId: contents.id,
+    method: "POST",
+    resourceType: "xhr",
+    url: "http://localhost:8081/tha_dummy_manage_war_exploded/api/techcc/backend-demo/query",
+  }), { cancel: false });
+
+  harness.host.close();
 });
 
 test("shared partition dispatches per-webContents policies without replacing sibling rules", async () => {

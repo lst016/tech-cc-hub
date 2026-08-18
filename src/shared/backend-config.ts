@@ -5,6 +5,37 @@ export const BACKEND_DATASET_UI_KIND = "techcc-dataset-config";
 const idSchema = z.string().trim().min(1).max(128).regex(/^[A-Za-z0-9][A-Za-z0-9._:-]*$/);
 const dateTimeSchema = z.string().datetime({ offset: true });
 
+export const datasetFieldSearchSchema = z.object({
+  /** How the backend should interpret a value supplied in the query form. */
+  match: z.enum(["exact", "fuzzy", "range"]),
+  /** The control a user sees in the query form. */
+  control: z.enum(["input", "select", "date-range", "number-range"]),
+}).strict().superRefine((value, context) => {
+  if (value.match === "fuzzy" && value.control !== "input") {
+    context.addIssue({ code: "custom", path: ["control"], message: "模糊搜索只能使用输入框。" });
+  }
+  if (value.match === "range" && !["date-range", "number-range"].includes(value.control)) {
+    context.addIssue({ code: "custom", path: ["control"], message: "范围搜索必须使用日期范围或数值范围控件。" });
+  }
+  if (value.match !== "range" && ["date-range", "number-range"].includes(value.control)) {
+    context.addIssue({ code: "custom", path: ["control"], message: "范围控件必须使用范围搜索。" });
+  }
+});
+
+export type BackendDatasetFieldSearch = z.infer<typeof datasetFieldSearchSchema>;
+
+export const datasetFieldValueMappingSchema = z.object({
+  key: z.string().trim().min(1).max(160),
+  value: z.string().trim().min(1).max(160),
+}).strict();
+
+export type BackendDatasetFieldValueMapping = z.infer<typeof datasetFieldValueMappingSchema>;
+
+export const DEFAULT_DATASET_FIELD_SEARCH: BackendDatasetFieldSearch = {
+  match: "exact",
+  control: "input",
+};
+
 export const datasetFieldSchema = z.object({
   key: z.string().trim().min(1).max(160),
   label: z.string().trim().min(1).max(160),
@@ -13,6 +44,13 @@ export const datasetFieldSchema = z.object({
   filterable: z.boolean(),
   sortable: z.boolean(),
   required: z.boolean(),
+  /** Whether the field's stored values are resolved to user-provided labels. */
+  valueMappingEnabled: z.boolean().default(false),
+  /** Code-to-label rules, for example: [{ key: "1", value: "启用" }]. */
+  valueMappings: z.array(datasetFieldValueMappingSchema).max(100).default([]),
+  // Older saved datasets did not record the presentation of a query field.
+  // Keep them readable and make the non-destructive default explicit on parse.
+  search: datasetFieldSearchSchema.default(DEFAULT_DATASET_FIELD_SEARCH),
 }).strict();
 
 export type BackendDatasetField = z.infer<typeof datasetFieldSchema>;
