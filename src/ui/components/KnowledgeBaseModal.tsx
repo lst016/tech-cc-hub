@@ -16,9 +16,7 @@ import {
   FileText,
   FlaskConical,
   Folder,
-  Link2,
   Loader2,
-  NotebookPen,
   Plus,
   Search,
   Settings2,
@@ -80,7 +78,6 @@ type FailedRetryResult = {
   errors: Array<{ itemId: string; name: string; error: string }>;
 };
 type Tab = "sources" | "recall";
-type SourceType = "file" | "directory" | "url" | "note";
 const invoke = <T,>(channel: string, ...args: unknown[]): Promise<T> =>
   window.electron.invoke(channel, ...args) as Promise<T>;
 
@@ -238,129 +235,26 @@ function CreateBaseDialog({
   );
 }
 
-function AddSourceDialog({
+function AddDirectoryButton({
   baseId,
-  initialType,
-  onClose,
   onAdded,
 }: {
   baseId: string;
-  initialType: Extract<SourceType, "url" | "note">;
-  onClose: () => void;
   onAdded: () => void;
 }) {
-  const type: SourceType = initialType;
-  const [url, setUrl] = useState("");
-  const [title, setTitle] = useState("");
-  const [content, setContent] = useState("");
   const [busy, setBusy] = useState(false);
-  const add = async () => {
+  const handleAddDirectory = async () => {
     const traceId = crypto.randomUUID();
-    console.info("[knowledge-base][ui:add:start]", { traceId, type, baseId });
     setBusy(true);
-    try {
-      if (type === "url")
-        await invoke("knowledge-base:add-url", { baseId, url });
-      else await invoke("knowledge-base:add-note", { baseId, title, content });
-      console.info("[knowledge-base][ui:add:result]", { traceId, type });
-      onAdded();
-    } catch (reason) {
-      console.error("[knowledge-base][ui:add:error]", {
-        traceId,
-        type,
-        error: reason instanceof Error ? reason.message : String(reason),
-      });
-      window.alert(
-        `添加失败：${reason instanceof Error ? reason.message : String(reason)}`,
-      );
-    } finally {
-      setBusy(false);
-    }
-  };
-  const ready =
-    type === "url" ? /^https?:\/\//.test(url) : content.trim().length > 0;
-  return (
-    <Dialog
-      title="添加数据源"
-      onClose={onClose}
-      footer={
-        <>
-          <button
-            onClick={onClose}
-            className="rounded-lg border border-black/8 px-4 py-2 text-sm"
-          >
-            取消
-          </button>
-          <button
-            disabled={!ready || busy}
-            onClick={() => void add()}
-            className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white disabled:opacity-40"
-          >
-            {busy ? "处理中…" : "添加"}
-          </button>
-        </>
-      }
-    >
-      {type === "url" && (
-        <label className="block text-sm">
-          网址
-          <input
-            value={url}
-            onChange={(e) => setUrl(e.target.value)}
-            placeholder="https://example.com"
-            className="mt-2 h-11 w-full rounded-xl border border-black/10 px-3"
-          />
-        </label>
-      )}
-      {type === "note" && (
-        <>
-          <label className="block text-sm">
-            标题
-            <input
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              className="mt-2 h-11 w-full rounded-xl border border-black/10 px-3"
-            />
-          </label>
-          <label className="block text-sm">
-            内容
-            <textarea
-              value={content}
-              onChange={(e) => setContent(e.target.value)}
-              rows={7}
-              className="mt-2 w-full rounded-xl border border-black/10 p-3"
-            />
-          </label>
-        </>
-      )}
-    </Dialog>
-  );
-}
-
-function AddDataSourceMenu({
-  baseId,
-  onAdded,
-  onTextSource,
-}: {
-  baseId: string;
-  onAdded: () => void;
-  onTextSource: (type: "url" | "note") => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const handleNativeSource = async (type: "file" | "directory") => {
-    const traceId = crypto.randomUUID();
-    setOpen(false);
-    setBusy(true);
-    console.info("[knowledge-base][ui:add:start]", { traceId, type, baseId });
+    console.info("[knowledge-base][ui:add:start]", { traceId, type: "directory", baseId });
     try {
       const result = await invoke<{ canceled: boolean; items: Item[] }>(
-        `knowledge-base:add-${type === "file" ? "files" : "directory"}`,
+        "knowledge-base:add-directory",
         { baseId, traceId },
       );
       console.info("[knowledge-base][ui:add:result]", {
         traceId,
-        type,
+        type: "directory",
         canceled: result.canceled,
         addedCount: result.items.length,
       });
@@ -369,7 +263,7 @@ function AddDataSourceMenu({
       const message = reason instanceof Error ? reason.message : String(reason);
       console.error("[knowledge-base][ui:add:error]", {
         traceId,
-        type,
+        type: "directory",
         error: message,
       });
       window.alert(`添加失败：${message}`);
@@ -377,48 +271,16 @@ function AddDataSourceMenu({
       setBusy(false);
     }
   };
-  const entries = [
-    { type: "file" as const, label: "文件", icon: FileText },
-    { type: "note" as const, label: "笔记", icon: NotebookPen },
-    { type: "directory" as const, label: "目录", icon: Folder },
-    { type: "url" as const, label: "链接", icon: Link2 },
-  ];
   return (
-    <div className="relative">
-      <button
-        disabled={busy}
-        onClick={() => setOpen((value) => !value)}
-        className="inline-flex items-center gap-2 rounded-lg border border-black/10 bg-white px-3 py-1.5 text-sm disabled:opacity-50"
-      >
-        <Plus className="h-4 w-4" />
-        {busy ? "处理中…" : "添加数据源"}
-      </button>
-      {open && (
-        <>
-          <button
-            aria-label="关闭数据源菜单"
-            className="fixed inset-0 z-10 cursor-default"
-            onClick={() => setOpen(false)}
-          />
-          <div className="absolute right-0 top-full z-20 mt-1.5 min-w-28 overflow-hidden rounded-xl border border-black/8 bg-white py-1 shadow-xl">
-            {entries.map(({ type, label, icon: Icon }) => (
-              <button
-                key={type}
-                onClick={() => {
-                  setOpen(false);
-                  if (type === "url" || type === "note") onTextSource(type);
-                  else void handleNativeSource(type);
-                }}
-                className="flex w-full items-center gap-2.5 px-4 py-2 text-left text-sm hover:bg-surface-secondary"
-              >
-                <Icon className="h-4 w-4" />
-                {label}
-              </button>
-            ))}
-          </div>
-        </>
-      )}
-    </div>
+    <button
+      type="button"
+      disabled={busy}
+      onClick={() => void handleAddDirectory()}
+      className="inline-flex items-center gap-2 rounded-lg border border-black/10 bg-white px-3 py-1.5 text-sm disabled:opacity-50"
+    >
+      <Folder className="h-4 w-4" />
+      {busy ? "处理中…" : "添加目录"}
+    </button>
   );
 }
 
@@ -457,9 +319,6 @@ export function KnowledgeBaseModal({
   const [tab, setTab] = useState<Tab>("sources");
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
-  const [addSourceType, setAddSourceType] = useState<"url" | "note" | null>(
-    null,
-  );
   const [selected, setSelected] = useState<string[]>([]);
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<Hit[]>([]);
@@ -1025,13 +884,12 @@ export function KnowledgeBaseModal({
                       删除 ({selected.length})
                     </button>
                   )}
-                  <AddDataSourceMenu
+                  <AddDirectoryButton
                     baseId={active.id}
                     onAdded={() => {
                       void refresh();
                       void refreshItems();
                     }}
-                    onTextSource={setAddSourceType}
                   />
                 </>
               )}
@@ -1191,19 +1049,6 @@ export function KnowledgeBaseModal({
           }}
         />
       )}{" "}
-      {addSourceType && activeId && (
-        <AddSourceDialog
-          key={addSourceType}
-          baseId={activeId}
-          initialType={addSourceType}
-          onClose={() => setAddSourceType(null)}
-          onAdded={() => {
-            setAddSourceType(null);
-            void refresh();
-            void refreshItems();
-          }}
-        />
-      )}
       {settingsOpen && active && (
         <KnowledgeRagConfigPanel
           base={active}

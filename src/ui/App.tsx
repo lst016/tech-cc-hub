@@ -1,10 +1,12 @@
 // @refresh reset
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { PermissionResult } from "@anthropic-ai/claude-agent-sdk";
-import { ChevronDown, Download, Loader2, PackageCheck } from "lucide-react";
+import { Download, Loader2, PackageCheck } from "lucide-react";
 import { Toaster, toast } from "sonner";
 import { useIPC } from "./hooks/useIPC";
+import { useChatScroll } from "./hooks/useChatScroll";
 import { useMessageWindow } from "./hooks/useMessageWindow";
+import { useStreamingPartialMessages } from "./hooks/useStreamingPartialMessages";
 import { DEFAULT_BROWSER_WORKBENCH_INSTANCE_ID, useAppStore } from "./store/useAppStore";
 import { useBtwStore } from "./store/useBtwStore";
 import { useWorkflowRunStore } from "./store/workflowRunStore";
@@ -63,16 +65,11 @@ import {
   type WorkflowAgentRailTab,
 } from "./utils/activity-workspace-tabs";
 import { buildConversationTurns } from "./utils/conversation-turn-timeline";
-import { appendTurnFileChangeEntries, type TurnFileChangesEntry } from "./utils/turn-file-changes";
+import { appendTurnFileChangeEntries } from "./utils/turn-file-changes";
 import { buildWorkflowAgentSummaries } from "./utils/workflow-agent-transcripts";
 import { isProcessMessage } from "./utils/chat-process-message.js";
-import {
-  ProcessGroupCard as SharedProcessGroupCard,
-  ProcessHistoryDisclosure,
-  TurnFileChangesCard,
-} from "./components/chat/ProcessGroupCard";
+import { ChatMessages, type ChatRenderEntry, type CollapsibleConversationTurn } from "./components/chat/ChatMessages";
 import { ScrollToBottomButton } from "./components/chat/ScrollToBottomButton";
-import { WorkflowAgentCard } from "./components/workflow/WorkflowAgentCard";
 import type { WorkflowRunAction, WorkflowRunRecord } from "../shared/workflows/workflow-runs";
 import { getWorkspacePluginSurfaceId, type WorkspacePluginDescriptor } from "../shared/workspace-plugins";
 import { DEFAULT_RESTRICTED_ALLOWED_TOOLS_TEXT } from "../shared/claude-agent-teams";
@@ -94,13 +91,11 @@ import {
 
 const ActivityRail = lazy(() => import("./components/ActivityRail"));
 const BrowserWorkbenchPage = lazy(() => import("./components/BrowserWorkbenchPage").then((module) => ({ default: module.BrowserWorkbenchPage })));
-const MessageCard = lazy(() => import("./components/EventCard").then((module) => ({ default: module.MessageCard })));
 const ScheduledTasksPage = lazy(() => import("./components/cron/ScheduledTasksPage"));
 const SettingsModal = lazy(() => import("./components/SettingsModal").then((module) => ({ default: module.SettingsModal })));
 const StartSessionModal = lazy(() => import("./components/StartSessionModal").then((module) => ({ default: module.StartSessionModal })));
 const TaskPanel = lazy(() => import("./components/TaskPanel").then((module) => ({ default: module.TaskPanel })));
 
-const SCROLL_THRESHOLD = 50;
 const INITIAL_HISTORY_LIMIT = 400;
 const HISTORY_PAGE_LIMIT = 200;
 const MIN_CENTER_WIDTH = 430;
@@ -113,22 +108,6 @@ const EMPTY_WORKFLOW_RUNS: WorkflowRunRecord[] = [];
 const EMPTY_PERMISSION_REQUESTS: NonNullable<ReturnType<typeof useAppStore.getState>["sessions"][string]["permissionRequests"]> = [];
 const EMPTY_WORKSPACE_PLUGIN_IDS: string[] = [];
 
-type RenderEntry =
-  | { type: "separator"; key: string; originalIndex: number; roundNumber: number }
-  | { type: "message_group"; key: string; originalIndex: number; messages: Array<{ originalIndex: number; message: StreamMessage }> }
-  | { type: "workflow_agent_card"; key: string; originalIndex: number; agentId: string }
-  | { type: "process_group"; key: string; originalIndex: number; messages: Array<{ originalIndex: number; message: StreamMessage }> }
-  | TurnFileChangesEntry;
-
-type CollapsibleConversationTurn = {
-  key: string;
-  promptOriginalIndex: number;
-  reportOriginalIndex: number;
-  endOriginalIndex: number;
-  durationMs?: number;
-  messageCount: number;
-  toolCount: number;
-};
 
 function getMessageRoleKey(message: StreamMessage): "user" | "assistant" | "system" | "other" {
   if (message.type === "user_prompt" || message.type === "user") return "user";
@@ -274,18 +253,6 @@ function formatReleaseDateForTooltip(value?: string): string | null {
   });
 }
 
-type StreamEventPayload = {
-  type?: string;
-  delta?: {
-    type?: string;
-    [key: string]: unknown;
-  };
-};
-
-type StreamEventMessage = StreamMessage & {
-  event?: StreamEventPayload;
-};
-
 type WorkspaceView = "chat" | "browser";
 
 function getToolUseCount(message: StreamMessage): number {
@@ -310,15 +277,6 @@ function isAssistantReport(message: StreamMessage | undefined): boolean {
     && typeof (item as { text?: unknown }).text === "string"
     && (item as { text: string }).text.trim().length > 0
   ));
-}
-
-function formatCompletedTurnDuration(durationMs?: number): string {
-  if (!durationMs || durationMs < 1_000) return "已处理";
-  const totalSeconds = Math.round(durationMs / 1_000);
-  const minutes = Math.floor(totalSeconds / 60);
-  const seconds = totalSeconds % 60;
-  if (minutes === 0) return `已处理 ${seconds}s`;
-  return `已处理 ${minutes}m ${seconds}s`;
 }
 
 const runtimeSourceMeta: Record<DevElectronRuntimeSource, { label: string; tooltip: string; className: string; dotClassName: string }> = {
@@ -370,23 +328,8 @@ const DEFAULT_QA_ASSISTANT_MARKDOWN = [
 const SESSION_STARTUP_RETRY_DELAY_MS = 800;
 
 function App() {
-  const messagesEndRef = useRef<HTMLDivElement>(null);
-  const scrollContainerRef = useRef<HTMLDivElement>(null);
-  const chatContentRef = useRef<HTMLDivElement>(null);
-  const topSentinelRef = useRef<HTMLDivElement>(null);
-  const partialMessagesRef = useRef<Record<string, string>>({});
-  const partialVisibilityRef = useRef<Record<string, boolean>>({});
-  const partialDirtySessionIdsRef = useRef<Set<string>>(new Set());
-  const activeSessionIdRef = useRef<string | null>(null);
-  const partialFlushFrameRef = useRef<number | null>(null);
   const historyRetryTimerRef = useRef<number | null>(null);
-  const pendingMessageScrollIndexRef = useRef<number | null>(null);
   const pendingBtwCreateParentIdsRef = useRef<Set<string>>(new Set());
-  const [partialMessagesBySessionId, setPartialMessagesBySessionId] = useState<Record<string, string>>({});
-  const [partialVisibilityBySessionId, setPartialVisibilityBySessionId] = useState<Record<string, boolean>>({});
-  const [shouldAutoScroll, setShouldAutoScroll] = useState(true);
-  const shouldAutoScrollRef = useRef(true);
-  const [hasNewMessages, setHasNewMessages] = useState(false);
   const [expandedProcessHistorySessionId, setExpandedProcessHistorySessionId] = useState<string | null>(null);
   const [expandedCompletedTurnKeys, setExpandedCompletedTurnKeys] = useState<Record<string, boolean>>({});
   const [showSessionAnalysis, setShowSessionAnalysis] = useState(false);
@@ -429,9 +372,6 @@ function App() {
   showActivityRailRef.current = showActivityRail;
   const [resizingPane, setResizingPane] = useState<"sidebar" | "activityRail" | null>(null);
   const [copiedSessionId, setCopiedSessionId] = useState(false);
-  const prevMessagesLengthRef = useRef(0);
-  const scrollHeightBeforeLoadRef = useRef(0);
-  const shouldRestoreScrollRef = useRef(false);
   const isMac =
     typeof window !== "undefined" &&
     (window.electron?.platform === "darwin" ||
@@ -458,46 +398,19 @@ function App() {
     };
   }, [runtimeSource]);
 
-  const setAutoScrollMode = useCallback((next: boolean) => {
-    shouldAutoScrollRef.current = next;
-    setShouldAutoScroll(next);
-  }, []);
-
-  const scrollChatToBottom = useCallback((behavior: ScrollBehavior = "auto") => {
-    const container = scrollContainerRef.current;
-    if (container) {
-      container.scrollTo({
-        top: container.scrollHeight,
-        behavior,
-      });
-      return;
-    }
-
-    messagesEndRef.current?.scrollIntoView({ behavior, block: "end" });
-  }, []);
-
-  const scrollChatToTop = useCallback((behavior: ScrollBehavior = "auto") => {
-    const container = scrollContainerRef.current;
-    if (container) {
-      container.scrollTo({
-        top: 0,
-        behavior,
-      });
-      return;
-    }
-
-    topSentinelRef.current?.scrollIntoView({ behavior, block: "start" });
-  }, []);
-
   const activeSessionId = useAppStore((s) => s.activeSessionId);
+  const onActiveSessionStreamingUpdatedRef = useRef<() => void>(() => {});
+  const handleActiveSessionStreamingUpdate = useCallback(() => {
+    onActiveSessionStreamingUpdatedRef.current();
+  }, []);
+  const { partialMessage, showPartialMessage, handlePartialMessages } = useStreamingPartialMessages({
+    activeSessionId,
+    onActiveSessionUpdated: handleActiveSessionStreamingUpdate,
+  });
   const directDatasetLaunch = activeSessionId
     ? directDatasetLaunchBySessionId[activeSessionId] ?? null
     : null;
   const processHistoryExpanded = expandedProcessHistorySessionId === activeSessionId;
-  activeSessionIdRef.current = activeSessionId;
-
-  const partialMessage = activeSessionId ? (partialMessagesBySessionId[activeSessionId] ?? "") : "";
-  const showPartialMessage = activeSessionId ? (partialVisibilityBySessionId[activeSessionId] ?? false) : false;
   const workspaceView = activeSessionId ? (workspaceViewBySessionId[activeSessionId] ?? "chat") : "chat";
   const isUtilityWorkspace = showTaskPanel || showCronPage;
   const activityRailTab = activeSessionId ? (activityRailTabBySessionId[activeSessionId] ?? DEFAULT_ACTIVITY_RAIL_TAB) : DEFAULT_ACTIVITY_RAIL_TAB;
@@ -694,7 +607,7 @@ function App() {
       const sessionId = useAppStore.getState().activeSessionId;
       if (!sessionId) return;
       setDirectDatasetLaunchBySessionId((current) => ({ ...current, [sessionId]: launch }));
-      requestAnimationFrame(() => messagesEndRef.current?.scrollIntoView({ block: "end" }));
+      requestAnimationFrame(() => scrollChatToBottom("auto"));
     };
     window.addEventListener(OPEN_BACKEND_DATASET_CONFIG_EVENT, openDatasetConfig);
     return () => window.removeEventListener(OPEN_BACKEND_DATASET_CONFIG_EVENT, openDatasetConfig);
@@ -776,80 +689,6 @@ function App() {
       }
     };
   }, []);
-
-  // Helper function to extract partial message content
-  const getPartialMessageContent = (eventMessage: StreamEventPayload) => {
-    try {
-      const realType = eventMessage.delta?.type?.split("_")[0];
-      const value = realType ? eventMessage.delta?.[realType] : undefined;
-      return typeof value === "string" ? value : "";
-    } catch (error) {
-      console.error(error);
-      return "";
-    }
-  };
-
-  // Handle partial messages from stream events
-  const flushPartialMessage = useCallback(() => {
-    const dirtyActiveSession = activeSessionIdRef.current
-      ? partialDirtySessionIdsRef.current.has(activeSessionIdRef.current)
-      : false;
-    partialFlushFrameRef.current = null;
-    partialDirtySessionIdsRef.current.clear();
-    setPartialMessagesBySessionId({ ...partialMessagesRef.current });
-    setPartialVisibilityBySessionId({ ...partialVisibilityRef.current });
-    if (!dirtyActiveSession) {
-      return;
-    }
-    if (shouldAutoScrollRef.current) {
-      scrollChatToBottom("auto");
-    } else {
-      setHasNewMessages(true);
-    }
-  }, [scrollChatToBottom]);
-
-  const schedulePartialFlush = useCallback((sessionId: string) => {
-    partialDirtySessionIdsRef.current.add(sessionId);
-    if (partialFlushFrameRef.current !== null) return;
-    partialFlushFrameRef.current = window.requestAnimationFrame(flushPartialMessage);
-  }, [flushPartialMessage]);
-
-  const handlePartialMessages = useCallback((partialEvent: ServerEvent) => {
-    if (partialEvent.type !== "stream.message" || partialEvent.payload.message.type !== "stream_event") return;
-
-    const { sessionId } = partialEvent.payload;
-    const message = partialEvent.payload.message as StreamEventMessage;
-    if (message.event?.type === "content_block_start") {
-      partialMessagesRef.current[sessionId] = "";
-      partialVisibilityRef.current[sessionId] = true;
-      schedulePartialFlush(sessionId);
-    }
-
-    if (message.event?.type === "content_block_delta") {
-      partialMessagesRef.current[sessionId] = `${partialMessagesRef.current[sessionId] ?? ""}${getPartialMessageContent(message.event) || ""}`;
-      schedulePartialFlush(sessionId);
-    }
-
-    if (message.event?.type === "content_block_stop") {
-      if (partialFlushFrameRef.current !== null) {
-        window.cancelAnimationFrame(partialFlushFrameRef.current);
-        partialFlushFrameRef.current = null;
-      }
-      partialDirtySessionIdsRef.current.add(sessionId);
-      partialVisibilityRef.current[sessionId] = false;
-      const completedMessage = partialMessagesRef.current[sessionId] ?? "";
-      flushPartialMessage();
-      setTimeout(() => {
-        if (partialVisibilityRef.current[sessionId] || partialMessagesRef.current[sessionId] !== completedMessage) {
-          return;
-        }
-        delete partialMessagesRef.current[sessionId];
-        delete partialVisibilityRef.current[sessionId];
-        partialDirtySessionIdsRef.current.add(sessionId);
-        flushPartialMessage();
-      }, 500);
-    }
-  }, [flushPartialMessage, schedulePartialFlush]);
 
   // Combined event handler
   const onEvent = useCallback((event: ServerEvent) => {
@@ -1032,9 +871,43 @@ function App() {
     isLoadingHistory,
     onLoadMore: requestOlderHistory,
   });
+  const chatScroll = useChatScroll({
+    activeSessionId,
+    messages,
+    partialMessage,
+    visibleMessages,
+    hasMoreHistory,
+    isLoadingHistory,
+    loadMoreMessages,
+    revealMessage,
+    resetToLatest,
+  });
+  const {
+    messagesEndRef,
+    scrollContainerRef,
+    chatContentRef,
+    topSentinelRef,
+    shouldAutoScroll,
+    shouldAutoScrollRef,
+    hasNewMessages,
+    setHasNewMessages,
+    setAutoScrollMode,
+    scrollChatToBottom,
+    handleScroll,
+    scrollToBottom,
+    scrollToTop,
+    scrollToMessageIndex,
+  } = chatScroll;
+  onActiveSessionStreamingUpdatedRef.current = () => {
+    if (shouldAutoScrollRef.current) {
+      scrollChatToBottom("auto");
+    } else {
+      setHasNewMessages(true);
+    }
+  };
 
   const renderEntries = useMemo(() => {
-    const entries: RenderEntry[] = [];
+    const entries: ChatRenderEntry[] = [];
     let pendingProcessGroup: Array<{ originalIndex: number; message: StreamMessage }> = [];
     let pendingMessageGroup: Array<{ originalIndex: number; message: StreamMessage }> = [];
     const emittedWorkflowAgentCards = new Set<string>();
@@ -1227,32 +1100,6 @@ function App() {
     isWaitingForUserInput: permissionRequests.length > 0,
   }), [isRunning, partialMessage, showPartialMessage, lastRenderableEntryType, permissionRequests.length]);
 
-  const scrollMessageElementIntoView = useCallback((index: number): boolean => {
-    const element = document.getElementById(`chat-message-${index}`);
-    if (!element) return false;
-    const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    element.scrollIntoView({
-      behavior: prefersReducedMotion ? "auto" : "smooth",
-      block: "center",
-    });
-    return true;
-  }, []);
-
-  const scrollToMessageIndex = useCallback((index: number | null) => {
-    if (index === null) return;
-    if (scrollMessageElementIntoView(index)) return;
-    pendingMessageScrollIndexRef.current = index;
-    revealMessage(index);
-  }, [revealMessage, scrollMessageElementIntoView]);
-
-  useLayoutEffect(() => {
-    const pendingIndex = pendingMessageScrollIndexRef.current;
-    if (pendingIndex === null) return;
-    if (scrollMessageElementIntoView(pendingIndex)) {
-      pendingMessageScrollIndexRef.current = null;
-    }
-  }, [scrollMessageElementIntoView, visibleMessages]);
-
   // 閸氼垰濮╅弮鑸殿梾閺?API 闁板秶鐤?
   useEffect(() => {
     if (!apiConfigChecked) {
@@ -1379,83 +1226,10 @@ function App() {
     });
   }, [activeSessionId, connected, sendEvent]);
 
-  const handleScroll = useCallback(() => {
-    const container = scrollContainerRef.current;
-    if (!container) return;
-
-    const { scrollTop, scrollHeight, clientHeight } = container;
-    const isAtBottom = scrollTop + clientHeight >= scrollHeight - SCROLL_THRESHOLD;
-
-    if (isAtBottom !== shouldAutoScrollRef.current) {
-      setAutoScrollMode(isAtBottom);
-      if (isAtBottom) {
-        setHasNewMessages(false);
-      }
-    }
-  }, [setAutoScrollMode]);
-
-  // Set up IntersectionObserver for top sentinel
   useEffect(() => {
-    const sentinel = topSentinelRef.current;
-    const container = scrollContainerRef.current;
-    if (!sentinel || !container) return;
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const entry = entries[0];
-        if (entry.isIntersecting && hasMoreHistory && !isLoadingHistory) {
-          scrollHeightBeforeLoadRef.current = container.scrollHeight;
-          shouldRestoreScrollRef.current = true;
-          loadMoreMessages();
-        }
-      },
-      {
-        root: container,
-        rootMargin: "100px 0px 0px 0px",
-        threshold: 0,
-      }
-    );
-
-    observer.observe(sentinel);
-
-    return () => {
-      observer.disconnect();
-    };
-  }, [hasMoreHistory, isLoadingHistory, loadMoreMessages]);
-
-  // Restore scroll position after loading history
-  useEffect(() => {
-    if (shouldRestoreScrollRef.current && !isLoadingHistory) {
-      const container = scrollContainerRef.current;
-      if (container) {
-        const newScrollHeight = container.scrollHeight;
-        const scrollDiff = newScrollHeight - scrollHeightBeforeLoadRef.current;
-        container.scrollTop += scrollDiff;
-      }
-      shouldRestoreScrollRef.current = false;
-    }
-  }, [visibleMessages, isLoadingHistory]);
-
-  // Reset scroll state on session change
-  useEffect(() => {
-    setAutoScrollMode(true);
-    setHasNewMessages(false);
     setShowSessionAnalysis(false);
     setIsLoadingHistory(false);
-    prevMessagesLengthRef.current = 0;
-    setTimeout(() => {
-      scrollChatToBottom("auto");
-    }, 100);
-  }, [activeSessionId, scrollChatToBottom, setAutoScrollMode]);
-
-  useEffect(() => {
-    if (shouldAutoScrollRef.current) {
-      scrollChatToBottom("auto");
-    } else if (messages.length > prevMessagesLengthRef.current && prevMessagesLengthRef.current > 0) {
-      setHasNewMessages(true);
-    }
-    prevMessagesLengthRef.current = messages.length;
-  }, [messages, partialMessage, scrollChatToBottom]);
+  }, [activeSessionId]);
 
   useEffect(() => {
     if (!showSessionAnalysis) {
@@ -1489,14 +1263,6 @@ function App() {
       body.style.overflow = previousBodyOverflow;
     };
   }, [showSessionAnalysis]);
-
-  useEffect(() => {
-    return () => {
-      if (partialFlushFrameRef.current !== null) {
-        window.cancelAnimationFrame(partialFlushFrameRef.current);
-      }
-    };
-  }, []);
 
   useEffect(() => {
     const updateViewportWidth = () => setViewportWidth(window.innerWidth);
@@ -1545,18 +1311,6 @@ function App() {
       window.removeEventListener("pointerup", handlePointerUp);
     };
   }, [resizingPane]);
-
-  const scrollToBottom = useCallback(() => {
-    setAutoScrollMode(true);
-    setHasNewMessages(false);
-    resetToLatest();
-    scrollChatToBottom("smooth");
-  }, [resetToLatest, scrollChatToBottom, setAutoScrollMode]);
-
-  const scrollToTop = useCallback(() => {
-    setAutoScrollMode(false);
-    scrollChatToTop("smooth");
-  }, [scrollChatToTop, setAutoScrollMode]);
 
   const handleNewSession = useCallback((nextCwd?: string) => {
     useAppStore.getState().setActiveSessionId(null);
@@ -2516,169 +2270,37 @@ function App() {
                         把问题、任务或灵感发到下方，我会在当前工作区和你一起把它推进下去。
                       </p>
                     </div>
-                  ) : (
-                    <>
-                    {renderEntries.map((entry, idx) => {
-                      const entryOriginalIndex = entry.type === "separator" ? entry.originalIndex : entry.originalIndex;
-                      const collapsibleTurn = getCollapsibleTurnForEntry(entryOriginalIndex);
-                      const isTurnPrompt = collapsibleTurn?.promptOriginalIndex === entryOriginalIndex;
-                      const isTurnReport = entry.type === "message_group"
-                        && entry.messages.some(({ originalIndex }) => (
-                          originalIndex === collapsibleTurn?.reportOriginalIndex
-                        ));
-                      const turnExpanded = collapsibleTurn
-                        ? expandedCompletedTurnKeys[collapsibleTurn.key] === true
-                        : false;
-                      if (
-                        collapsibleTurn
-                        && !turnExpanded
-                        && !isTurnPrompt
-                        && !isTurnReport
-                      ) {
-                        return null;
-                      }
-                      if (entry.type === "separator") {
-                        if (collapsibleTurn) return null;
-                        return (
-                          <div key={entry.key} className="mb-4 mt-6 flex items-center justify-center">
-                            <div className="flex items-center gap-2 rounded-lg border border-[#e2e6eb] bg-[#f7f9fb] px-3 py-1.5 text-xs font-medium text-muted">
-                              <span className="h-1.5 w-1.5 rounded-full bg-accent" />
-                              <span>第 {entry.roundNumber} 轮执行</span>
-                            </div>
-                          </div>
-                        );
-                      }
+                  ) : null}
 
-                      const isLastMessage = idx === renderEntries.length - 1
-                        || (idx === renderEntries.length - 2 && renderEntries.at(-1)?.type === "turn_file_changes");
-                      if (entry.type === "turn_file_changes") {
-                        if (idx === renderEntries.length - 1) return null;
-                        return (
-                          <div key={entry.key}>
-                            <TurnFileChangesCard
-                              messages={entry.messages}
-                              workspace={activeSession?.cwd}
-                            />
-                          </div>
-                        );
-                      }
-                      if (entry.type === "process_group") {
-                        return (
-                          <div key={entry.key} id={`chat-message-${entry.originalIndex}`}>
-                            {idx === processHistorySummary.firstIndex && (
-                              <ProcessHistoryDisclosure
-                                expanded={processHistoryExpanded}
-                                groupCount={processHistorySummary.groupCount}
-                                eventCount={processHistorySummary.eventCount}
-                                onToggle={() => setExpandedProcessHistorySessionId((current) => (
-                                  current === activeSessionId ? null : activeSessionId
-                                ))}
-                              />
-                            )}
-                            <SharedProcessGroupCard
-                              messages={entry.messages}
-                              showProcessSummary={processHistoryExpanded || turnExpanded}
-                            />
-                          </div>
-                        );
-                      }
-
-                      if (entry.type === "workflow_agent_card") {
-                        const agent = workflowAgentsById.get(entry.agentId);
-                        if (!agent) return null;
-                        return (
-                          <div key={entry.key} id={`chat-message-${entry.originalIndex}`}>
-                            <WorkflowAgentCard
-                              agent={agent}
-                              selected={activityRailTab === getWorkflowAgentTabId(agent.id)}
-                              onOpen={openWorkflowAgentTranscript}
-                            />
-                          </div>
-                        );
-                      }
-
-                      return (
-                        <div key={entry.key} id={`chat-message-${entry.originalIndex}`}>
-                          <div className={entry.messages.length > 1 ? "message-group mb-3 rounded-[18px] border border-black/5 bg-white/55 px-3 py-1" : undefined}>
-                            {entry.messages.map((groupMessage, messageIndex) => (
-                              <Suspense key={`${entry.key}-${groupMessage.originalIndex}`} fallback={<MarkdownLoadFallback />}>
-                                <MessageCard
-                                  message={groupMessage.message}
-                                  sessionId={activeSessionId ?? undefined}
-                                  isLast={isLastMessage && messageIndex === entry.messages.length - 1}
-                                  isRunning={isRunning}
-                                  showRoleLabel
-                                  permissionRequest={permissionRequests[0]?.toolName === "AskUserQuestion" ? undefined : permissionRequests[0]}
-                                  onPermissionResult={handlePermissionResult}
-                                  onReviseUserPrompt={handleReviseUserPrompt}
-                                />
-                              </Suspense>
-                            ))}
-                          </div>
-                          {isTurnPrompt && collapsibleTurn && (
-                            <button
-                              type="button"
-                              data-completed-turn-toggle={collapsibleTurn.key}
-                              aria-expanded={turnExpanded}
-                              className="mb-5 mt-4 flex w-full items-center gap-2 border-b border-black/8 pb-3 text-left text-[13px] text-muted transition hover:text-ink-800"
-                              onClick={() => setExpandedCompletedTurnKeys((current) => ({
-                                ...current,
-                                [collapsibleTurn.key]: !turnExpanded,
-                              }))}
-                            >
-                              <span>{formatCompletedTurnDuration(collapsibleTurn.durationMs)}</span>
-                              {collapsibleTurn.toolCount > 0 && <span className="text-muted-light">· {collapsibleTurn.toolCount} 次工具</span>}
-                              <ChevronDown className={`h-4 w-4 transition-transform ${turnExpanded ? "rotate-180" : "-rotate-90"}`} aria-hidden="true" />
-                              <span className="sr-only">{turnExpanded ? "收起过程" : "展开过程"}</span>
-                            </button>
-                          )}
-                        </div>
-                      );
-                    })
-                    }</>
-                  )}
-
-                  {showThinkingPlaceholder && <ThinkingTextPlaceholder />}
-
-                  {(showPartialMessage || partialMessage.trim()) && (
-                    <div className="partial-message rounded-[14px] border border-[#dde2e8] bg-white px-4 py-3.5 shadow-[0_1px_2px_rgba(30,38,52,0.04)]">
-                      <div className="mb-2 flex items-center gap-2 text-xs font-semibold text-muted">
-                        <span className="h-2 w-2 animate-pulse rounded-full bg-accent" />
-                        <span>正在生成</span>
-                      </div>
-                      {partialMessage.trim() && (
-                        <div data-streaming-response className="whitespace-pre-wrap break-words text-[14px] leading-7 text-ink-900">
-                          {partialMessage}
-                        </div>
-                      )}
-                      {showPartialMessage && (
-                        <div className="mt-3 flex flex-col gap-2 px-1">
-                        <div className="relative h-3 w-2/12 overflow-hidden rounded-full bg-ink-900/10">
-                          <div className="absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-ink-900/30 to-transparent animate-shimmer" />
-                        </div>
-                        <div className="relative h-3 w-full overflow-hidden rounded-full bg-ink-900/10">
-                          <div className="absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-ink-900/30 to-transparent animate-shimmer" />
-                        </div>
-                        <div className="relative h-3 w-full overflow-hidden rounded-full bg-ink-900/10">
-                          <div className="absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-ink-900/30 to-transparent animate-shimmer" />
-                        </div>
-                        <div className="relative h-3 w-full overflow-hidden rounded-full bg-ink-900/10">
-                          <div className="absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-ink-900/30 to-transparent animate-shimmer" />
-                        </div>
-                        <div className="relative h-3 w-4/12 overflow-hidden rounded-full bg-ink-900/10">
-                          <div className="absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-ink-900/30 to-transparent animate-shimmer" />
-                        </div>
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                  {trailingTurnFileChanges && (
-                    <TurnFileChangesCard
-                      messages={trailingTurnFileChanges.messages}
-                      workspace={activeSession?.cwd}
-                    />
-                  )}
+                  <ChatMessages
+                    activeSessionId={activeSessionId}
+                    activeSessionCwd={activeSession?.cwd}
+                    activityRailTab={activityRailTab}
+                    renderEntries={renderEntries}
+                    trailingTurnFileChanges={trailingTurnFileChanges}
+                    workflowAgentsById={workflowAgentsById}
+                    processHistoryExpanded={processHistoryExpanded}
+                    processHistorySummary={processHistorySummary}
+                    expandedCompletedTurnKeys={expandedCompletedTurnKeys}
+                    getCollapsibleTurnForEntry={getCollapsibleTurnForEntry}
+                    onToggleProcessHistory={() => setExpandedProcessHistorySessionId((current) => (
+                      current === activeSessionId ? null : activeSessionId
+                    ))}
+                    onToggleCompletedTurn={(key) => setExpandedCompletedTurnKeys((current) => ({
+                      ...current,
+                      [key]: !current[key],
+                    }))}
+                    onOpenWorkflowAgentTranscript={openWorkflowAgentTranscript}
+                    isRunning={isRunning}
+                    permissionRequest={permissionRequests[0]}
+                    onPermissionResult={handlePermissionResult}
+                    onReviseUserPrompt={handleReviseUserPrompt}
+                    showThinkingPlaceholder={showThinkingPlaceholder}
+                    partialMessage={partialMessage}
+                    showPartialMessage={showPartialMessage}
+                    markdownFallback={<MarkdownLoadFallback />}
+                    thinkingPlaceholder={<ThinkingTextPlaceholder />}
+                  />
 
                   {directDatasetLaunch && (
                     <PluginInlineInteraction

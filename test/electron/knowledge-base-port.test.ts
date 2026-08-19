@@ -87,6 +87,15 @@ test('directory import returns a visible background job instead of blocking IPC 
   assert.match(ui, /setInterval\(\(\) => \{\s*void refreshItems\(\)/)
 })
 
+test('knowledge base UI only allows adding directory sources', () => {
+  const ui = readFileSync('src/ui/components/KnowledgeBaseModal.tsx', 'utf8')
+  assert.match(ui, /function AddDirectoryButton/)
+  assert.match(ui, /knowledge-base:add-directory/)
+  assert.match(ui, /添加目录/)
+  assert.doesNotMatch(ui, /AddSourceDialog/)
+  assert.doesNotMatch(ui, /knowledge-base:add-(?:files|url|note)/)
+})
+
 test('knowledge Markdown previews resolve relative document links from their source directory', () => {
   const service = readFileSync('src/electron/libs/knowledge-base/service.ts', 'utf8')
   const preview = readFileSync('src/ui/components/knowledge-base/KnowledgeFilePreview.tsx', 'utf8')
