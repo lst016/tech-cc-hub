@@ -52,7 +52,7 @@ type LocalBrowserTarget = {
 const RECENT_LOCAL_BROWSER_TARGETS_KEY = "tech-cc-hub:browser-workbench:recent-local-targets";
 const COMMON_LOCAL_BROWSER_PORTS = [3000, 4173, 5173, 8000, 8001, 8080];
 const MAX_LOCAL_BROWSER_TARGETS = 5;
-const MAX_RECENT_LOCAL_BROWSER_TARGETS = 5;
+const MAX_RECENT_LOCAL_BROWSER_TARGETS = 20;
 
 type LocalTargetStatus = "checking" | "online" | "offline" | "unknown";
 
@@ -337,7 +337,7 @@ function buildLocalBrowserTargets(workspaceKey: string): LocalBrowserTarget[] {
     addTarget(toBrowserPageTarget(`http://localhost:${port}/`, { idPrefix: "default", localOnly: true }));
   }
 
-  return Array.from(targets.values()).slice(0, MAX_LOCAL_BROWSER_TARGETS);
+  return Array.from(targets.values()).slice(0, MAX_RECENT_LOCAL_BROWSER_TARGETS);
 }
 
 function toBrowserWorkbenchUrl(value: string) {
@@ -410,6 +410,8 @@ export function BrowserWorkbenchPage({
   const setSessionBrowserAnnotations = useAppStore((store) => store.setBrowserWorkbenchAnnotations);
   const setSessionBrowserAnnotationTool = useAppStore((store) => store.setBrowserWorkbenchAnnotationTool);
   const [url, setUrl] = useState(() => normalizeWorkbenchUrl(browserState?.url || initialUrl) ?? browserState?.url ?? initialUrl);
+  const [searchEngine, setSearchEngine] = useState<"baidu" | "google">("baidu");
+  const [showHistory, setShowHistory] = useState(false);
   const [state, setState] = useState<BrowserWorkbenchState>(defaultBrowserState);
   const [annotations, setAnnotations] = useState<BrowserWorkbenchAnnotation[]>(() => browserState?.annotations ?? []);
   const [hasBrowserTab, setHasBrowserTab] = useState(() => browserState?.hasBrowserTab ?? Boolean(browserState?.url || initialUrl));
@@ -1180,41 +1182,91 @@ export function BrowserWorkbenchPage({
                 </div>
               </div>
             ) : showLocalLauncher && (
-              <div className="flex h-full justify-center overflow-y-auto px-6 py-2">
-                <div className="w-full max-w-[620px]">
-                  <div className="mb-2 text-[15px] font-medium text-muted">最近 / 本地</div>
-                  <div className="grid gap-3">
-                    {localTargets.slice(0, MAX_LOCAL_BROWSER_TARGETS).map((target) => {
-                      const status = localTargetStatus[target.id]
-                        ?? (isProbeableBrowserTarget(target.url) ? "checking" : "unknown");
-                      return (
-                        <button
-                          key={target.id}
-                          type="button"
-                          onClick={() => handleOpenLocalTarget(target.url)}
-                          className="group grid min-h-[98px] grid-cols-[auto_1fr_auto] items-center gap-5 rounded-[18px] border border-black/8 bg-white px-4 text-left shadow-sm transition hover:border-black/14 hover:bg-[#f7f8fa] hover:shadow-[0_12px_32px_rgba(30,38,52,0.08)]"
-                          aria-label={`打开 ${target.title}`}
-                        >
-                          <LocalTargetPreview target={target} />
-                          <div className="min-w-0">
-                            <div className="truncate text-[18px] font-semibold text-ink-900">{target.title}</div>
-                            <div className="mt-1 truncate text-[17px] text-muted">{target.url}</div>
-                            {(target.current || target.recent) && (
-                              <div className="mt-2 inline-flex rounded-md border border-black/8 bg-surface px-2 py-0.5 text-[11px] font-medium text-muted">
-                                {target.current ? "当前" : "最近"}
-                              </div>
-                            )}
-                          </div>
-                          <div className="flex h-full flex-col items-end justify-center gap-4">
-                            <span className={`h-2.5 w-2.5 rounded-full ${status === "online" ? "bg-[#00a63e]" : status === "checking" ? "animate-pulse bg-amber-500" : "bg-ink-900/18"}`} />
-                            <span className="rounded-lg border border-black/8 bg-white px-3 py-1 text-sm font-medium text-muted transition group-hover:text-ink-800">
-                              打开
-                            </span>
-                          </div>
-                        </button>
-                      );
-                    })}
+              <div className="h-full overflow-y-auto bg-white px-8 py-12">
+                <div className="mx-auto w-full max-w-[680px]">
+                  <div className="flex items-center gap-4">
+                    <div className="grid h-12 w-12 place-items-center rounded-2xl border border-black/8 bg-surface-secondary text-ink-700">
+                      <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                        <rect x="4" y="4" width="16" height="16" rx="4" /><path d="M8 9.5h8M8 14.5h5" />
+                      </svg>
+                    </div>
+                    <h2 className="text-2xl font-semibold tracking-tight text-ink-900">浏览器</h2>
                   </div>
+
+                  <form
+                    className="mt-8 flex h-12 items-center gap-3 rounded-full bg-surface-secondary px-4 focus-within:ring-2 focus-within:ring-accent/25"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      const value = url.trim();
+                      void openUrl(value && !normalizeWorkbenchUrl(value)
+                        ? `${searchEngine === "baidu" ? "https://www.baidu.com/s?wd=" : "https://www.google.com/search?q="}${encodeURIComponent(value)}`
+                        : value);
+                    }}
+                  >
+                    <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0 text-muted" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                      <circle cx="11" cy="11" r="6.5" /><path d="m16 16 4.5 4.5" />
+                    </svg>
+                    <input
+                      value={url}
+                      onChange={(event) => {
+                        setUrlEditing(true);
+                        setUrl(event.target.value);
+                      }}
+                      onBlur={() => setUrlEditing(false)}
+                      className="min-w-0 flex-1 bg-transparent text-sm text-ink-800 outline-none placeholder:text-muted"
+                      placeholder="输入网址或搜索内容..."
+                      spellCheck={false}
+                    />
+                  </form>
+
+                  <section className="mt-10">
+                    <div className="flex items-center justify-between gap-3">
+                      <h3 className="text-base font-medium text-ink-900">历史</h3>
+                      <button
+                        type="button"
+                        onClick={() => setShowHistory((current) => !current)}
+                        className="text-xs text-muted transition hover:text-ink-800"
+                      >
+                        {showHistory ? "收起" : "展开"}
+                      </button>
+                    </div>
+                    {showHistory && (
+                      <div className="mt-3 overflow-hidden rounded-xl border border-black/6 bg-white">
+                        {localTargets.length > 0 ? localTargets.slice(0, 20).map((target) => (
+                          <button
+                            key={target.id}
+                            type="button"
+                            onClick={() => handleOpenLocalTarget(target.url)}
+                            className="flex min-h-14 w-full items-center gap-3 border-b border-black/6 px-4 text-left last:border-b-0 hover:bg-surface-secondary"
+                          >
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate text-sm text-ink-800">{target.title}</span>
+                              <span className="mt-0.5 block truncate text-xs text-muted">{target.url}</span>
+                            </span>
+                            <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0 text-ink-400" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="m9 5 7 7-7 7" /></svg>
+                          </button>
+                        )) : (
+                          <p className="px-4 py-5 text-sm text-muted">暂无浏览记录</p>
+                        )}
+                      </div>
+                    )}
+                  </section>
+
+                  <section className="mt-10">
+                    <h3 className="text-base font-medium text-ink-900">浏览器设置</h3>
+                    <div className="mt-3 flex min-h-14 items-center gap-4 rounded-xl border border-black/6 bg-white px-4">
+                      <span className="flex-1 text-sm text-ink-800">搜索引擎</span>
+                      <select
+                        value={searchEngine}
+                        onChange={(event) => setSearchEngine(event.target.value as "baidu" | "google")}
+                        className="bg-transparent text-sm text-muted outline-none"
+                        aria-label="搜索引擎"
+                      >
+                        <option value="baidu">百度</option>
+                        <option value="google">Google</option>
+                      </select>
+                    </div>
+                  </section>
                 </div>
               </div>
             )}

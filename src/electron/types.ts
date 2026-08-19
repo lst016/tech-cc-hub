@@ -75,6 +75,12 @@ export type RuntimeOverrides = {
   runSurface?: AgentRunSurface;
   agentId?: string;
   outputFormat?: "json" | "none";
+  latencyTrace?: {
+    traceId: string;
+    submittedAt: number;
+    ipcSentAt: number;
+    titleMs?: number;
+  };
 };
 
 export type ChannelProviderId =

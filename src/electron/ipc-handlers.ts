@@ -2240,10 +2240,19 @@ export async function handleClientEvent(event: ClientEvent, context: ClientEvent
   }
 
   if (event.type === "session.start") {
+    const ipcReceivedAt = Date.now();
     const displayPrompt = event.payload.prompt;
     const agentPromptInput = event.payload.agentPrompt?.trim() ? event.payload.agentPrompt : displayPrompt;
     const agentPrompt = await mergePromptWithKnowledgeContext(agentPromptInput, event.payload.cwd);
     const { displayAttachments, agentAttachments } = await preparePromptAttachmentsForSession(event.payload.attachments);
+    console.info("[latency][ipc-preprocess]", {
+      traceId: event.payload.runtime?.latencyTrace?.traceId,
+      phase: "start",
+      ipcDeliveryMs: event.payload.runtime?.latencyTrace
+        ? ipcReceivedAt - event.payload.runtime.latencyTrace.ipcSentAt
+        : undefined,
+      preprocessMs: Date.now() - ipcReceivedAt,
+    });
     const config = getCurrentApiConfig();
     const requestedModel = event.payload.runtime?.model?.trim() || config?.model;
     const requestedConfigProfileId = event.payload.runtime?.configProfileId?.trim();
@@ -2366,6 +2375,7 @@ export async function handleClientEvent(event: ClientEvent, context: ClientEvent
       runtime: runnerRuntime,
       session,
       resumeSessionId: session.claudeSessionId,
+      ipcPreprocessMs: Date.now() - ipcReceivedAt,
       onEvent: emit,
       onSessionUpdate: (updates) => {
         store.updateSession(session.id, updates);
@@ -2394,6 +2404,7 @@ export async function handleClientEvent(event: ClientEvent, context: ClientEvent
   }
 
   if (event.type === "session.continue") {
+    const ipcReceivedAt = Date.now();
     const session = store.getSession(event.payload.sessionId);
     if (!session) {
       emit({ type: "session.deleted", payload: { sessionId: event.payload.sessionId } });
@@ -2411,6 +2422,15 @@ export async function handleClientEvent(event: ClientEvent, context: ClientEvent
     const storagePrompt = redactFigmaMcpOAuthCallbackPrompt(displayPrompt);
     const isFigmaOAuthCallback = isFigmaMcpOAuthCallbackPrompt(displayPrompt);
     const { displayAttachments, agentAttachments: currentAgentAttachments } = await preparePromptAttachmentsForSession(event.payload.attachments);
+    console.info("[latency][ipc-preprocess]", {
+      traceId: event.payload.runtime?.latencyTrace?.traceId,
+      sessionId: session.id,
+      phase: "continue",
+      ipcDeliveryMs: event.payload.runtime?.latencyTrace
+        ? ipcReceivedAt - event.payload.runtime.latencyTrace.ipcSentAt
+        : undefined,
+      preprocessMs: Date.now() - ipcReceivedAt,
+    });
     const replacingHistoryId = event.payload.replaceHistoryId?.trim();
 
     if (replacingHistoryId) {

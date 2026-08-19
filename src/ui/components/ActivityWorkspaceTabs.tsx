@@ -19,6 +19,7 @@ import {
 type ActivityWorkspaceTabsProps = {
   activeTab: ActivityWorkspaceTab;
   showBrowserTab: boolean;
+  showBrowserStartTab?: boolean;
   browserTabs?: BrowserWorkspaceTabItem[];
   showSidechatTab?: boolean;
   showGitTab?: boolean;
@@ -32,6 +33,7 @@ type ActivityWorkspaceTabsProps = {
   showCreateSidechatTab?: boolean;
   showCreateTerminalTab?: boolean;
   onSelectTab: (tab: ActivityWorkspaceTab) => void;
+  onClosePreviewTab?: () => void;
   onCloseBrowserTab?: (tab: BrowserInstanceTab | "browser") => void;
   onCreateBrowserTab?: () => void;
   onCloseSidechatTab?: () => void;
@@ -46,7 +48,7 @@ type ActivityWorkspaceTabsProps = {
 };
 
 function iconForTab(tab: ActivityWorkspaceTab | ActivityWorkspaceCreateOptionId) {
-  if (tab === "browser" || tab.startsWith("browser:")) {
+  if (tab === "browser" || tab === "browser-start" || tab.startsWith("browser:")) {
     return (
       <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
         <circle cx="12" cy="12" r="8.5" />
@@ -71,6 +73,17 @@ function iconForTab(tab: ActivityWorkspaceTab | ActivityWorkspaceCreateOptionId)
     return (
       <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
         <path d="M5 5h14M5 12h10M5 19h7" />
+      </svg>
+    );
+  }
+
+  if (tab === "workbench") {
+    return (
+      <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+        <rect x="4" y="4" width="6.5" height="6.5" rx="1.25" />
+        <rect x="13.5" y="4" width="6.5" height="6.5" rx="1.25" />
+        <rect x="4" y="13.5" width="6.5" height="6.5" rx="1.25" />
+        <rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.25" />
       </svg>
     );
   }
@@ -122,6 +135,7 @@ function tabClassName(active: boolean) {
 export function ActivityWorkspaceTabs({
   activeTab,
   showBrowserTab,
+  showBrowserStartTab = false,
   browserTabs = [],
   showSidechatTab = false,
   showGitTab = false,
@@ -135,6 +149,7 @@ export function ActivityWorkspaceTabs({
   showCreateSidechatTab,
   showCreateTerminalTab,
   onSelectTab,
+  onClosePreviewTab,
   onCloseBrowserTab,
   onCreateBrowserTab,
   onCloseSidechatTab,
@@ -153,6 +168,7 @@ export function ActivityWorkspaceTabs({
   const tabs = buildActivityWorkspaceTabs({
     activeTab,
     showBrowserTab,
+    showBrowserStartTab,
     showSidechatTab,
     showGitTab,
     showTerminalTab,
@@ -248,8 +264,10 @@ export function ActivityWorkspaceTabs({
           const labelWidthClass = isBrowserTab
             ? "max-w-[120px]"
             : isWorkflowAgentTab ? "max-w-[112px]" : "max-w-[160px]";
-          const closeHandler = isBrowserTab
-            ? () => onCloseBrowserTab?.(tab.id as BrowserInstanceTab | "browser")
+          const closeHandler = tab.id === "preview"
+            ? onClosePreviewTab
+            : isBrowserTab
+              ? () => onCloseBrowserTab?.(tab.id as BrowserInstanceTab | "browser")
             : tab.id === "sidechat"
               ? onCloseSidechatTab
             : tab.id === "git"

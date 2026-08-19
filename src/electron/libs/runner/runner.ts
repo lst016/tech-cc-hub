@@ -203,6 +203,7 @@ export type RunnerOptions = {
   resumeSessionId?: string;
   onEvent: (event: ServerEvent) => void;
   onSessionUpdate?: (updates: Partial<Session>) => void;
+  ipcPreprocessMs?: number;
   /** Rebuild a provider session from local history after an empty success. */
   onEmptySuccess?: () => Promise<boolean> | boolean;
 };
@@ -753,6 +754,12 @@ function appendBoundedText(current: string, chunk: string, maxChars: number): st
   return next.length > maxChars ? next.slice(-maxChars) : next;
 }
 
+function getVisibleStreamText(message: SDKMessage): string {
+  if (message.type !== "stream_event" || !isRecord(message.event)) return "";
+  const delta = isRecord(message.event.delta) ? message.event.delta : undefined;
+  return delta?.type === "text_delta" && typeof delta.text === "string" ? delta.text : "";
+}
+
 export async function runClaude(options: RunnerOptions): Promise<RunnerHandle> {
   const {
     prompt,
@@ -767,8 +774,19 @@ export async function runClaude(options: RunnerOptions): Promise<RunnerHandle> {
     onEvent,
     onSessionUpdate,
     onEmptySuccess,
+    ipcPreprocessMs,
   } = options;
   const abortController = new AbortController();
+  const runnerStartedAt = Date.now();
+  const latencyTrace = runtime?.latencyTrace;
+  let sdkQueryStartedAt: number | undefined;
+  let firstSdkEventAt: number | undefined;
+  let firstAgentActivityAt: number | undefined;
+  let firstAssistantTextAt: number | undefined;
+  let sdkReportedTtftMs: number | undefined;
+  let modelWaitStartedAt: number | undefined;
+  const toolStartedAtById = new Map<string, number>();
+  const toolStatsByName = new Map<string, { count: number; totalMs: number; maxMs: number }>();
   const permissionMode = normalizeReleasePermissionMode(runtime?.permissionMode);
   const sdkSandboxEnabled = permissionMode !== "bypassPermissions";
   const isLarkChannelSession = promptOrigin.kind === "channel" && promptOrigin.server.toLowerCase() === "lark";
@@ -1494,6 +1512,23 @@ export async function runClaude(options: RunnerOptions): Promise<RunnerHandle> {
         structuredOutputIntent,
       });
 
+      sdkQueryStartedAt = Date.now();
+      modelWaitStartedAt = sdkQueryStartedAt;
+      console.info("[latency][sdk-query]", {
+        traceId: latencyTrace?.traceId,
+        sessionId: session.id,
+        model: effectiveModel,
+        titleMs: latencyTrace?.titleMs,
+        ipcDeliveryMs: latencyTrace ? runnerStartedAt - latencyTrace.ipcSentAt : undefined,
+        ipcPreprocessMs,
+        runnerSetupMs: sdkQueryStartedAt - runnerStartedAt,
+        submitToSdkMs: latencyTrace ? sdkQueryStartedAt - latencyTrace.submittedAt : undefined,
+        promptChars: currentAgentPrompt.length,
+        attachmentCount: attachments.length,
+        builtinMcpServerCount: enabledBuiltinMcpServerNames.length,
+        skillCount: enabledSkills?.length ?? 0,
+        resume: Boolean(resumeSessionId),
+      });
       const q = query({
         prompt: promptInput,
         options: {
@@ -1662,7 +1697,84 @@ export async function runClaude(options: RunnerOptions): Promise<RunnerHandle> {
 
       for await (const rawMessage of q) {
         runnerWatchdog.touch();
+        const messageReceivedAt = Date.now();
         const message = normalizeKnownToolInputsInMessage(rawMessage);
+        if (firstSdkEventAt === undefined) {
+          firstSdkEventAt = messageReceivedAt;
+          console.info("[latency][first-sdk-event]", {
+            traceId: latencyTrace?.traceId,
+            sessionId: session.id,
+            model: effectiveModel,
+            eventType: message.type,
+            sdkFirstEventMs: sdkQueryStartedAt ? messageReceivedAt - sdkQueryStartedAt : undefined,
+            submitToFirstEventMs: latencyTrace ? messageReceivedAt - latencyTrace.submittedAt : undefined,
+          });
+        }
+        const streamMessage = message as unknown as Record<string, unknown>;
+        if (typeof streamMessage.ttft_ms === "number") {
+          sdkReportedTtftMs ??= streamMessage.ttft_ms;
+        }
+        const toolUses = getToolUsesFromMessage(message);
+        const toolResultIds = getToolResultIdsFromMessage(message);
+        const visibleStreamText = getVisibleStreamText(message);
+        if (firstAgentActivityAt === undefined && (toolUses.length > 0 || visibleStreamText.length > 0 || hasAssistantTextActivity(message))) {
+          firstAgentActivityAt = messageReceivedAt;
+          console.info("[latency][first-agent-activity]", {
+            traceId: latencyTrace?.traceId,
+            sessionId: session.id,
+            model: effectiveModel,
+            activityType: toolUses.length > 0 ? "tool_use" : "assistant_text",
+            sdkTtftMs: sdkReportedTtftMs,
+            sdkToActivityMs: sdkQueryStartedAt ? messageReceivedAt - sdkQueryStartedAt : undefined,
+            submitToActivityMs: latencyTrace ? messageReceivedAt - latencyTrace.submittedAt : undefined,
+          });
+        }
+        if (firstAssistantTextAt === undefined && (visibleStreamText.length > 0 || hasAssistantTextActivity(message))) {
+          firstAssistantTextAt = messageReceivedAt;
+          console.info("[latency][first-assistant-text]", {
+            traceId: latencyTrace?.traceId,
+            sessionId: session.id,
+            model: effectiveModel,
+            sdkTtftMs: sdkReportedTtftMs,
+            sdkToAssistantTextMs: sdkQueryStartedAt ? messageReceivedAt - sdkQueryStartedAt : undefined,
+            firstEventToAssistantTextMs: firstSdkEventAt ? messageReceivedAt - firstSdkEventAt : undefined,
+            submitToAssistantTextMs: latencyTrace ? messageReceivedAt - latencyTrace.submittedAt : undefined,
+          });
+        }
+        for (const toolUse of toolUses) {
+          toolStartedAtById.set(toolUse.id, messageReceivedAt);
+          console.info("[latency][tool-start]", {
+            traceId: latencyTrace?.traceId,
+            sessionId: session.id,
+            toolUseId: toolUse.id,
+            toolName: toolUse.name,
+            modelWaitMs: modelWaitStartedAt ? messageReceivedAt - modelWaitStartedAt : undefined,
+            sinceSdkQueryMs: sdkQueryStartedAt ? messageReceivedAt - sdkQueryStartedAt : undefined,
+          });
+        }
+        if (toolUses.length > 0) modelWaitStartedAt = undefined;
+        for (const toolUseId of toolResultIds) {
+          const toolName = toolUseNamesById.get(toolUseId) ?? "unknown";
+          const startedAt = toolStartedAtById.get(toolUseId);
+          const roundTripMs = startedAt ? messageReceivedAt - startedAt : undefined;
+          if (roundTripMs !== undefined) {
+            const current = toolStatsByName.get(toolName) ?? { count: 0, totalMs: 0, maxMs: 0 };
+            toolStatsByName.set(toolName, {
+              count: current.count + 1,
+              totalMs: current.totalMs + roundTripMs,
+              maxMs: Math.max(current.maxMs, roundTripMs),
+            });
+          }
+          console.info("[latency][tool-end]", {
+            traceId: latencyTrace?.traceId,
+            sessionId: session.id,
+            toolUseId,
+            toolName,
+            roundTripMs,
+          });
+          toolStartedAtById.delete(toolUseId);
+        }
+        if (toolResultIds.length > 0 && toolStartedAtById.size === 0) modelWaitStartedAt = messageReceivedAt;
         const backgroundLevelTransition = backgroundLifecycle.observeMessage(message);
         const completeBackgroundAfterMessage = backgroundLevelTransition.completed;
         if (hasAssistantTextActivity(message)) {
@@ -1726,6 +1838,28 @@ export async function runClaude(options: RunnerOptions): Promise<RunnerHandle> {
               ].filter(Boolean).join(":")
             : undefined;
           const stopReason = typeof resultMeta.stop_reason === "string" ? resultMeta.stop_reason : undefined;
+          const usage = isRecord(resultMeta.usage) ? resultMeta.usage : undefined;
+          console.info("[latency][result]", {
+            traceId: latencyTrace?.traceId,
+            sessionId: session.id,
+            model: effectiveModel,
+            stopReason,
+            totalMs: latencyTrace ? messageReceivedAt - latencyTrace.submittedAt : messageReceivedAt - runnerStartedAt,
+            sdkTotalMs: sdkQueryStartedAt ? messageReceivedAt - sdkQueryStartedAt : undefined,
+            durationMs: resultMeta.duration_ms,
+            durationApiMs: resultMeta.duration_api_ms,
+            numTurns: resultMeta.num_turns,
+            totalCostUsd: resultMeta.total_cost_usd,
+            inputTokens: usage?.input_tokens,
+            outputTokens: usage?.output_tokens,
+            cacheCreationInputTokens: usage?.cache_creation_input_tokens,
+            cacheReadInputTokens: usage?.cache_read_input_tokens,
+            toolCount: [...toolStatsByName.values()].reduce((sum, stats) => sum + stats.count, 0),
+            pendingToolCount: toolStartedAtById.size,
+            tools: [...toolStatsByName.entries()]
+              .map(([toolName, stats]) => ({ toolName, ...stats }))
+              .sort((left, right) => right.totalMs - left.totalMs),
+          });
           if (origin || stopReason === "refusal") {
             console.info("[runner][result]", {
               sessionId: session.id,
@@ -2162,25 +2296,31 @@ function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function getToolUsesFromMessage(message: SDKMessage): Array<{ id: string; name: string }> {
+  if (message.type !== "assistant") return [];
+  return getSdkMessageContentBlocks(message).flatMap((item) => {
+    if (!isRecord(item) || item.type !== "tool_use") return [];
+    const id = typeof item.id === "string" ? item.id : "";
+    const name = typeof item.name === "string" ? item.name : "";
+    return id && name ? [{ id, name }] : [];
+  });
+}
+
+function getToolResultIdsFromMessage(message: SDKMessage): string[] {
+  if (message.type !== "user") return [];
+  return getSdkMessageContentBlocks(message).flatMap((item) => (
+    isRecord(item) && item.type === "tool_result" && typeof item.tool_use_id === "string"
+      ? [item.tool_use_id]
+      : []
+  ));
+}
+
 function recordToolUseNamesFromMessage(
   message: SDKMessage,
   toolUseNamesById: Map<string, string>,
 ): void {
-  if (message.type !== "assistant") {
-    return;
-  }
-
-  const content = getSdkMessageContentBlocks(message);
-  for (const item of content) {
-    if (!isRecord(item) || item.type !== "tool_use") {
-      continue;
-    }
-
-    const toolUseId = typeof item.id === "string" ? item.id : "";
-    const toolName = typeof item.name === "string" ? item.name : "";
-    if (toolUseId && toolName) {
-      toolUseNamesById.set(toolUseId, toolName);
-    }
+  for (const toolUse of getToolUsesFromMessage(message)) {
+    toolUseNamesById.set(toolUse.id, toolUse.name);
   }
 }
 

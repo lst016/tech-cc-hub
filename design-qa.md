@@ -79,6 +79,67 @@ final result: passed
 
 ---
 
+# Design QA — 工作台内部系统快捷入口
+
+## Comparison target
+
+- Source visual truth: `C:/Users/LUSHEN~1/AppData/Local/Temp/codex-clipboard-938125f4-3ba0-4bd3-9805-60141ff4a02f.png`.
+- Browser-rendered implementation: `D:/tool/tech-cc-hub/.tmp/product-design/internal-shortcuts/workbench-shortcuts.png`.
+- Full-view comparison evidence: both images were opened together in one comparison input before this report.
+
+## Viewport and state
+
+- Source pixels: 1269 x 452, a cropped desktop application-grid reference with unknown CSS density.
+- Implementation pixels and CSS viewport: 1280 x 720 at device scale 1.
+- State: light theme, workbench selected, three internal-system shortcuts visible above the existing functional tools.
+- Normalization: the reference is a focused application-grid crop while the implementation is a complete product window, so the shortcut regions were compared at their native density and equivalent default state rather than forcing a misleading full-frame pixel match.
+
+## Required fidelity surfaces
+
+- Fonts and typography: passed. The shortcut names use the product's existing compact CJK system font, centered medium weight, and single-line labels matching the reference hierarchy.
+- Spacing and layout rhythm: passed. Three equal-width tiles use consistent gaps, centered 48px icon containers, generous card padding, and rounded low-contrast surfaces without compressing the existing workbench tools.
+- Colors and visual tokens: passed. The neutral workbench surface and subtle borders remain unchanged; violet, orange, and blue are limited to semantic icon accents.
+- Image quality and asset fidelity: passed. The reference's app imagery is represented with the project's existing Lucide vector icon dependency; no placeholder, handcrafted SVG, emoji, CSS drawing, or new dependency was introduced.
+- Copy and content: passed. `SkillHub`, `AI 生视频`, and `模型网关` are concise, distinct, and grouped under `AI 中台`.
+
+## Findings
+
+- P0: none.
+- P1: none.
+- P2: none.
+- P3: the supplied reference uses richer full-color product pictograms, while the implementation uses semantic line icons because no three matching brand icon assets were supplied. The white icon containers, accent colors, card proportions, and centered labels preserve the intended visual pattern.
+
+## Interaction and accessibility checks
+
+- Clicking `SkillHub`: passed; a new `ai.pocketcity.com` browser tab is created while the workbench remains available.
+- Dream and Models routing: passed through the same URL-based browser callback and focused regression coverage.
+- Keyboard/accessibility: passed; each shortcut is a native button with an explicit Chinese `aria-label`, visible focus ring, tooltip, and text label.
+- Browser console: passed with zero errors during the scoped flow.
+
+## Comparison history
+
+### Iteration 1
+
+- Finding: no actionable P0, P1, or P2 mismatch was visible in the combined comparison.
+- Fixes made after comparison: none.
+- Post-fix evidence: the original implementation capture remains the accepted visual evidence.
+
+## Implementation checklist
+
+- [x] Add an independent internal-system section.
+- [x] Match the reference's centered icon-tile interaction pattern.
+- [x] Open each system in a new in-app browser page.
+- [x] Preserve the existing workbench tools and visual tokens.
+- [x] Verify primary interaction, accessibility, console state, lint, and regression tests.
+
+## Follow-up polish
+
+- Replace the three semantic icons with official square brand assets if those assets become available.
+
+final result: passed
+
+---
+
 # Design QA: OpenConnector independent column scrolling
 
 ## Comparison target

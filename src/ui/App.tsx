@@ -49,7 +49,7 @@ import { shouldShowChatThinkingPlaceholder } from "./utils/chat-thinking-state";
 import { keepLatestApiRetryPerTurn } from "./utils/api-retry-messages";
 import {
   DEFAULT_ACTIVITY_RAIL_TAB,
-  TASK_BOARD_PLUGIN_ID,
+  TASK_BOARD_PLUGIN_TAB_ID,
   buildWorkflowAgentWorkspaceTabs,
   getActivityRailTabAfterClosingWorkflowAgent,
   getBrowserInstanceIdFromTab,
@@ -352,7 +352,6 @@ function App() {
   const [openWorkspacePluginIdsBySessionId, setOpenWorkspacePluginIdsBySessionId] = useState<Record<string, string[]>>({});
   const openWorkspacePluginIdsBySessionIdRef = useRef(openWorkspacePluginIdsBySessionId);
   openWorkspacePluginIdsBySessionIdRef.current = openWorkspacePluginIdsBySessionId;
-  const autoPinnedTaskBoardSessionIdsRef = useRef(new Set<string>());
   const [runtimeSource, setRuntimeSource] = useState<DevElectronRuntimeSource>(() => getDevElectronRuntimeSource());
   const [appUpdateStatus, setAppUpdateStatus] = useState<AppUpdateStatus | null>(null);
   const [directDatasetLaunchBySessionId, setDirectDatasetLaunchBySessionId] = useState<Record<string, DatasetConfigLaunch>>({});
@@ -399,6 +398,8 @@ function App() {
   }, [runtimeSource]);
 
   const activeSessionId = useAppStore((s) => s.activeSessionId);
+  const activeSessionIdRef = useRef(activeSessionId);
+  activeSessionIdRef.current = activeSessionId;
   const onActiveSessionStreamingUpdatedRef = useRef<() => void>(() => {});
   const handleActiveSessionStreamingUpdate = useCallback(() => {
     onActiveSessionStreamingUpdatedRef.current();
@@ -790,7 +791,7 @@ function App() {
         } catch {
           return "浏览器";
         }
-      })() : "新浏览器",
+      })() : "浏览器",
       title: instance.url || "最近 / 本地",
     }));
   const activeHasBrowserTab = activeBrowserTabs.length > 0 || activeBrowserWorkbenchState?.hasBrowserTab === true;
@@ -1130,21 +1131,6 @@ function App() {
     if (!connected) return;
     sendEvent({ type: "mcp.list" });
   }, [connected, sendEvent]);
-
-  useEffect(() => {
-    if (!activeSessionId) return;
-    if (!workspacePlugins.some((plugin) => plugin.id === TASK_BOARD_PLUGIN_ID)) return;
-    if (autoPinnedTaskBoardSessionIdsRef.current.has(activeSessionId)) return;
-    autoPinnedTaskBoardSessionIdsRef.current.add(activeSessionId);
-    setOpenWorkspacePluginIdsBySessionId((prev) => {
-      const current = prev[activeSessionId] ?? [];
-      if (current.includes(TASK_BOARD_PLUGIN_ID)) return prev;
-      return {
-        ...prev,
-        [activeSessionId]: [...current, TASK_BOARD_PLUGIN_ID],
-      };
-    });
-  }, [activeSessionId, workspacePlugins]);
 
   useEffect(() => {
     let cancelled = false;
@@ -1743,14 +1729,26 @@ function App() {
     setActiveSessionWorkspaceView("chat");
   }, [activeSessionId, setActiveBrowserWorkbenchInstance, setActiveSessionActivityRailTab, setActiveSessionWorkspaceView]);
 
-  const createBrowserWorkspace = useCallback(() => {
+  const createBrowserWorkspace = useCallback((initialUrl?: string) => {
     if (!activeSessionId) return;
     const instanceId = `browser-${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
     createBrowserWorkbenchInstance(activeSessionId, instanceId);
+    if (initialUrl) {
+      setBrowserWorkbenchSessionUrl(activeSessionId, initialUrl, instanceId);
+      setBrowserOpenRequestVersion((version) => version + 1);
+    }
     setShowActivityRail(true);
     setShowSessionAnalysis(false);
     setActiveSessionWorkspaceView("browser");
-  }, [activeSessionId, createBrowserWorkbenchInstance, setActiveSessionWorkspaceView]);
+  }, [activeSessionId, createBrowserWorkbenchInstance, setActiveSessionWorkspaceView, setBrowserWorkbenchSessionUrl]);
+
+  const openBrowserStartPage = useCallback(() => {
+    if (!activeSessionId) return;
+    setShowActivityRail(true);
+    setShowSessionAnalysis(false);
+    setActiveSessionWorkspaceView("chat");
+    setActiveSessionActivityRailTab("browser-start");
+  }, [activeSessionId, setActiveSessionActivityRailTab, setActiveSessionWorkspaceView]);
 
   const closeBrowserWorkspace = useCallback((tab: ReturnType<typeof getBrowserInstanceTabId> | "browser") => {
     if (!activeSessionId) return;
@@ -1763,9 +1761,8 @@ function App() {
     closeBrowserWorkbenchInstance(activeSessionId, instanceId);
     if (activeBrowserTabs.length <= 1) {
       setActiveSessionWorkspaceView("chat");
-      setActiveSessionActivityRailTab(DEFAULT_ACTIVITY_RAIL_TAB);
     }
-  }, [activeBrowserInstanceId, activeBrowserTabs.length, activeSessionId, closeBrowserWorkbenchInstance, setActiveSessionActivityRailTab, setActiveSessionWorkspaceView]);
+  }, [activeBrowserInstanceId, activeBrowserTabs.length, activeSessionId, closeBrowserWorkbenchInstance, setActiveSessionWorkspaceView]);
 
   const openTerminalWorkspace = useCallback(() => {
     if (!activeSessionId) return;
@@ -2350,6 +2347,7 @@ function App() {
             <ActivityWorkspaceTabs
               activeTab={workspaceView === "browser" ? (activeBrowserInstanceId ? getBrowserInstanceTabId(activeBrowserInstanceId) : "browser") : activityRailTab}
               showBrowserTab={activeHasBrowserTab}
+              showBrowserStartTab={activityRailTab === "browser-start"}
               browserTabs={activeBrowserTabs}
               showSidechatTab={activeHasSidechatTab}
               showGitTab={activeHasGitTab}
@@ -2362,7 +2360,23 @@ function App() {
               showCreateGitTab={!activeHasGitTab}
               showCreateTerminalTab={!activeHasTerminalTab}
               onSelectTab={selectActivityWorkspaceTab}
-              onCreateBrowserTab={createBrowserWorkspace}
+              onClosePreviewTab={() => {
+                if (!activeSessionId) return;
+                setPendingPreviewOpenRequestBySessionId((current) => {
+                  if (!(activeSessionId in current)) return current;
+                  const next = { ...current };
+                  delete next[activeSessionId];
+                  return next;
+                });
+                setVisualizationPreviewBySessionId((current) => {
+                  if (!(activeSessionId in current)) return current;
+                  const next = { ...current };
+                  delete next[activeSessionId];
+                  return next;
+                });
+                setActiveSessionActivityRailTab(DEFAULT_ACTIVITY_RAIL_TAB);
+              }}
+              onCreateBrowserTab={openBrowserStartPage}
               onCloseBrowserTab={activeHasBrowserTab ? closeBrowserWorkspace : undefined}
               onCreateSidechatTab={openSidechatWorkspace}
               onCloseSidechatTab={activeHasSidechatTab ? closeSidechatWorkspace : undefined}
@@ -2415,9 +2429,18 @@ function App() {
                 contextWindow={selectedUsageModelConfig?.contextWindow}
                 compressionThresholdPercent={selectedUsageModelConfig?.compressionThresholdPercent}
                 workspacePlugins={visibleWorkspacePlugins}
+                availableWorkspacePlugins={workspacePlugins}
                 selectedWorkflowAgent={selectedWorkflowAgent}
                 workflowRuns={workflowRuns}
                 onWorkflowRunAction={handleWorkflowRunAction}
+                onOpenPreview={() => setActiveSessionActivityRailTab("preview")}
+                onOpenBrowserStart={openBrowserStartPage}
+                onOpenBrowser={createBrowserWorkspace}
+                onOpenTerminal={openTerminalWorkspace}
+                onOpenGit={openGitWorkspace}
+                onOpenSidechat={openSidechatWorkspace}
+                onOpenTaskBoard={() => openWorkspacePluginTab(TASK_BOARD_PLUGIN_TAB_ID)}
+                onOpenCanvas={() => openWorkspacePluginTab("plugin:codex-canvas")}
                 sideConversationProps={activeSessionId ? {
                   parentSessionId: activeSessionId,
                   connected,

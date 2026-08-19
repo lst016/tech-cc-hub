@@ -1,0 +1,55 @@
+{
+  "version": 1,
+  "title": "Untitled",
+  "viewport": {
+    "x": -56,
+    "y": 70,
+    "zoom": 0.8171428862072173
+  },
+  "objects": [
+    {
+      "id": "img_1787112151703_9c11086e",
+      "type": "image",
+      "name": "image.png",
+      "src": "/assets/1787112151698-40ca5f-image.png",
+      "assetPath": "D:\\tool\\tech-cc-hub\\canvas\\threads\\thread-35d35797-62b2-4cc0-8dc6-bdd7aa72a181-dlcz9vcELqc0QLPg\\assets\\1787112151698-40ca5f-image.png",
+      "sourcePath": "C:\\Users\\lushengtao\\AppData\\Roaming\\tech-cc-hub-dev-backend-config\\user-data\\prompt-attachments\\4e3bfb5e-e804-4b1c-91d0-cf2f87854eea.png",
+      "prompt": "Shared from the active chat",
+      "imagegenPrompt": "",
+      "sourceObjectId": null,
+      "batchId": null,
+      "layoutMode": "manual",
+      "x": 120,
+      "y": 120,
+      "width": 420,
+      "height": 408,
+      "naturalWidth": 1046,
+      "naturalHeight": 1015,
+      "hasAlpha": false,
+      "createdAt": "2026-08-19T04:02:31.703Z"
+    },
+    {
+      "id": "img_1787112204990_1435bdc1",
+      "type": "image",
+      "name": "image.png",
+      "src": "/assets/1787112204985-57ef4f-image.png",
+      "assetPath": "D:\\tool\\tech-cc-hub\\canvas\\threads\\thread-35d35797-62b2-4cc0-8dc6-bdd7aa72a181-dlcz9vcELqc0QLPg\\assets\\1787112204985-57ef4f-image.png",
+      "sourcePath": "C:\\Users\\lushengtao\\AppData\\Roaming\\tech-cc-hub-dev-backend-config\\user-data\\prompt-attachments\\6892bcad-8772-4113-b7ff-b591674ab3b6.png",
+      "prompt": "Shared from the active chat",
+      "imagegenPrompt": "",
+      "sourceObjectId": null,
+      "batchId": null,
+      "layoutMode": "manual",
+      "x": 176,
+      "y": 164,
+      "width": 420,
+      "height": 405,
+      "naturalWidth": 1032,
+      "naturalHeight": 995,
+      "hasAlpha": false,
+      "createdAt": "2026-08-19T04:03:24.990Z"
+    }
+  ],
+  "selection": "img_1787112204990_1435bdc1",
+  "updatedAt": "2026-08-19T04:03:27.737Z"
+}
