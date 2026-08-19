@@ -633,9 +633,35 @@ export const useAppStore = create<AppState>((set, get) => ({
     },
   })),
   createBrowserWorkbenchInstance: (sessionId, instanceId) => set((state) => {
-    const session = getBrowserWorkbenchSessionState(state.browserWorkbenchBySessionId[sessionId]);
+    const current = state.browserWorkbenchBySessionId[sessionId];
+    const createdInstance = createBrowserWorkbenchInstance(instanceId);
+    if (!current) {
+      return {
+        browserWorkbenchBySessionId: {
+          ...state.browserWorkbenchBySessionId,
+          [sessionId]: {
+            instances: { [instanceId]: createdInstance },
+            order: [instanceId],
+            activeInstanceId: instanceId,
+            hasBrowserTab: true,
+            annotations: [],
+          },
+        },
+      };
+    }
+
+    const session = getBrowserWorkbenchSessionState(current);
     if (session.instances[instanceId]) return state;
-    const instances = { ...session.instances, [instanceId]: createBrowserWorkbenchInstance(instanceId) };
+    const emptyLegacyInstance = session.instances[DEFAULT_BROWSER_WORKBENCH_INSTANCE_ID];
+    const replaceEmptyLegacyInstance =
+      instanceId !== DEFAULT_BROWSER_WORKBENCH_INSTANCE_ID
+      && session.order.length === 1
+      && emptyLegacyInstance
+      && !emptyLegacyInstance.url
+      && !emptyLegacyInstance.hasBrowserTab;
+    const instances = replaceEmptyLegacyInstance
+      ? { [instanceId]: createdInstance }
+      : { ...session.instances, [instanceId]: createdInstance };
     const activeInstanceId = instanceId;
     const activeInstance = instances[activeInstanceId]!;
     return {
@@ -643,7 +669,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         ...state.browserWorkbenchBySessionId,
         [sessionId]: {
           instances,
-          order: [...session.order, instanceId],
+          order: replaceEmptyLegacyInstance ? [instanceId] : [...session.order, instanceId],
           activeInstanceId,
           url: activeInstance.url,
           hasBrowserTab: activeInstance.hasBrowserTab,

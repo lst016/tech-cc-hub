@@ -34,6 +34,8 @@ import {
 } from "../utils/activity-workspace-tabs";
 import { WorkspacePluginViewPane } from "./workspace-plugins/WorkspacePluginViewPane";
 import { WorkflowAgentTranscriptPanel } from "./workflow/WorkflowAgentTranscriptPanel";
+import { BrowserStartPage } from "./BrowserStartPage";
+import { WorkbenchHome } from "./WorkbenchHome";
 import type { WorkflowAgentSummary } from "../utils/workflow-agent-transcripts";
 import { findWorkflowRunForTranscript } from "../utils/workflow-run-transcript";
 import type { WorkflowRunAction, WorkflowRunRecord } from "../../shared/workflows/workflow-runs";
@@ -1295,11 +1297,20 @@ export function ActivityRail({
   contextWindow,
   compressionThresholdPercent,
   workspacePlugins = [],
+  availableWorkspacePlugins = [],
   selectedWorkflowAgent,
   workflowRuns = [],
   deferPreviewMount = false,
   sideConversationProps,
   onWorkflowRunAction,
+  onOpenPreview,
+  onOpenBrowserStart,
+  onOpenBrowser,
+  onOpenTerminal,
+  onOpenGit,
+  onOpenSidechat,
+  onOpenTaskBoard,
+  onOpenCanvas,
   width = 420,
 }: {
   session: SessionView | undefined;
@@ -1324,11 +1335,20 @@ export function ActivityRail({
   contextWindow?: number;
   compressionThresholdPercent?: number;
   workspacePlugins?: WorkspacePluginDescriptor[];
+  availableWorkspacePlugins?: WorkspacePluginDescriptor[];
   selectedWorkflowAgent?: WorkflowAgentSummary;
   workflowRuns?: WorkflowRunRecord[];
   deferPreviewMount?: boolean;
   sideConversationProps?: SideConversationPanelProps;
   onWorkflowRunAction?: (action: WorkflowRunAction, run: WorkflowRunRecord) => void;
+  onOpenPreview?: () => void;
+  onOpenBrowserStart?: () => void;
+  onOpenBrowser?: (url?: string) => void;
+  onOpenTerminal?: () => void;
+  onOpenGit?: () => void;
+  onOpenSidechat?: () => void;
+  onOpenTaskBoard?: () => void;
+  onOpenCanvas?: () => void;
   width?: number;
 }) {
   const sidebarHeaderOffsetClass = typeof window !== "undefined" && window.electron?.platform === "darwin" ? "top-12" : "top-10";
@@ -1371,7 +1391,8 @@ export function ActivityRail({
     onActiveTabChange?.(tab);
   };
   const timelineRef = useRef<HTMLDivElement>(null);
-  const toolWorkspaceActive = selectedTab === "preview" || selectedTab === "sidechat" || selectedTab === "git" || selectedTab === "terminal" || selectedTab.startsWith("workflow-agent:") || Boolean(selectedWorkspacePlugin);
+  const [browserStartValue, setBrowserStartValue] = useState("");
+  const toolWorkspaceActive = selectedTab === "browser-start" || selectedTab === "preview" || selectedTab === "sidechat" || selectedTab === "git" || selectedTab === "terminal" || selectedTab.startsWith("workflow-agent:") || Boolean(selectedWorkspacePlugin);
   const shouldMountPreviewPane = selectedTab === "preview" && (!deferPreviewMount || Boolean(pendingPreviewOpenRequest));
 
   useEffect(() => {
@@ -1457,7 +1478,28 @@ export function ActivityRail({
         style={{ width, minWidth: width }}
       >
         {/* 任务页已迁至 plugins/task-board Surface；此处不再挂载内置 TaskBoardPanel */}
-        {selectedTab === "usage" ? (
+        {selectedTab === "workbench" ? (
+          <WorkbenchHome
+            showCanvas={availableWorkspacePlugins.some((plugin) => plugin.id === "codex-canvas")}
+            onOpenPreview={() => onOpenPreview?.()}
+            onOpenBrowser={() => onOpenBrowserStart?.()}
+            onOpenTerminal={() => onOpenTerminal?.()}
+            onOpenGit={() => onOpenGit?.()}
+            onOpenSidechat={() => onOpenSidechat?.()}
+            onOpenTaskBoard={() => onOpenTaskBoard?.()}
+            onOpenCanvas={() => onOpenCanvas?.()}
+            onOpenInternalSystem={(url) => onOpenBrowser?.(url)}
+          />
+        ) : selectedTab === "browser-start" ? (
+          <BrowserStartPage
+            value={browserStartValue}
+            workspaceKey={session?.cwd || session?.id || "__global__"}
+            onValueChange={setBrowserStartValue}
+            onEditingChange={() => undefined}
+            onSubmit={(url) => onOpenBrowser?.(url)}
+            onOpenHistoryEntry={(url) => onOpenBrowser?.(url)}
+          />
+        ) : selectedTab === "usage" ? (
           !session ? (
             <div className="flex min-h-0 flex-1 items-center justify-center px-6 text-center" data-testid="usage-empty-state">
               <div className="max-w-xs space-y-2">

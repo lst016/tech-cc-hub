@@ -3,13 +3,13 @@ import { getWorkspacePluginTabId, type WorkspacePluginDescriptor } from "../../s
 export type BrowserInstanceTab = `browser:${string}`;
 export type WorkflowAgentRailTab = `workflow-agent:${string}`;
 export type PluginRailTab = `plugin:${string}`;
-export type ActivityRailTab = "trace" | "usage" | "preview" | "sidechat" | "git" | "terminal" | WorkflowAgentRailTab | PluginRailTab;
+export type ActivityRailTab = "workbench" | "browser-start" | "trace" | "usage" | "preview" | "sidechat" | "git" | "terminal" | WorkflowAgentRailTab | PluginRailTab;
 // Keep the legacy browser ID accepted while the browser surface migrates to instances.
 export type ActivityWorkspaceTab = "browser" | BrowserInstanceTab | ActivityRailTab;
 export type ActivityOptionalWorkspaceTab = "sidechat" | "git" | "terminal" | PluginRailTab;
 export type ActivityWorkspaceCreateOptionId = "browser" | ActivityOptionalWorkspaceTab;
 
-export const DEFAULT_ACTIVITY_RAIL_TAB: ActivityRailTab = "usage";
+export const DEFAULT_ACTIVITY_RAIL_TAB: ActivityRailTab = "workbench";
 export const TASK_BOARD_PLUGIN_ID = "task-board";
 export const TASK_BOARD_PLUGIN_TAB_ID = getWorkspacePluginTabId(TASK_BOARD_PLUGIN_ID);
 
@@ -124,6 +124,7 @@ export function buildWorkflowAgentWorkspaceTabs(input: {
 export function buildActivityWorkspaceTabs(input: {
   activeTab: ActivityWorkspaceTab;
   showBrowserTab: boolean;
+  showBrowserStartTab?: boolean;
   showSidechatTab?: boolean;
   showGitTab?: boolean;
   showTerminalTab?: boolean;
@@ -151,10 +152,24 @@ export function buildActivityWorkspaceTabs(input: {
 
   return [
     {
+      id: "workbench",
+      label: "工作台",
+      title: "工作台",
+      visible: true,
+      active: input.activeTab === "workbench",
+    },
+    {
+      id: "browser-start",
+      label: "浏览器",
+      title: "浏览器前置页",
+      visible: input.showBrowserStartTab === true,
+      active: input.activeTab === "browser-start",
+    },
+    {
       id: "preview",
       label: "预览",
       title: "文件预览",
-      visible: true,
+      visible: input.activeTab === "preview",
       active: input.activeTab === "preview",
     },
     /*
@@ -168,13 +183,6 @@ export function buildActivityWorkspaceTabs(input: {
       active: input.activeTab === "trace",
     },
     */
-    {
-      id: "usage",
-      label: "Usage",
-      title: "Usage",
-      visible: true,
-      active: input.activeTab === "usage",
-    },
     {
       id: "sidechat",
       label: "侧聊",
@@ -203,7 +211,7 @@ export function buildActivityWorkspaceTabs(input: {
       id: "browser",
       label: "浏览器",
       title: "浏览器",
-      visible: browserTabs.length === 0,
+      visible: input.showBrowserTab && browserTabs.length === 0,
       active: input.activeTab === "browser",
     },
   ];

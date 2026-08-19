@@ -257,6 +257,12 @@ export type RuntimeOverrides = {
   executionMode?: SessionExecutionMode;
   runSurface?: AgentRunSurface;
   agentId?: string;
+  latencyTrace?: {
+    traceId: string;
+    submittedAt: number;
+    ipcSentAt: number;
+    titleMs?: number;
+  };
 };
 
 export type PromptAttachment = {

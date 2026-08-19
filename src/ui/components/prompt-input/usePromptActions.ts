@@ -299,12 +299,15 @@ export function usePromptActions(
     const promptForAgent = promptWithWorkspace;
     const runtime = buildRuntimeOverrides();
     if (!runtime) return false;
+    const submittedAt = Date.now();
+    const traceId = crypto.randomUUID();
 
     if (!activeSessionId) {
       let title = "";
       setPendingStart(true);
       const titleSeed = buildDraftTitle(promptValue, attachments);
       title = promptValue.trim() ? await generateSessionTitleOrFallback(titleSeed) : titleSeed;
+      const ipcSentAt = Date.now();
       sendEvent({
         type: "session.start",
         payload: {
@@ -315,7 +318,15 @@ export function usePromptActions(
           cwd: effectiveWorkspaceCwd || undefined,
           allowedTools: DEFAULT_ALLOWED_TOOLS,
           attachments,
-          runtime,
+          runtime: {
+            ...runtime,
+            latencyTrace: {
+              traceId,
+              submittedAt,
+              ipcSentAt,
+              titleMs: ipcSentAt - submittedAt,
+            },
+          },
         },
       });
     } else {
@@ -328,6 +339,7 @@ export function usePromptActions(
         setGlobalError(validationError);
         return false;
       }
+      const ipcSentAt = Date.now();
       sendEvent({
         type: "session.continue",
         payload: {
@@ -336,7 +348,10 @@ export function usePromptActions(
           agentPrompt: promptForAgent === promptValue ? undefined : promptForAgent,
           workspaceContext: linkedWorkspaceContext ?? undefined,
           attachments,
-          runtime,
+          runtime: {
+            ...runtime,
+            latencyTrace: { traceId, submittedAt, ipcSentAt },
+          },
           displayUserPrompt,
           replaceHistoryId,
         },
