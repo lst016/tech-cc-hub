@@ -2441,6 +2441,7 @@ function App() {
                 onOpenSidechat={openSidechatWorkspace}
                 onOpenTaskBoard={() => openWorkspacePluginTab(TASK_BOARD_PLUGIN_TAB_ID)}
                 onOpenCanvas={() => openWorkspacePluginTab("plugin:codex-canvas")}
+                onSelectConversationMessage={scrollToMessageIndex}
                 sideConversationProps={activeSessionId ? {
                   parentSessionId: activeSessionId,
                   connected,

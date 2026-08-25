@@ -18,3 +18,10 @@ test("markdown renderer keeps Mermaid diagrams stable across dev rerenders", () 
   assert.doesNotMatch(source, /\}\), \[onOpenSourceFile, sourceRoot\]\)/);
   assert.doesNotMatch(source, /components=\{\{\s*h1:/);
 });
+
+test("markdown file links preserve Windows drive-letter paths", () => {
+  const source = readFileSync(join(process.cwd(), "src/ui/render/markdown.tsx"), "utf8");
+
+  assert.match(source, /\^\\\/\[A-Za-z\]:\[\\\\\/\]/);
+  assert.match(source, /path = path\.slice\(1\)/);
+});

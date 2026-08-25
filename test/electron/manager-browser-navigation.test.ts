@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import type { BrowserView, BrowserWindow } from "electron";
+import type { BrowserWindow, WebContentsView } from "electron";
 
 import { BrowserWorkbenchManager } from "../../src/electron/browser-manager.js";
 
@@ -113,6 +113,8 @@ class FakeBrowserView {
 
   setBounds(): void {}
 
+  setBackgroundColor(): void {}
+
   setAutoResize(): void {}
 }
 
@@ -142,7 +144,9 @@ function createManagerHarness(initialUrl = "", workspaceRoot?: string) {
     window as unknown as BrowserWindow,
     undefined,
     {
-      createView: () => view as unknown as BrowserView,
+      createView: () => view as unknown as WebContentsView,
+      attachView: () => undefined,
+      detachView: () => undefined,
       syncCookies: (url: string) => {
         syncCalls.push(url);
         const pending = deferred<CookieSyncOutcome>();

@@ -3,7 +3,7 @@ import { getWorkspacePluginTabId, type WorkspacePluginDescriptor } from "../../s
 export type BrowserInstanceTab = `browser:${string}`;
 export type WorkflowAgentRailTab = `workflow-agent:${string}`;
 export type PluginRailTab = `plugin:${string}`;
-export type ActivityRailTab = "workbench" | "browser-start" | "trace" | "usage" | "preview" | "sidechat" | "git" | "terminal" | WorkflowAgentRailTab | PluginRailTab;
+export type ActivityRailTab = "workbench" | "conversation-tree" | "browser-start" | "trace" | "usage" | "preview" | "sidechat" | "git" | "terminal" | WorkflowAgentRailTab | PluginRailTab;
 // Keep the legacy browser ID accepted while the browser surface migrates to instances.
 export type ActivityWorkspaceTab = "browser" | BrowserInstanceTab | ActivityRailTab;
 export type ActivityOptionalWorkspaceTab = "sidechat" | "git" | "terminal" | PluginRailTab;
@@ -157,6 +157,13 @@ export function buildActivityWorkspaceTabs(input: {
       title: "工作台",
       visible: true,
       active: input.activeTab === "workbench",
+    },
+    {
+      id: "conversation-tree",
+      label: "分支管理",
+      title: "当前任务消息流",
+      visible: true,
+      active: input.activeTab === "conversation-tree",
     },
     {
       id: "browser-start",

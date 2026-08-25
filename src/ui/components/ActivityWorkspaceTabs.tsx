@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type WheelEvent } from "react";
-import { Bot, MessageCircle, Plus, Terminal, X } from "lucide-react";
+import { Bot, GitBranch, MessageCircle, Plus, Terminal, X } from "lucide-react";
 import type { WorkspacePluginDescriptor } from "../../shared/workspace-plugins";
 import {
   buildActivityWorkspaceCreateOptions,
@@ -63,6 +63,10 @@ function iconForTab(tab: ActivityWorkspaceTab | ActivityWorkspaceCreateOptionId)
 
   if (tab === "sidechat") {
     return <MessageCircle className="h-4 w-4 shrink-0" aria-hidden="true" />;
+  }
+
+  if (tab === "conversation-tree") {
+    return <GitBranch className="h-4 w-4 shrink-0" aria-hidden="true" />;
   }
 
   if (tab.startsWith("workflow-agent:")) {

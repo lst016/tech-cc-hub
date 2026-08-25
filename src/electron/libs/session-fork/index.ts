@@ -38,9 +38,11 @@ const defaultSdk: SessionForkSdk = {
   getSessionMessages: getAgentSessionMessages,
 };
 
-function buildForkTitle(sourceTitle: string, requestedTitle?: string): string {
+function buildForkTitle(latestPrompt: string | undefined, sourceTitle: string, requestedTitle?: string): string {
   const explicitTitle = requestedTitle?.trim();
   if (explicitTitle) return explicitTitle;
+  const promptTitle = latestPrompt?.trim().replace(/\s+/g, " ").slice(0, 32);
+  if (promptTitle) return promptTitle;
   const normalizedSourceTitle = sourceTitle.trim() || "新聊天";
   return `${normalizedSourceTitle}（分支）`;
 }
@@ -144,7 +146,8 @@ export async function forkStoredSession(options: ForkStoredSessionOptions): Prom
     upToMessageId,
   );
   const sourceClaudeSessionId = sourceSession.claudeSessionId!;
-  const forkTitle = buildForkTitle(sourceSession.title, options.title);
+  const localForkMessages = history.messages.slice(0, localForkPointIndex + 1);
+  const forkTitle = buildForkTitle(findLatestUserPrompt(localForkMessages), sourceSession.title, options.title);
   const sdk = options.sdk ?? defaultSdk;
   const messageOptions = {
     dir: sourceSession.cwd,
@@ -167,7 +170,6 @@ export async function forkStoredSession(options: ForkStoredSessionOptions): Prom
   });
   const forkedTranscript = await sdk.getSessionMessages(forkedClaudeSessionId, messageOptions);
   const uuidMap = buildForkedUuidMap(sourceTranscriptSlice, forkedTranscript);
-  const localForkMessages = history.messages.slice(0, localForkPointIndex + 1);
 
   const forkedSession = options.store.createSession({
     title: forkTitle,
@@ -186,7 +188,6 @@ export async function forkStoredSession(options: ForkStoredSessionOptions): Prom
     claudeSessionId: forkedClaudeSessionId,
     status: "idle",
   }) ?? forkedSession;
-
   const messages = localForkMessages
     .map((message) => cloneMessageForFork(message, forkedClaudeSessionId, uuidMap));
   messages.forEach((message) => options.store.recordMessage(updatedSession.id, message));

@@ -59,7 +59,7 @@ test("native session fork creates a resumable local branch and remaps assistant 
   const createdSession = {
     ...sourceSession,
     id: "local-fork",
-    title: "权限审查（分支）",
+    title: "继续检查",
     status: "idle" as const,
     claudeSessionId: undefined,
   };
@@ -69,7 +69,7 @@ test("native session fork creates a resumable local branch and remaps assistant 
       ? { session: sourceSession as never, messages: sourceMessages }
       : null,
     createSession: (options) => {
-      assert.equal(options.title, "权限审查（分支）");
+      assert.equal(options.title, "继续检查");
       assert.equal(options.cwd, sourceSession.cwd);
       assert.equal(options.model, sourceSession.model);
       assert.equal(options.configProfileId, sourceSession.configProfileId);
@@ -120,7 +120,7 @@ test("native session fork creates a resumable local branch and remaps assistant 
   assert.deepEqual(forkCalls, [["remote-source", {
     dir: sourceSession.cwd,
     upToMessageId: "old-assistant-2",
-    title: "权限审查（分支）",
+    title: "继续检查",
   }]]);
   assert.deepEqual(updates, [{ claudeSessionId: "remote-fork", status: "idle" }]);
   assert.equal(recorded.length, 5);

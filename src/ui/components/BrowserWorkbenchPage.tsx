@@ -512,9 +512,10 @@ export function BrowserWorkbenchPage({
   }, [browserWorkbenchSessionId, hasBrowserRuntime, isPreviewRuntime, syncBounds]);
 
   useEffect(() => {
-    const ownedSessionId = sessionId;
+    const ownedSessionId = browserWorkbenchSessionId;
     return () => {
       if (!hasBrowserRuntime || isPreviewRuntime) return;
+      lastSyncedViewportRef.current = null;
       void window.electron.setBrowserWorkbenchBounds(
         { x: 0, y: 0, width: 0, height: 0 },
         ownedSessionId ?? undefined,

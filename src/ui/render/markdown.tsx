@@ -223,8 +223,8 @@ function parseSourceFileLink(href?: string, sourceRoot?: string): PreviewOpenFil
   if (fileSchemeMatch) {
     explicitFileLink = true;
     path = fileSchemeMatch[1] ?? "";
-    if (path.startsWith("/")) {
-      path = `/${path.replace(/^\/+/, "")}`;
+    if (/^\/[A-Za-z]:[\\/]/.test(path)) {
+      path = path.slice(1);
     }
   } else if (!sourceRoot || !looksLikeWorkspaceSourcePath(path)) {
     return null;

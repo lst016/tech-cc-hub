@@ -45,6 +45,7 @@ const AionWorkspacePreviewPane = lazy(() => import("./AionWorkspacePreviewPane")
 const VisualizationPreviewPane = lazy(() => import("./chat/VisualizationPreviewPane").then((module) => ({ default: module.VisualizationPreviewPane })));
 const GitWorkbenchPanel = lazy(() => import("./git/GitWorkbenchPanel").then((module) => ({ default: module.GitWorkbenchPanel })));
 const TerminalWorkspacePanel = lazy(() => import("./TerminalWorkspacePanel").then((module) => ({ default: module.TerminalWorkspacePanel })));
+const ConversationMessageFlowPanel = lazy(() => import("../features/conversation-tree/components/ConversationMessageFlowPanel").then((module) => ({ default: module.ConversationMessageFlowPanel })));
 
 const INLINE_TRACE_TIMELINE_LIMIT = 80;
 const MATERIAL_STATUS_TIMELINE_SCAN_LIMIT = 120;
@@ -1311,6 +1312,7 @@ export function ActivityRail({
   onOpenSidechat,
   onOpenTaskBoard,
   onOpenCanvas,
+  onSelectConversationMessage,
   width = 420,
 }: {
   session: SessionView | undefined;
@@ -1349,6 +1351,7 @@ export function ActivityRail({
   onOpenSidechat?: () => void;
   onOpenTaskBoard?: () => void;
   onOpenCanvas?: () => void;
+  onSelectConversationMessage?: (originalIndex: number) => void;
   width?: number;
 }) {
   const sidebarHeaderOffsetClass = typeof window !== "undefined" && window.electron?.platform === "darwin" ? "top-12" : "top-10";
@@ -1392,7 +1395,7 @@ export function ActivityRail({
   };
   const timelineRef = useRef<HTMLDivElement>(null);
   const [browserStartValue, setBrowserStartValue] = useState("");
-  const toolWorkspaceActive = selectedTab === "browser-start" || selectedTab === "preview" || selectedTab === "sidechat" || selectedTab === "git" || selectedTab === "terminal" || selectedTab.startsWith("workflow-agent:") || Boolean(selectedWorkspacePlugin);
+  const toolWorkspaceActive = selectedTab === "conversation-tree" || selectedTab === "browser-start" || selectedTab === "preview" || selectedTab === "sidechat" || selectedTab === "git" || selectedTab === "terminal" || selectedTab.startsWith("workflow-agent:") || Boolean(selectedWorkspacePlugin);
   const shouldMountPreviewPane = selectedTab === "preview" && (!deferPreviewMount || Boolean(pendingPreviewOpenRequest));
 
   useEffect(() => {
@@ -1490,6 +1493,20 @@ export function ActivityRail({
             onOpenCanvas={() => onOpenCanvas?.()}
             onOpenInternalSystem={(url) => onOpenBrowser?.(url)}
           />
+        ) : selectedTab === "conversation-tree" ? (
+          <div className="flex min-h-0 flex-1 overflow-hidden bg-white">
+            {session ? (
+              <Suspense fallback={<WorkspacePaneFallback label="正在加载当前任务消息流..." />}>
+                <ConversationMessageFlowPanel
+                  session={session}
+                  partialMessage={partialMessage}
+                  onSelectMessage={(originalIndex) => onSelectConversationMessage?.(originalIndex)}
+                />
+              </Suspense>
+            ) : (
+              <WorkspacePaneFallback label="选择任务后查看消息流" />
+            )}
+          </div>
         ) : selectedTab === "browser-start" ? (
           <BrowserStartPage
             value={browserStartValue}

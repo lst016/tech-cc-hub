@@ -79,6 +79,40 @@ final result: passed
 
 ---
 
+# Design QA — 当前任务消息流右侧视图
+
+## Comparison target
+
+- Source visual truth: `C:/Users/LUSHEN~1/AppData/Local/Temp/codex-clipboard-89658496-7a58-4d42-81be-c3142553ecfd.png` (901 × 1327 px), Cherry Studio 分支管理界面。
+- Implementation screenshot: `D:/tool/tech-cc-hub/.tmp/conversation-message-flow-electron.png` (1468 × 892 px), real Electron development window.
+- Upstream source truth: CherryHQ/cherry-studio at commit `a934bb0efe040488dc24d77bce664feca1355ab9`, specifically `TopicBranchPanel.tsx`, `TopicMessageFlowCanvas.tsx`, `TopicMessageFlowNode.tsx`, and `topicMessageFlowLayout.ts`.
+
+## State and evidence
+
+- The panel reads the active task's `SessionView.messages` directly and rendered 77 user/assistant message nodes in the captured task.
+- Nodes represent messages inside the current task, not Sessions. Selecting a node is wired to the original message index so the central conversation scrolls to that message; it does not create or switch Sessions.
+- The existing 520px right rail is retained. The Cherry reference is a full-window canvas, so fidelity is judged inside the available product surface.
+
+## Required fidelity surfaces
+
+- Passed: task title and branch/node summary, user/assistant legend, top-down cards, dashed current path, bottom-left zoom/locate controls, and bottom-right minimap.
+- Passed: user nodes use the green treatment, assistant nodes use blue, and the current/pending node uses amber.
+- Passed: cards use the compact 220 × 112 footprint and truncate long prompts and tool summaries consistently.
+- Passed: SDK 纯 Tool 调用被过滤；画布只保留玩家消息和包含可见正文的客服回复。
+
+## Interaction and verification
+
+- Open fixed `分支管理` tab in the true Electron window: passed.
+- Node targeting contract (`originalIndex` to central chat scroll): passed by component wiring and focused tests.
+- Fixed canvas controls and minimap remain visible in the real Electron capture: passed.
+- New Electron process started after the implementation and produced no new renderer errors during the acceptance check.
+- Focused message-flow and existing fork regression tests: passed 7/7.
+- Visual verdict: passed, score 92; evidence is persisted at `.omx/state/conversation-message-flow/ralph-progress.json`.
+
+final result: passed
+
+---
+
 # Design QA — 工作台内部系统快捷入口
 
 ## Comparison target

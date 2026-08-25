@@ -112,6 +112,13 @@ test("external browser intents are consumed even while the address field was edi
   assert.match(pageSource, /onBlur=\{\(\) => setUrlEditing\(false\)\}/);
 });
 
+test("BrowserView cleanup uses the active multi-instance session key", () => {
+  const pageSource = readFileSync("src/ui/components/BrowserWorkbenchPage.tsx", "utf8");
+
+  assert.match(pageSource, /const ownedSessionId = browserWorkbenchSessionId;/);
+  assert.doesNotMatch(pageSource, /const ownedSessionId = sessionId;/);
+});
+
 test("every external intent has version semantics so the same URL can retry", () => {
   const appSource = readFileSync("src/ui/App.tsx", "utf8");
   const pageSource = readFileSync("src/ui/components/BrowserWorkbenchPage.tsx", "utf8");
